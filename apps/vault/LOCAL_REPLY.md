@@ -12,22 +12,22 @@ An incoming SharedMind request can be answered with one reviewed note from your 
    Add `--vault /path/to/archive.smvault` before `reply` to select a different Vault. Add `--no-open` after `reply` to open the printed consent link yourself.
 
 3. Unlock the Vault in the terminal. On the SharedMind consent page, verify the signed-in recipient and sender. Choose **Allow this exchange** and paste the one-use code into the terminal's hidden prompt.
-4. Read the incoming question and choose a matching note. The terminal shows its exact wording with line breaks and other control characters escaped for display. Type `PROPOSE` to upload that exact wording as an encrypted pending draft. Press Enter to cancel.
+4. Read the incoming question and choose a matching note. The terminal shows its exact wording with line breaks and other control characters escaped for display. Type `PROPOSE` to send that wording over HTTPS. SharedMind encrypts the draft before storing it for approval. Press Enter to cancel.
 5. Open **Approvals** in SharedMind, verify the draft, and choose **Approve this exact reply**. The sender receives the exact wording as a normal SharedMind response. Use **Revoke local access and discard its pending reply** from the conversation's local-reply page to discard the draft while keeping the exchange open.
 
 The local lookup reads only the selected bank. It uses word matches to shortlist up to eight reviewed notes for the owner to choose from. The host receives just the selected wording and an idempotency key. Bank names, candidate IDs, evidence, source transcripts, the rest of the bank, and the Vault passphrase stay local. The dedicated authorization grants access to the question and one pending draft for the selected exchange. It expires after at most ten minutes or when the site session or exchange expires. It does not modify existing assistant connections.
 
 ## When access changes
 
-- **Before proposal upload:** The CLI rechecks the selected note's current bank membership, exact wording, review revision, and source evidence immediately before upload. If the check fails, start again with a current note.
-- **After proposal upload:** Approval rechecks the hosted grant, site session, active connection, exchange lifetime, and disclosure policy in the same transaction that releases the reply. If you edit or remove the note locally afterward, visit the SharedMind page to revoke the hosted grant and discard the copy you uploaded. The Vault sends no updates while offline. The pending draft also becomes unavailable when its hosted grant expires.
+- **Before sending:** The terminal opens the connection, then briefly reserves the Vault for the final bank membership, wording, review revision, and source evidence checks and the request send. A local edit or removal that commits first blocks the upload. The Vault file needs to be writable for this reservation.
+- **After sending:** The Vault releases its reservation before waiting for the receipt. If you edit or remove the note after sending starts, use the SharedMind page to revoke the hosted grant and discard the uploaded copy. Approval rechecks the grant, site session, active connection, exchange lifetime, and disclosure policy in the same transaction that releases the reply. The Vault sends no updates while offline. The pending draft also becomes unavailable when its hosted grant expires.
 - **If another reply wins:** The exchange accepts one response path. A simultaneous native assistant proposal or owner action may complete first. Check the conversation and **Approvals** before retrying a terminal command with an unclear network outcome.
 
 The browser displays the one-use code in the authenticated page. The CLI binds redemption to the proof it generated for this exchange using SHA-256. Credential values are submitted in the request body or authorization header. The grant is separate from the MCP OAuth installation.
 
 ## Synthetic verification
 
-The foreground CLI loopback test uses the production broker and consent route handlers, local SQLite implementing the D1 binding, and a genuine terminal process reading a fictional SQLCipher bank. It verifies that neither preview nor proposal gives the sender the wording and that the sender receives the exact string after recipient approval. The API suite also checks expiry and connection, policy, account, revocation, and native-answer races. The Vault suite checks changed notes, changed review revisions, cancellation, and origins.
+The foreground CLI loopback test uses the production broker and consent route handlers, local SQLite implementing the D1 binding, and a genuine terminal process reading a fictional SQLCipher bank. It verifies that neither preview nor proposal gives the sender the wording and that the sender receives the exact string after recipient approval. The API suite also checks expiry and connection, policy, account, revocation, and native-answer races. The Vault suite checks changed notes, changed review revisions, cancellation, origins, and write reservation order and release.
 
 ```sh
 pnpm test:vault

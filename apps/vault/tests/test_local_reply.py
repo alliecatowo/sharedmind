@@ -1,13 +1,15 @@
 import secrets
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from sharedmind_vault.bank_answers import ranked_options
 from sharedmind_vault.bank_mcp import BankReader
 from sharedmind_vault.banks import _get_bank, remove_from_bank
-from sharedmind_vault.database import VaultError, open_vault
+from sharedmind_vault.database import VaultError, open_vault, sql
 from sharedmind_vault.demo import seed
 from sharedmind_vault.local_reply import (
     Exchange,
@@ -52,10 +54,21 @@ class Gateway:
             "peer": {"displayName": "Fictional sender", "handle": "alice"},
         }
 
-    def propose(self, token, wording, key):
-        self.calls.append("propose")
+    @contextmanager
+    def proposal_transport(self, token, key):
         assert token == self.token
-        self.proposals.append((wording, key))
+        self.key = key
+        self.connected()
+        yield self
+
+    def connected(self):
+        pass
+
+    def send(self, wording):
+        self.calls.append("propose")
+        self.proposals.append((wording, self.key))
+
+    def receipt(self):
         return {"state": "awaiting_approval"}
 
 
@@ -66,6 +79,7 @@ class LocalReplyTests(unittest.TestCase):
         self.db = self.enterContext(
             open_vault(self.path, "fictional-fixture", readonly=True)
         )
+        self.transfer_db = self.enterContext(open_vault(self.path, "fictional-fixture"))
         self.gateway = Gateway()
         self.output = []
 
@@ -75,6 +89,7 @@ class LocalReplyTests(unittest.TestCase):
             "Demo",
             "Fieldwork",
             self.gateway,
+            transfer_db=self.transfer_db,
             read_line=answer,
             read_secret=lambda _prompt: self.gateway.code,
             write=self.output.append,
@@ -150,6 +165,96 @@ class LocalReplyTests(unittest.TestCase):
         with self.assertRaisesRegex(VaultError, "No proposal was sent"):
             self.reply(choose)
         self.assertEqual(self.gateway.proposals, [])
+
+    def selected_note(self):
+        bank = _get_bank(self.db, "Demo", "Fieldwork")
+        reader = BankReader(self.db, "Demo", bank["id"])
+        [item] = ranked_options(reader, QUESTION, 8)
+        return item
+
+    def test_revocation_committing_during_connection_setup_blocks_send(self):
+        selected = self.selected_note()
+
+        def revoke_before_reservation():
+            self.assertFalse(self.transfer_db.in_transaction)
+            with open_vault(self.path, "fictional-fixture") as writer:
+                remove_from_bank(writer, "Demo", "Fieldwork", selected["id"])
+
+        self.gateway.connected = revoke_before_reservation
+        with self.assertRaisesRegex(VaultError, "No proposal was sent"):
+            self.reply(lambda prompt: "1" if prompt.startswith("Choose") else "PROPOSE")
+        self.assertEqual(self.gateway.proposals, [])
+        self.assertFalse(self.transfer_db.in_transaction)
+
+    def test_transfer_reserves_writes_until_send_and_releases_before_receipt(self):
+        selected = self.selected_note()
+        sent = self.gateway.send
+        receipt = self.gateway.receipt
+
+        with open_vault(self.path, "fictional-fixture") as writer:
+            writer.execute("PRAGMA busy_timeout=1")
+
+            def try_revoking_during_send(wording):
+                self.assertTrue(self.transfer_db.in_transaction)
+                with self.assertRaises(sql.OperationalError) as contention:
+                    remove_from_bank(writer, "Demo", "Fieldwork", selected["id"])
+                self.assertEqual(contention.exception.sqlite_errorcode, sql.SQLITE_BUSY)
+                sent(wording)
+
+            def revoke_while_waiting_for_host():
+                self.assertFalse(self.transfer_db.in_transaction)
+                remove_from_bank(writer, "Demo", "Fieldwork", selected["id"])
+                return receipt()
+
+            self.gateway.send = try_revoking_during_send
+            self.gateway.receipt = revoke_while_waiting_for_host
+            self.assertEqual(
+                self.reply(
+                    lambda prompt: "1" if prompt.startswith("Choose") else "PROPOSE"
+                ),
+                {"state": "awaiting_approval"},
+            )
+        self.assertEqual(self.gateway.proposals[0][0], WORDING)
+
+    def test_failed_request_send_releases_reservation_and_restores_timeout(self):
+        selected = self.selected_note()
+        self.transfer_db.execute("PRAGMA busy_timeout=222")
+
+        def fail_during_send(_wording):
+            self.assertTrue(self.transfer_db.in_transaction)
+            raise VaultError("Simulated failure while writing request")
+
+        self.gateway.send = fail_during_send
+        with self.assertRaisesRegex(VaultError, "Simulated failure"):
+            self.reply(lambda prompt: "1" if prompt.startswith("Choose") else "PROPOSE")
+        self.assertFalse(self.transfer_db.in_transaction)
+        self.assertEqual(
+            self.transfer_db.execute("PRAGMA busy_timeout").fetchone()[0], 222
+        )
+        with open_vault(self.path, "fictional-fixture") as writer:
+            writer.execute("PRAGMA busy_timeout=1")
+            remove_from_bank(writer, "Demo", "Fieldwork", selected["id"])
+        self.assertEqual(self.gateway.proposals, [])
+
+    def test_a_busy_writer_prevents_waiting_indefinitely_or_sending(self):
+        self.transfer_db.execute("PRAGMA busy_timeout=222")
+        with (
+            open_vault(self.path, "fictional-fixture") as writer,
+            patch("sharedmind_vault.local_reply.LOCK_WAIT_MILLIS", 1),
+        ):
+            writer.execute("BEGIN IMMEDIATE")
+            try:
+                with self.assertRaisesRegex(VaultError, "No proposal was sent"):
+                    self.reply(
+                        lambda prompt: "1" if prompt.startswith("Choose") else "PROPOSE"
+                    )
+            finally:
+                writer.rollback()
+        self.assertEqual(self.gateway.proposals, [])
+        self.assertFalse(self.transfer_db.in_transaction)
+        self.assertEqual(
+            self.transfer_db.execute("PRAGMA busy_timeout").fetchone()[0], 222
+        )
 
     def test_same_wording_with_a_new_review_revision_requires_a_new_preview(self):
         bank = _get_bank(self.db, "Demo", "Fieldwork")
