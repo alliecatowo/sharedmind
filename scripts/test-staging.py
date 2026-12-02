@@ -282,19 +282,34 @@ def verify_vault(owner, peer, connection_id):
         assert set(entry) == {"recordId", "title", "text", "source", "updatedAt"}
         peer_export = peer.request("/api/memories/export")[1]
         assert mid not in {v["recordId"] for v in peer_export["memories"]}
+        preview = "/api/connections/" + connection_id + "/outgoing-memories/connection"
+        titles = owner.request(preview)[1]["disclosures"]
+        assert any(item["id"] == mid and item["title"] == body["title"] and "text" not in item for item in titles)
+        assert owner.request(preview + "/" + mid)[1]["disclosure"]["text"] == body["text"]
+        peer.request(preview + "/" + mid, expected=(404,))
+        assert owner.request(path + "/access-history")[1]["receipts"] == []
         assert owner.tool("get_my_memories", {"memoryId": mid})["memory"] == expected
         assert peer.tool("get_shared_memories", peer_args)["memory"] == expected
         assert peer.request("/api/connections/" + connection_id + "/shared-memories/" + mid)[1]["memory"] == expected
+        receipts = owner.request(path + "/access-history")[1]["receipts"]
+        assert sorted((r["scope"], r["channel"]) for r in receipts) == [
+            ("connection", "assistant"), ("connection", "website"), ("owner_assistant", "assistant")
+        ]
+        assert all(r["returnedAt"].endswith("Z") and marker not in json.dumps(r) for r in receipts)
+        peer.request(path + "/access-history", expected=(404,))
+        assert owner.request(preview + "/" + mid)[1]["disclosure"]["text"] == body["text"]
+        assert len(owner.request(path + "/access-history")[1]["receipts"]) == len(receipts)
         edited = owner.request(path, {
             "revision": granted["revision"], "title": body["title"], "text": "Revised privately.",
         }, method="PATCH")[1]["memory"]
         assert not edited["assistantAccess"] and not edited["sharedConnectionIds"]
+        owner.request(preview + "/" + mid, expected=(404,))
         denied(owner, "get_my_memories", {"memoryId": mid})
         denied(peer, "get_shared_memories", peer_args)
     finally:
         owner.request(path, method="DELETE")
     owner.request(path, expected=(404,))
-    print("Verified private import, idempotent save, exact grants, read protection after edit, and deletion.", flush=True)
+    print("Verified private import, owner preview without receipts, three scoped authorized return receipts, withdrawal on edit, and deletion.", flush=True)
 
 
 def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
@@ -343,7 +358,7 @@ def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
     print("Exchange-only attachment, exact read, owner export isolation, and revocation passed for the synthetic exchange.", flush=True)
 
 
-def main(existing_exchange=False):
+def main(existing_exchange=False, check_memory_access=False):
     creds = json.loads(
         Path(
             os.getenv(
@@ -355,7 +370,7 @@ def main(existing_exchange=False):
     a.login(creds["PROBE_CREDENTIAL_A"], "probe-alpha")
     b.login(creds["PROBE_CREDENTIAL_B"], "probe-beta")
     try:
-        check_protocol(a, b, existing_exchange)
+        check_protocol(a, b, existing_exchange, check_memory_access)
     finally:
         for side in (a, b):
             side.request("/api/auth/disconnect", {})
@@ -364,7 +379,7 @@ def main(existing_exchange=False):
     print("Website disconnect checks passed.", flush=True)
 
 
-def check_protocol(a, b, existing_exchange):
+def check_protocol(a, b, existing_exchange, check_memory_access):
     _, client = a.request(
         "/oauth/register",
         {
@@ -402,6 +417,12 @@ def check_protocol(a, b, existing_exchange):
         "Two independent probe sessions completed OAuth with S256. They discovered 18 tools and two events.",
         flush=True,
     )
+    if existing_exchange and check_memory_access:
+        peer_id = b.tool("get_profile", {})["id"]
+        conn = next((c for c in a.request("/api/connections")[1]["connections"] if c["state"] == "active" and c["agentId"] == peer_id), None)
+        if not conn:
+            raise RuntimeError("The managed memory check requires an existing accepted probe connection.")
+        verify_vault(a, b, conn["id"])
     if existing_exchange:
         rows = a.tool("list_conversations", {})["conversations"]
         previous = next((row for row in rows if row["direction"] == "outgoing" and row["state"] == "responded"), None)
@@ -566,4 +587,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--existing-exchange", action="store_true",
                         help="Inspect an already released staging exchange with both dedicated probes. Skips sending and subscription changes.")
-    main(parser.parse_args().existing_exchange)
+    parser.add_argument("--check-memory-access", action="store_true",
+                        help="With --existing-exchange, create and delete one fictional private note to verify current grants, receipts and owner previews.")
+    args = parser.parse_args()
+    if args.check_memory_access and not args.existing_exchange:
+        parser.error("--check-memory-access is the optional note check for --existing-exchange")
+    main(args.existing_exchange, args.check_memory_access)
