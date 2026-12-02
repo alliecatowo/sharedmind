@@ -6,7 +6,9 @@ import type { Env } from '../env';
 import { sqliteBinding } from '../sqlite-test-binding';
 import { acceptInvitation, createInvitation, deleteBrokerAccount, getProfile, revokeConnection, setProfile, updatePolicy } from './account';
 import { BrokerError } from './contracts';
+import type { getOutgoingMemoryDisclosure, listOutgoingMemoryDisclosures } from './disclosure-preview';
 import { createBrokerRoutes, executeBrokerTool, listBrokerTools } from './index';
+import { expireMemoryReadReceipts } from './memory-access';
 import { createMemory, deleteMemory, expireMemories, getMemory, listMemories, readMyMemories, readSharedMemories, replaceMemoryShares, updateMemory } from './memories';
 import { cancelConversation, maintainBroker, sendRequest, sendSetupTest, submitResponse } from './messaging';
 
@@ -28,7 +30,7 @@ beforeEach(async () => {
   db = new DatabaseSync(':memory:');
   for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0004_support.sql',
     '0005_delivery_history.sql', '0006_oauth_token_ledger.sql', '0007_oauth_grant_state.sql', '0008_memory_vault.sql',
-    '0009_exchange_memories.sql', '0010_local_reply.sql']) {
+    '0009_exchange_memories.sql', '0010_local_reply.sql', '0011_memory_access_history.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = {
@@ -45,9 +47,10 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 function testApp() {
-  const app = new Hono<{ Bindings: Env; Variables: { userId: string } }>();
+  const app = new Hono<{ Bindings: Env; Variables: { userId: string; sessionId?: string } }>();
   app.use('*', async (c, next) => {
     c.set('userId', c.req.header('X-Test-User') ?? '');
+    c.set('sessionId', c.req.header('X-Test-Session'));
     await next();
   });
   return app.route('/api', createBrokerRoutes());
@@ -601,4 +604,392 @@ it.each(['submit', 'approve'])('blocks a %s transaction that reaches D1 at the e
   expect(db.prepare("SELECT count(*) AS count FROM outbox_events WHERE conversation_id = ? AND event_type = 'response.received'").get(conversationId))
     .toEqual({ count: 0 });
   expect((await http(app, 'bob', base + '/' + id)).status).toBe(404);
+});
+
+function accessHistory(memoryId: string) {
+  return '/memories/' + memoryId + '/access-history';
+}
+
+function receiptCount(memoryId: string) {
+  return db.prepare('SELECT count(*) AS count FROM memory_read_receipts WHERE memory_id=?').get(memoryId)?.count;
+}
+
+function beforeReceipt(write: () => void) {
+  const prepare = env.DB.prepare.bind(env.DB);
+  return vi.spyOn(env.DB, 'prepare').mockImplementation(sql => {
+    if (sql.includes('INSERT INTO memory_read_receipts')) write();
+    return prepare(sql);
+  });
+}
+
+function activeAssistant(userId: string) {
+  // The MCP resource server supplies the proof after authenticating the actual token.
+  const proof = { generation: crypto.randomUUID(), tokenHash: 'c'.repeat(64) };
+  db.prepare('INSERT INTO oauth_binding (user_id,generation,expires_at) VALUES (?,?,unixepoch()+3600)')
+    .run(userId, proof.generation);
+  db.prepare(`INSERT INTO oauth_token_ledger
+    (token_hash,user_id,generation,provider_grant_id,client_id,kind,expires_at)
+    VALUES (?,?,?,?,?,'access',unixepoch()+3600)`)
+    .run(proof.tokenHash, userId, proof.generation, 'provider', 'synthetic-client');
+  return proof;
+}
+
+it('records only exact wording returned, attributes each scope and channel, and keeps receipts owner-only', async () => {
+  const app = testApp();
+  const { memory } = await createMemory(env, 'alice', imported);
+  const conversationId = await exchange('access-history');
+  const base = exchangePath(conversationId);
+  const history = accessHistory(memory.id);
+  const share = '/connections/' + connectionId + '/shared-memories';
+  const shareDetail = share + '/' + memory.id;
+  const attachmentId = await attachNote(app, base, memory);
+  const attachedDetail = base + '/' + attachmentId;
+  const peer = { handle: 'bob', displayName: 'bob' };
+  await replaceMemoryShares(env, 'alice', memory.id, {
+    assistantAccess: true, connectionIds: [connectionId], revision: memory.revision,
+  });
+
+  const empty = await http(app, 'alice', history);
+  expect(empty.headers.get('Cache-Control')).toBe('no-store');
+  expect(await empty.json()).toEqual({
+    receipts: [], attachments: [{ id: attachmentId, conversationId, peer, attachedAt: expect.any(String) }], nextAttachment: null,
+  });
+  expect((await http(app, '', history)).status).toBe(401);
+  expect((await http(app, 'bob', history)).status).toBe(404);
+  expect((await http(app, 'casey', history + '?userId=alice')).status).toBe(404);
+
+  await Promise.all([
+    http(app, 'alice', '/memories/' + memory.id), http(app, 'alice', attachedDetail),
+    http(app, 'bob', base), http(app, 'bob', share),
+    executeBrokerTool(env, 'alice', 'get_my_memories', {}),
+    executeBrokerTool(env, 'bob', 'get_shared_memories', { connectionId }),
+    executeBrokerTool(env, 'bob', 'get_exchange_memories', { conversationId }),
+  ]);
+  expect((await http(app, 'bob', shareDetail, 'HEAD')).status).toBe(405);
+  expect((await http(app, 'bob', attachedDetail, 'HEAD')).status).toBe(405);
+  expect((await http(app, 'casey', shareDetail)).status).toBe(404);
+  expect((await http(app, 'casey', attachedDetail)).status).toBe(404);
+  expect((await executeBrokerTool(env, 'alice', 'get_exchange_memories', { conversationId, attachmentId })).isError).toBe(true);
+  expect((await executeBrokerTool(env, 'bob', 'get_my_memories', { memoryId: memory.id })).isError).toBe(true);
+  expect(receiptCount(memory.id)).toBe(0);
+
+  expect((await executeBrokerTool(env, 'alice', 'get_my_memories', { memoryId: memory.id }, activeAssistant('alice'))).structuredContent)
+    .toEqual({ memory: { id: memory.id, title: memory.title, text: memory.text } });
+  expect((await http(app, 'bob', shareDetail)).status).toBe(200);
+  expect((await executeBrokerTool(env, 'bob', 'get_shared_memories', { connectionId, memoryId: memory.id })).isError).toBeUndefined();
+  expect((await http(app, 'bob', attachedDetail)).status).toBe(200);
+  expect((await executeBrokerTool(env, 'bob', 'get_exchange_memories', { conversationId, attachmentId })).isError).toBeUndefined();
+
+  const data = await (await http(app, 'alice', history)).json<{
+    receipts: { id: string; returnedAt: string }[];
+    attachments: unknown[];
+  }>();
+  const shape = { id: expect.any(String), returnedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) };
+  expect(data.receipts).toEqual([
+    { ...shape, scope: 'exchange', channel: 'assistant', peer, connectionId, conversationId },
+    { ...shape, scope: 'exchange', channel: 'website', peer, connectionId, conversationId },
+    { ...shape, scope: 'connection', channel: 'assistant', peer, connectionId, conversationId: null },
+    { ...shape, scope: 'connection', channel: 'website', peer, connectionId, conversationId: null },
+    { ...shape, scope: 'owner_assistant', channel: 'assistant', peer: null, connectionId: null, conversationId: null },
+  ]);
+  expect(new Set(data.receipts.map(row => row.id)).size).toBe(5);
+  expect([...data.receipts].sort((a, b) => b.returnedAt.localeCompare(a.returnedAt))).toEqual(data.receipts);
+  for (const secret of [memory.title, memory.text, memory.source.kind === 'import' && memory.source.label]) {
+    expect(JSON.stringify(data)).not.toContain(secret);
+    expect(JSON.stringify(db.prepare('SELECT * FROM memory_read_receipts').all())).not.toContain(secret);
+  }
+  expect((await http(app, 'alice', attachedDetail, 'DELETE')).status).toBe(200);
+  expect((await http(app, 'bob', attachedDetail)).status).toBe(404);
+  expect(await (await http(app, 'alice', history)).json()).toEqual({ ...data, attachments: [], nextAttachment: null });
+  expect((await http(app, 'bob', shareDetail)).status).toBe(200);
+});
+
+it.each(['assistant grant', 'connection share', 'exchange attachment', 'OAuth token', 'website session'])(
+  'rechecks %s at the atomic receipt write after decrypting', async (scope) => {
+    const app = testApp();
+    const { memory } = await createMemory(env, 'alice', imported);
+    const conversationId = await exchange('strong-history');
+    const base = exchangePath(conversationId);
+    const attachmentId = await attachNote(app, base, memory);
+    const shareDetail = '/connections/' + connectionId + '/shared-memories/' + memory.id;
+    await replaceMemoryShares(env, 'alice', memory.id, {
+      assistantAccess: true, connectionIds: [connectionId], revision: memory.revision,
+    });
+    const proof = activeAssistant('alice');
+    const sessionId = crypto.randomUUID();
+    db.prepare('INSERT INTO auth_session (id,user_id,token_hash,expires_at) VALUES (?, ?, ?, unixepoch()+3600)')
+      .run(sessionId, 'bob', 'session-hash');
+    let read: () => ReturnType<typeof executeBrokerTool> | ReturnType<typeof http>;
+    let revoke: () => unknown;
+    switch (scope) {
+      case 'assistant grant':
+        read = () => executeBrokerTool(env, 'alice', 'get_my_memories', { memoryId: memory.id }, proof);
+        revoke = () => db.prepare('UPDATE memories SET assistant_access=0 WHERE id=?').run(memory.id);
+        break;
+      case 'connection share':
+        read = () => http(app, 'bob', shareDetail);
+        revoke = () => db.prepare('DELETE FROM memory_shares WHERE memory_id=?').run(memory.id);
+        break;
+      case 'exchange attachment':
+        read = () => http(app, 'bob', base + '/' + attachmentId);
+        revoke = () => db.prepare('UPDATE exchange_memory_attachments SET revoked_at=unixepoch() WHERE id=?').run(attachmentId);
+        break;
+      case 'OAuth token':
+        read = () => executeBrokerTool(env, 'alice', 'get_my_memories', { memoryId: memory.id }, proof);
+        revoke = () => db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch() WHERE token_hash=?').run(proof.tokenHash);
+        break;
+      default:
+        read = () => app.request('/api' + shareDetail, { headers: { 'X-Test-User': 'bob', 'X-Test-Session': sessionId } }, env);
+        revoke = () => db.prepare('DELETE FROM auth_session WHERE id=?').run(sessionId);
+    }
+    const competingRevocation = vi.fn(revoke);
+    const fence = beforeReceipt(competingRevocation);
+    const result = await read();
+    fence.mockRestore();
+    expect(competingRevocation).toHaveBeenCalledTimes(1);
+    if (result instanceof Response) {
+      expect(result.status).toBe(404);
+      expect(await result.text()).not.toContain(memory.text);
+    } else {
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result)).not.toContain(memory.text);
+    }
+    expect(receiptCount(memory.id)).toBe(0);
+  },
+);
+
+it('fails closed when receipt storage is unavailable', async () => {
+  const { memory } = await createMemory(env, 'alice', imported);
+  await replaceMemoryShares(env, 'alice', memory.id, {
+    assistantAccess: true, connectionIds: [connectionId], revision: memory.revision,
+  });
+  db.exec(`CREATE TRIGGER fail_receipt BEFORE INSERT ON memory_read_receipts BEGIN
+    SELECT RAISE(ABORT, 'synthetic unavailable receipt storage'); END;`);
+  const app = testApp();
+  const shared = await http(app, 'bob', '/connections/' + connectionId + '/shared-memories/' + memory.id);
+  expect(shared.status).toBe(503);
+  expect(await shared.json()).toMatchObject({ error: { code: 'service_unavailable' } });
+  const own = await executeBrokerTool(env, 'alice', 'get_my_memories', { memoryId: memory.id });
+  expect(own.isError).toBe(true);
+  expect(JSON.stringify(own)).not.toContain(memory.text);
+  expect(receiptCount(memory.id)).toBe(0);
+});
+
+it('keeps a per-note bound under concurrent reads and removes history on age, note, and account deletion', async () => {
+  const app = testApp();
+  const { memory } = await createMemory(env, 'alice', imported);
+  const { memory: separate } = await createMemory(env, 'alice', { ...imported, title: 'Separate note' });
+  const url = '/connections/' + connectionId + '/shared-memories/';
+  for (const item of [memory, separate]) {
+    await replaceMemoryShares(env, 'alice', item.id, {
+      assistantAccess: true, connectionIds: [connectionId], revision: item.revision,
+    });
+  }
+  const results = await Promise.all(Array.from({ length: 110 }, () =>
+    executeBrokerTool(env, 'alice', 'get_my_memories', { memoryId: memory.id })));
+  expect(results.every(result => !result.isError)).toBe(true);
+  expect(receiptCount(memory.id)).toBe(100);
+  expect(db.prepare('SELECT min(sequence) AS sequence FROM memory_read_receipts').get()?.sequence).toBe(11);
+
+  expect((await http(app, 'bob', url + separate.id)).status).toBe(200);
+  expect(receiptCount(separate.id)).toBe(1);
+  db.prepare('UPDATE memory_read_receipts SET returned_at_ms=1 WHERE sequence=11').run();
+  const history = await (await http(app, 'alice', accessHistory(memory.id))).json<{ receipts: unknown[] }>();
+  expect(history.receipts).toHaveLength(99);
+  await expireMemoryReadReceipts(env);
+  expect(receiptCount(memory.id)).toBe(99);
+  expect(receiptCount(separate.id)).toBe(1);
+  db.prepare("DELETE FROM auth_user WHERE id='bob'").run();
+  expect(receiptCount(separate.id)).toBe(0);
+  expect(receiptCount(memory.id)).toBe(99);
+  await deleteMemory(env, 'alice', memory.id);
+  expect(receiptCount(memory.id)).toBe(0);
+  expect((await http(app, 'alice', accessHistory(memory.id))).status).toBe(404);
+  expect((await executeBrokerTool(env, 'alice', 'get_my_memories', { memoryId: separate.id })).isError).toBeUndefined();
+  expect(receiptCount(separate.id)).toBe(1);
+  await deleteBrokerAccount(env, 'alice');
+  expect(receiptCount(separate.id)).toBe(0);
+});
+
+const outbound = (connection: string, scope: 'connection' | 'exchange') =>
+  '/connections/' + connection + '/outgoing-memories/' + scope;
+
+it('previews only each owner’s currently granted wording and never records a peer read', async () => {
+  const app = testApp();
+  const aliceNote = (await createMemory(env, 'alice', imported)).memory;
+  const bobNote = (await createMemory(env, 'bob', { ...imported, title: 'Bob note', text: 'Bob wording.' })).memory;
+  const privateNote = (await createMemory(env, 'alice', { ...imported, title: 'Prepared only' })).memory;
+  const unrelated = await connect('alice', 'casey');
+  const scopedExchange = await exchange('same-note-independent-scopes');
+  const stillAttached = await attachNote(app, exchangePath(scopedExchange), aliceNote);
+  for (const [actor, note] of [['alice', aliceNote], ['bob', bobNote]] as const) {
+    await replaceMemoryShares(env, actor, note.id, {
+      assistantAccess: true, connectionIds: actor === 'alice' ? [connectionId, unrelated] : [connectionId], revision: note.revision,
+    });
+  }
+
+  const path = outbound(connectionId, 'connection');
+  expect((await http(app, '', path)).status).toBe(401);
+  expect((await http(app, 'casey', path)).status).toBe(404);
+  expect((await http(app, 'bob', path + '/' + aliceNote.id)).status).toBe(404);
+  expect((await http(app, 'alice', path + '/' + bobNote.id)).status).toBe(404);
+  expect((await http(app, 'alice', path + '/' + privateNote.id)).status).toBe(404);
+  const [aliceList, bobList] = await Promise.all([
+    http(app, 'alice', path + '?owner=bob'), http(app, 'bob', path),
+  ]);
+  expect(aliceList.headers.get('Cache-Control')).toBe('no-store');
+  const pending = await aliceList.json<Awaited<ReturnType<typeof listOutgoingMemoryDisclosures>>>();
+  expect(pending).toEqual({ disclosures: [{
+    id: aliceNote.id, title: aliceNote.title, conversationId: null, expiresAt: aliceNote.expiresAt,
+  }], next: null, checkedAt: expect.any(String) });
+  expect(await bobList.json()).toMatchObject({ disclosures: [{ id: bobNote.id, title: bobNote.title }] });
+  expect(JSON.stringify(pending)).not.toContain(aliceNote.text);
+  expect((await http(app, 'alice', path + '/' + aliceNote.id, 'HEAD')).status).toBe(405);
+  const preview = await (await http(app, 'alice', path + '/' + aliceNote.id)).json<Awaited<ReturnType<typeof getOutgoingMemoryDisclosure>>>();
+  expect(preview).toEqual({
+    disclosure: { ...pending.disclosures[0], text: aliceNote.text }, checkedAt: expect.any(String),
+  });
+  expect(JSON.stringify(preview)).not.toContain(imported.source.label);
+  expect(receiptCount(aliceNote.id)).toBe(0);
+  expect(receiptCount(bobNote.id)).toBe(0);
+  const read = await executeBrokerTool(env, 'bob', 'get_shared_memories', { connectionId, memoryId: aliceNote.id });
+  expect(read.structuredContent).toMatchObject({ memory: { text: preview.disclosure.text } });
+  expect(receiptCount(aliceNote.id)).toBe(1);
+
+  const revised = await getMemory(env, 'alice', aliceNote.id);
+  expect((await http(app, 'bob', path + '/' + aliceNote.id, 'DELETE')).status).toBe(404);
+  expect((await http(app, 'alice', path + '/' + aliceNote.id, 'DELETE')).status).toBe(200);
+  expect((await http(app, 'alice', path + '/' + aliceNote.id, 'DELETE')).status).toBe(200);
+  expect((await getMemory(env, 'alice', aliceNote.id))).toMatchObject({ sharedConnectionIds: [unrelated], assistantAccess: true });
+  expect((await http(app, 'alice', '/memories/' + aliceNote.id + '/shares', 'PUT', {
+    revision: revised.revision, connectionIds: [connectionId, unrelated], assistantAccess: true,
+  })).status).toBe(409);
+  expect((await http(app, 'bob', '/connections/' + connectionId + '/shared-memories/' + aliceNote.id)).status).toBe(404);
+  expect((await http(app, 'alice', path + '/' + aliceNote.id)).status).toBe(404);
+  expect((await http(app, 'bob', path + '/' + bobNote.id)).status).toBe(200);
+  expect(await (await http(app, 'alice', outbound(connectionId, 'exchange') + '/' + stillAttached)).json())
+    .toMatchObject({ disclosure: { text: aliceNote.text } });
+  expect(receiptCount(aliceNote.id)).toBe(1);
+});
+
+it('scopes confirmed outgoing attachments to one conversation and uses the effective access deadline', async () => {
+  const app = testApp();
+  const conversationId = await exchange('preview-attachment');
+  const separateId = await connect('alice', 'casey');
+  const separateConversation = (await sendRequest(env, 'alice', {
+    agentId: (await getProfile(env, 'casey'))!.agentId, topic: 'hobbies', idempotencyKey: 'other-preview-connection',
+  })).conversationId;
+  const { memory } = await createMemory(env, 'alice', imported);
+  const { memory: bobNote } = await createMemory(env, 'bob', { ...imported, title: 'Bob attached', text: 'Bob’s own attached wording.' });
+  await http(app, 'alice', '/memories/' + memory.id);
+  const path = outbound(connectionId, 'exchange');
+  expect(await (await http(app, 'alice', path)).json()).toMatchObject({ disclosures: [] });
+
+  const attachment = await attachNote(app, exchangePath(conversationId), memory, 'alice-prepared-exchange');
+  await attachNote(app, exchangePath(separateConversation), memory, 'separate-exchange-receipt');
+  const bobAttached = await (await http(app, 'bob', exchangePath(conversationId), 'POST',
+    attachInput(bobNote, 'bob-prepared-attachment'))).json<{ attachmentId: string }>();
+  const deadline = Math.floor(Date.now() / 1_000) + 540;
+  db.prepare('UPDATE conversations SET expires_at=? WHERE id=?').run(deadline, conversationId);
+  const aliceList = await (await http(app, 'alice', path)).json();
+  expect(aliceList).toMatchObject({ disclosures: [{
+    id: attachment, title: memory.title, conversationId, expiresAt: new Date(deadline * 1_000).toISOString(),
+  }] });
+  expect(JSON.stringify(aliceList)).not.toContain(memory.text);
+  expect(await (await http(app, 'bob', path)).json()).toMatchObject({ disclosures: [{ id: bobAttached.attachmentId }] });
+  expect((await http(app, 'alice', path + '/' + bobAttached.attachmentId)).status).toBe(404);
+  expect((await http(app, 'alice', outbound(separateId, 'exchange') + '/' + attachment)).status).toBe(404);
+  const preview = await (await http(app, 'alice', path + '/' + attachment)).json<Awaited<ReturnType<typeof getOutgoingMemoryDisclosure>>>();
+  expect(preview.disclosure.text).toBe(memory.text);
+  expect(receiptCount(memory.id)).toBe(0);
+  expect((await executeBrokerTool(env, 'bob', 'get_exchange_memories', { conversationId, attachmentId: attachment })).structuredContent)
+    .toMatchObject({ attachment: { text: preview.disclosure.text } });
+  expect(receiptCount(memory.id)).toBe(1);
+
+  // A released response keeps its attachments until the shorter retention limit.
+  db.prepare("UPDATE conversations SET state='responded',expires_at=unixepoch()-1,retention_at=? WHERE id=?")
+    .run(deadline + 3600, conversationId);
+  db.prepare('UPDATE memories SET retention_at=? WHERE id=?').run(deadline + 2000, memory.id);
+  expect(await (await http(app, 'alice', path + '/' + attachment)).json()).toMatchObject({
+    disclosure: { expiresAt: new Date((deadline + 2000) * 1_000).toISOString() },
+  });
+  expect((await http(app, 'alice', exchangePath(conversationId) + '/' + attachment, 'DELETE')).status).toBe(200);
+  expect((await http(app, 'alice', path + '/' + attachment)).status).toBe(404);
+  expect((await http(app, 'bob', exchangePath(conversationId) + '/' + attachment)).status).toBe(404);
+  expect(await (await http(app, 'alice', outbound(separateId, 'exchange'))).json()).toMatchObject({ disclosures: [{ title: memory.title }] });
+});
+
+it('excludes expired shares, fences revoked connections, and validates the owner browser session', async () => {
+  const app = testApp();
+  const { memory } = await createMemory(env, 'alice', imported);
+  const conversationId = await exchange('preview-expiry');
+  const attachmentId = await attachNote(app, exchangePath(conversationId), memory);
+  const share = outbound(connectionId, 'connection');
+  const attached = outbound(connectionId, 'exchange');
+  await replaceMemoryShares(env, 'alice', memory.id, {
+    assistantAccess: false, connectionIds: [connectionId], revision: memory.revision,
+  });
+  const browserId = crypto.randomUUID();
+  db.prepare('INSERT INTO auth_session (id,user_id,token_hash,expires_at) VALUES (?,?,?,unixepoch()+30)')
+    .run(browserId, 'alice', 'preview-browser-session');
+  const headers = { 'X-Test-User': 'alice', 'X-Test-Session': browserId };
+  expect((await app.request('/api' + share + '/' + memory.id, { headers }, env)).status).toBe(200);
+  expect((await app.request('/api' + share, { headers: { ...headers, 'X-Test-User': 'bob' } }, env)).status).toBe(404);
+  db.prepare('DELETE FROM auth_session WHERE id=?').run(browserId);
+  expect((await app.request('/api' + share + '/' + memory.id, { headers }, env)).status).toBe(404);
+  expect((await app.request('/api' + share + '/' + memory.id, { headers, method: 'DELETE' }, env)).status).toBe(404);
+  db.prepare('UPDATE conversations SET expires_at=unixepoch() WHERE id=?').run(conversationId);
+  expect(await (await http(app, 'alice', attached)).json()).toMatchObject({ disclosures: [] });
+  expect((await http(app, 'alice', attached + '/' + attachmentId)).status).toBe(404);
+  expect((await http(app, 'alice', share + '/' + memory.id)).status).toBe(200);
+  db.prepare('UPDATE memories SET retention_at=unixepoch() WHERE id=?').run(memory.id);
+  expect(await (await http(app, 'alice', share)).json()).toMatchObject({ disclosures: [] });
+  expect((await http(app, 'alice', share + '/' + memory.id)).status).toBe(404);
+  await revokeConnection(env, 'bob', connectionId);
+  expect((await http(app, 'alice', share)).status).toBe(404);
+  expect((await http(app, 'bob', attached)).status).toBe(404);
+});
+
+it('keeps keyset pagination stable when a share from an earlier page is revoked', async () => {
+  const app = testApp();
+  const path = outbound(connectionId, 'connection');
+  const notes: string[] = [];
+  for (let index = 0; index < 24; index++) {
+    const { memory } = await createMemory(env, 'alice', { ...imported, title: 'Preview item ' + index });
+    notes.push(memory.id);
+    await replaceMemoryShares(env, 'alice', memory.id, { assistantAccess: false, connectionIds: [connectionId], revision: memory.revision });
+  }
+  const ids = notes.sort();
+  const before = await (await http(app, 'alice', path)).json<{ disclosures: { id: string }[]; next: string }>();
+  expect(before.disclosures.map(row => row.id)).toEqual(ids.slice(0, 20));
+  expect(before.next).toBe(ids[19]);
+  expect((await http(app, 'alice', path + '/' + ids[6], 'DELETE')).status).toBe(200);
+  const next = await (await http(app, 'alice', path + '?after=' + before.next)).json<{ disclosures: { id: string }[]; next: string | null }>();
+  expect(next.disclosures.map(row => row.id)).toEqual(ids.slice(20));
+  expect(next.next).toBeNull();
+  expect((await http(app, 'alice', path + '?after=not-a-uuid')).status).toBe(400);
+});
+
+it('omits a preview whose exact share was revoked during preparation', async () => {
+  const app = testApp();
+  const { memory } = await createMemory(env, 'alice', imported);
+  await replaceMemoryShares(env, 'alice', memory.id, {
+    assistantAccess: false, connectionIds: [connectionId], revision: memory.revision,
+  });
+  const originalBatch = env.DB.batch.bind(env.DB);
+  let checks = 0;
+  const afterDecryption = vi.spyOn(env.DB, 'batch').mockImplementation(async (statements) => {
+    checks++;
+    if (checks === 2) db.prepare('DELETE FROM memory_shares WHERE memory_id=? AND connection_id=?').run(memory.id, connectionId);
+    return originalBatch(statements);
+  });
+  const path = outbound(connectionId, 'connection');
+  try {
+    const result = await http(app, 'alice', path + '/' + memory.id);
+    expect(result.status).toBe(404);
+    expect(await result.text()).not.toContain(memory.text);
+    expect(receiptCount(memory.id)).toBe(0);
+  } finally {
+    afterDecryption.mockRestore();
+  }
 });

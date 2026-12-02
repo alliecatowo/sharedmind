@@ -289,6 +289,10 @@ const legal = {
         "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. You can grant access to your connected assistant or to specific people, or attach an exact version to one exchange. The other participant and their connected assistant can read its title and text in that exchange. Source details remain visible only to you. Editing the wording clears grants and attachments.",
       ],
       [
+        "Memory access history",
+        "When SharedMind returns one note’s wording through a grant, it records the reading account, access scope, website or assistant channel, and time. Only the note owner can see this history. It covers up to 100 returns per note from the past 30 days while the note and reader account are retained. Wording and source details stay in the note. Whether a person saw the response is unknown.",
+      ],
+      [
         "Your local archive",
         "The optional desktop vault encrypts your selected export and its search index on your own computer. Browsing and compiling the archive take place there. A file exported from a bank contains the wording and provenance you selected. Importing selected entries into the hosted library sends the selected wording with an opaque evidence reference. Downloaded copies and backups remain under your control.",
       ],

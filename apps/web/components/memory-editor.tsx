@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { FileText, LockKeyhole, Pencil, Trash2, Users } from "lucide-react";
+import { FileText, History, LockKeyhole, Pencil, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, useResource, type Connection } from "@/lib/api";
 import type { MemoryRecord } from "@/lib/memories";
 import { dateText, ErrorBox, errorText } from "@/components/shared";
+import { MemoryAccessHistory } from "@/components/memory-access-history";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -137,7 +138,7 @@ export function NewMemory({
   );
 }
 
-function ShareMemory({ memory, onCancel, onSaved }: Required<EditProps>) {
+function ShareMemory({ memory, onCancel, onSaved, onHistory }: Required<EditProps> & { onHistory: () => void }) {
   const peers = useResource<{ connections: Connection[] }>("/connections");
   const [selected, setSelected] = useState(memory.sharedConnectionIds);
   const [assistantAccess, setAssistantAccess] = useState(
@@ -225,12 +226,15 @@ function ShareMemory({ memory, onCancel, onSaved }: Required<EditProps>) {
         Clearing access stops future reads.
       </p>
       {(error || peers.error) && <ErrorBox message={error || peers.error!} />}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button disabled={busy || !peers.data || !!peers.error}>
           {busy ? "Saving…" : "Save access"}
         </Button>
         <Button type="button" variant="outline" onClick={onCancel}>
           Back
+        </Button>
+        <Button type="button" variant="ghost" onClick={onHistory}>
+          Access history and exchange attachments
         </Button>
       </div>
     </form>
@@ -247,12 +251,19 @@ export function MemoryDetail({
   onChanged: () => void;
 }) {
   const detail = useResource<{ memory: MemoryRecord }>("/memories/" + id);
-  const [view, setView] = useState<"read" | "edit" | "share" | "delete">(
+  const [view, setView] = useState<"read" | "edit" | "share" | "history" | "delete">(
     "read",
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const m = detail.data?.memory;
+  const dialogTitle = {
+    read: m?.title ?? "Memory",
+    edit: "Edit memory",
+    share: "Manage memory access",
+    history: "Access history",
+    delete: "Delete this memory?",
+  }[view];
   const saved = () => {
     setView("read");
     void detail.reload();
@@ -268,20 +279,14 @@ export function MemoryDetail({
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="break-words">
-            {view === "edit"
-              ? "Edit memory"
-              : view === "share"
-                ? "Manage memory access"
-                : view === "delete"
-                  ? "Delete this memory?"
-                  : (m?.title ?? "Memory")}
+            {dialogTitle}
           </DialogTitle>
           <DialogDescription>
             {view === "delete"
-              ? "Deletion removes this note from your library and ends access for every connection."
-              : view === "share" || view === "edit"
-                ? m?.title
-                : "Your saved wording and its access settings."}
+              ? "Deletion removes this note and its access history from your library and ends access for every connection."
+              : view === "read"
+                ? "Your saved wording and its access settings."
+                : m?.title}
           </DialogDescription>
         </DialogHeader>
         {detail.error && <ErrorBox message={detail.error} />}
@@ -328,6 +333,10 @@ export function MemoryDetail({
                 <Users />
                 Manage access
               </Button>
+              <Button variant="outline" onClick={() => setView("history")}>
+                <History />
+                Access history
+              </Button>
               <Button variant="outline" onClick={() => setView("edit")}>
                 <Pencil />
                 Edit
@@ -351,7 +360,17 @@ export function MemoryDetail({
             memory={m}
             onCancel={() => setView("read")}
             onSaved={saved}
+            onHistory={() => setView("history")}
           />
+        )}
+        {m && view === "history" && (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" onClick={() => setView("share")}>Manage assistant and connection access</Button>
+              <Button type="button" variant="outline" onClick={() => setView("read")}>Back to note</Button>
+            </div>
+            <MemoryAccessHistory id={m.id} />
+          </>
         )}
         {m && view === "delete" && (
           <>

@@ -71,3 +71,17 @@ On the exchange page, choose **Attach a memory**. The website names the recipien
 The exchange topic describes the request. Choosing a relevant attachment and reviewing its wording are owner decisions.
 
 The owner's library download rechecks the wording revisions and retention after decryption. If a live note was added or edited during the download, retry to get the current library. Reply and approval writes check the exchange deadline when D1 executes the write. Only exact approved reply text becomes the released response.
+
+## Per-note access history
+
+Open a note and choose **Access history** to see when SharedMind returned its wording to your connected assistant, to a selected connection, or in one attached exchange. Peer receipts show the current profile of the receiving account and whether its SharedMind website session or connected assistant requested the wording. Timestamps are shown in UTC. The same panel links to assistant and connection settings and can revoke any live exchange attachment for that note.
+
+Receipts record the receiving account, access scope, channel, and time. Only successful wording returns for a single note through a grant enter the log. The server commits a receipt against the exact current wording and live grant before returning the response. A response may still cross the network if its authorization and receipt committed before revocation. Whether a person saw the wording is unknown.
+
+The panel shows up to 100 receipts per note from the last 30 days. Deleting or expiring the note or deleting its owner removes the note’s history. Deleting a reader account removes its receipts. A revoked grant stops new wording reads, and the surviving history continues to show earlier results until expiry. The library export contains only the owner's notes and their provenance.
+
+## Preview what a connection can read
+
+From **Connections**, choose **Preview shares** next to an accepted connection. **Connection shares** shows notes you granted across that connection. **Exchange attachments** shows notes you attached to specific exchanges, with an exchange link and the effective access expiry. The list displays titles and deadlines. Open a row to see the exact wording the peer can retrieve. An owner preview leaves no read receipt.
+
+Each revoke applies to the one share you selected. An exchange revocation ends that attachment's access. A connection-share revocation preserves the note and its other grants and attachments. Revoking the connection itself ends access along that relationship.
