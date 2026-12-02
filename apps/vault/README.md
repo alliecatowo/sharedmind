@@ -86,6 +86,18 @@ pnpm vault carry-forward CURRENT_VERSION PRIOR_CANDIDATE_ID --confirm PREVIEW_VA
 
 Choose an earlier kept review to preview its original quote, the corresponding passage in the new import, and the wording you would carry forward. Confirmation requires an unchanged source turn, speaker, visible active branch, and ancestry. A mismatch calls for a fresh review. A successful confirmation saves a linked kept review in the new version, and adding it to a bank is a separate action. Confirmation values are specific to the previewed versions and review. If either changes, open a fresh preview.
 
+## Inspect text in one archived image
+
+In `pnpm vault browse`, open **Archive attachments · inspect image text**, choose a snapshot and list its members. Select one PNG or JPEG, then choose **Recognize text on this Mac**. The installed Mac app uses its bundled Apple Vision helper; running from source also requires the Swift command-line tools. Nothing scans your folders or contacts a service. The same read-only operation is available as `pnpm vault ocr SNAPSHOT 'exact/member.png' --account personal`.
+
+Images are limited to 8 MiB, 6,000 pixels per side, and 12 megapixels. Recognition has a 30-second runtime limit and returns at most 500 lines / 30,000 Unicode characters; over-limit results are rejected rather than silently shortened. Animated images, ambiguous paths, special ZIP entries and unsupported formats are rejected. Source images pass directly from the encrypted archive to the local recognizer in memory, without extracting plaintext image files. A source checkout may first compile the fixed helper, with a separate 90-second compilation limit.
+
+The inspector shows the exact account, snapshot digest, member name and central-directory index, image SHA-256, recognized lines, confidence and normalized bounding boxes. These are **attachment transcriptions**, not authoritative human statements. Compare the wording against the image: recognition can misread letters or omit text. Results exist only in the current page or command output. **Clear image and transcription**, changing accounts, or closing the page discards the browser result. This release does not save OCR transcripts, make them searchable, create review proposals, or put them in banks—even when on-device suggestion discovery is enabled. Existing sources, backups and grants are unchanged.
+
+Synthetic acceptance exercises generated PNG/JPEG text against the actual Apple Vision engine on macOS, plus source ownership, integrity, size, timeout, read-only backup/reopen and desktop/mobile browser checks. No real archives are used. Final two-person testing is still deferred.
+
+The helper uses Apple's [text recognition request](https://developer.apple.com/documentation/vision/vnrecognizetextrequest) with [language correction disabled](https://developer.apple.com/documentation/vision/vnrecognizetextrequest/useslanguagecorrection), retaining its recognized strings and observation geometry rather than rewriting the transcript.
+
 ## Review, correct and release
 
 `pnpm vault browse` opens a read-only source browser on a random loopback port. `browse --review` additionally allows local decisions after you select and confirm an account. The one-time link opens a local session. Keep it private and stop the foreground process when finished.

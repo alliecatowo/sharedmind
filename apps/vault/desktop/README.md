@@ -1,6 +1,6 @@
 # SharedMind Vault for Mac
 
-The native launcher opens the local encrypted vault in your browser. Its app bundle includes the Python runtime, SQLCipher, archive readers, and local web assets. The packaged app opens and imports without a separate Python, Node or uv installation. The installed app includes both on-device model adapters. Using them requires an available Apple Intelligence system model. Source installs also need the Swift command-line tools.
+The native launcher opens the local encrypted vault in your browser. Its app bundle includes the Python runtime, SQLCipher, archive readers, and local web assets. The packaged app opens and imports without a separate Python, Node or uv installation. The installed app includes its on-device helpers. Generative suggestions and model-assisted bank questions require an available Apple Intelligence system model. Explicit image text recognition uses Apple Vision and does not require that generative model. Source installs also need the Swift command-line tools.
 
 From a trusted repository checkout, build and open the app with:
 
