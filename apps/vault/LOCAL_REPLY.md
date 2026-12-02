@@ -2,7 +2,7 @@
 
 An incoming SharedMind request can be answered with one reviewed note from your local Vault. This works with a SharedMind website account and an accepted connection. The workflow uses the terminal and SharedMind website, with local matching of reviewed wording.
 
-1. Open the incoming conversation on SharedMind and choose **Use a local Vault bank**.
+1. Open the incoming conversation on SharedMind and choose **Reply from a Vault on this computer**. Choose **Copy command** on the setup page.
 2. In your SharedMind checkout, run the command shown on that page with your bank name and Vault account label. The default Vault account label is `personal`. For example:
 
    ```sh
@@ -34,9 +34,10 @@ pnpm test:vault
 SHAREDMIND_LOCAL_REPLY_E2E=1 pnpm --filter @sharedmind/api exec vitest run src/broker/local-reply.test.ts
 ```
 
-On a staging release with migration `0010_local_reply.sql` applied, the optional staging smoke uses real TLS and the two dedicated staging protocol-probe accounts. It performs one exact-release trial and one revoke-before-release trial using temporary fictional archives. It cancels any unsettled test exchanges, restores any policy it temporarily changed, revokes a connection only if it created that connection, and signs out the new probe sessions. Released synthetic messages follow the ordinary staging retention settings. Provide the existing private staging credential file to the process and coordinate exclusive use of the probe identities before running:
+On a staging release with migration `0010_local_reply.sql` applied, the optional staging smoke uses real TLS and the two dedicated staging protocol-probe accounts. It performs one exact-release trial and one revoke-before-release trial using temporary fictional archives. It cancels any unsettled test exchanges, restores any policy it temporarily changed, revokes a connection only if it created that connection, and signs out the new probe sessions. Released synthetic messages follow the ordinary staging retention settings. Supply the serving Worker version UUID and the existing private staging credential file. Coordinate exclusive use of the probe identities before running:
 
 ```sh
 uv run --locked --project apps/vault python apps/vault/tests/staging_local_reply.py \
+  --expected-worker-version STAGING_WORKER_VERSION_UUID \
   --credentials-file /path/to/staging-secrets.json
 ```

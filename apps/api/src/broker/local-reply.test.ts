@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getSession } from '../auth';
@@ -177,6 +178,37 @@ it('requires the selected recipient, same-origin consent, and single-use state-b
   expect((await propose(accessToken, { conversationId: next })).status).toBe(400);
   expect((await propose(accessToken, { answer: 'Spoof' })).status).toBe(400);
   expect((await getConversation(env, 'alice', next)).messages).toHaveLength(1);
+});
+
+it('provides the scoped command to the recipient and copies it only on click', async () => {
+  const id = await incoming();
+  const path = '/local-reply?exchange=' + id;
+  expect((await http(path, { headers: { Cookie: users.alice!.cookie } })).status).toBe(404);
+  const response = await http(path, { headers: { Cookie: users.bob!.cookie } });
+  expect(response.status).toBe(200);
+  const page = await response.text();
+  expect(page).toContain('a Vault file and a reviewed bank on this computer');
+  expect(page).not.toContain('local-reply-code');
+  const expected = `pnpm vault reply "Your bank" --account "personal" --exchange "${env.ORIGIN}/conversation/?id=${id}"`;
+  const htmlCommand = page.match(/<pre id="vault-command">([^<]+)<\/pre>/)?.[1]?.replaceAll('&quot;', '"');
+  expect(htmlCommand).toBe(expected);
+  let click: (() => Promise<void>) | undefined;
+  const elements = {
+    'vault-command': { textContent: htmlCommand },
+    'copy-vault-command': { hidden: true, addEventListener: (_: string, handler: () => Promise<void>) => { click = handler; } },
+    'vault-copy-status': { textContent: '' },
+  };
+  const writeText = vi.fn(async () => {});
+  runInNewContext(page.match(/<script>([\s\S]+)<\/script>/)?.[1] ?? '', {
+    document: { getElementById: (id: keyof typeof elements) => elements[id] },
+    navigator: { clipboard: { writeText } },
+  });
+  expect(elements['copy-vault-command'].hidden).toBe(false);
+  expect(writeText).not.toHaveBeenCalled();
+  expect(click).toBeTypeOf('function');
+  await click!();
+  expect(writeText).toHaveBeenCalledExactlyOnceWith(expected);
+  expect(elements['vault-copy-status'].textContent).toContain('Command copied.');
 });
 
 it('creates one encrypted draft and releases the exact words only via owner approval', async () => {

@@ -361,7 +361,7 @@ export function ConversationDetail() {
             {c.direction === "incoming" && c.connectionId && !!c.messages?.length &&
               ["queued", "event_delivered", "awaiting_response", "awaiting_approval", "failed"].includes(c.state) && (
                 <a className="text-link block mt-3" href={`/local-reply?exchange=${encodeURIComponent(c.id)}`}>
-                  Use a local Vault bank
+                  Reply from a Vault on this computer
                 </a>
               )}
           </div>
@@ -415,7 +415,7 @@ export function Approvals() {
     <AppShell active="Approvals">
       <PageHeading
         title="The final word is yours."
-        description="Review exactly what your assistant proposes to share. Approval applies only to this reply."
+        description="Review the exact wording before sending. Approval applies only to this reply."
       />
       {pending.error && <ErrorBox message={pending.error} />}
       <div className="space-y-5">

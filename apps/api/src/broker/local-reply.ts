@@ -51,6 +51,31 @@ function revokeForm(exchange: string, subject: string) {
     <button name="decision" value="revoke">Revoke local access and discard its pending reply</button></form>`;
 }
 
+function copyableCommand(command: string) {
+  return `<pre id="vault-command">${escape(command)}</pre>
+    <button type="button" id="copy-vault-command" hidden>Copy command</button>
+    <span id="vault-copy-status" role="status"></span>
+    <script>(() => {
+    const command = document.getElementById('vault-command');
+    const copy = document.getElementById('copy-vault-command');
+    const status = document.getElementById('vault-copy-status');
+    copy.hidden = false;
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(command.textContent);
+        status.textContent = ' Command copied.';
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(command);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        status.textContent = ' Command selected. Use your copy shortcut.';
+      }
+    });
+    })();</script>`;
+}
+
 async function signedGrant(c: LocalContext) {
   const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(c.req.header('Authorization') ?? '')?.[1];
   if (!bearer) throw new BrokerError(401, 'local_grant_required', 'Authorize this exchange from the local Vault.');
@@ -92,10 +117,10 @@ export function createLocalReplyRoutes() {
         ${revokeForm(exchange, session.id)}${back}`));
     }
     if (challenge === undefined && state === undefined) {
-      const command = `pnpm vault reply "Your bank" --exchange ${conversationUrl(c.env.ORIGIN, exchange)}`;
+      const command = `pnpm vault reply "Your bank" --account "personal" --exchange "${conversationUrl(c.env.ORIGIN, exchange)}"`;
       return c.html(page('Reply from your local Vault', `${participant}
-        <p>From your SharedMind checkout, replace “Your bank” with an approved local bank name and run this command.</p>
-        <pre>${escape(command)}</pre>
+        <p>You need a Vault file and a reviewed bank on this computer. From your SharedMind checkout, replace “Your bank” and “personal” with your bank name and Vault account label.</p>
+        ${copyableCommand(command)}
         <p>The Vault previews a note in your terminal before you can upload an encrypted draft. The other participant receives the reply after you approve its exact wording in SharedMind.</p>
         <p><a href="/approvals/">Review pending approvals</a></p>${revokeForm(exchange, session.id)}${back}`));
     }

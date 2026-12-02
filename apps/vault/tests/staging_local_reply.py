@@ -24,6 +24,7 @@ QUESTION = "Which paper should the Tideway field notebook use?"
 WORDING = "Use waterproof paper for the Tideway field notebook."
 EXPECTED_USERS = {"alice": "probe-alpha", "bob": "probe-beta"}
 CREDENTIALS = {"alice": "PROBE_CREDENTIAL_A", "bob": "PROBE_CREDENTIAL_B"}
+VERSION_HEADER = "X-SharedMind-Version"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -34,7 +35,8 @@ class NoRedirect(HTTPRedirectHandler):
 class StagingBrowser:
     origin = ORIGIN
 
-    def __init__(self):
+    def __init__(self, expected_worker_version):
+        self.expected_worker_version = str(expected_worker_version)
         self.clients = {
             name: build_opener(
                 ProxyHandler({}), NoRedirect(), HTTPCookieProcessor(CookieJar())
@@ -61,6 +63,10 @@ class StagingBrowser:
         except HTTPError as error:
             response = error
         with response:
+            if response.headers.get(VERSION_HEADER) != self.expected_worker_version:
+                raise RuntimeError(
+                    f"Staging {path.split('?')[0]} did not return the selected Worker version."
+                )
             content = response.read(128 * 1024 + 1)
             if len(content) > 128 * 1024:
                 raise RuntimeError("Staging response exceeded the fixture limit.")
@@ -89,9 +95,11 @@ def cancel_unsettled(browser, conversation):
         browser.api("alice", path + "/cancel", {})
 
 
-def check_staging(credential_path):
+def check_staging(credential_path, expected_worker_version):
+    browser = StagingBrowser(expected_worker_version)
+    for user in EXPECTED_USERS:
+        browser.expect(user, "/health")
     credentials = json.loads(credential_path.read_text())
-    browser = StagingBrowser()
     with ExitStack() as cleanup:
         for user, expected in EXPECTED_USERS.items():
             browser.expect(
@@ -192,4 +200,6 @@ def check_staging(credential_path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--credentials-file", required=True, type=Path)
-    check_staging(parser.parse_args().credentials_file)
+    parser.add_argument("--expected-worker-version", required=True, type=uuid.UUID)
+    args = parser.parse_args()
+    check_staging(args.credentials_file, args.expected_worker_version)
