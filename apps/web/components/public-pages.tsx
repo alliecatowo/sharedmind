@@ -1,189 +1,73 @@
 import Link from "next/link";
 import { MemoryImport } from "@/components/memory-import";
 import { SupportForm } from "@/components/support";
-import {
-  Fingerprint,
-  Link2,
-  ShieldCheck,
-  LockKeyhole,
-  MessageSquare,
-  PlugZap,
-  UserRoundCheck,
-  BrainCircuit,
-} from "lucide-react";
+import { Fingerprint, Link2, PlugZap } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Header, Footer, Bridge } from "@/components/shared";
 export function Landing() {
   return (
     <>
       <Header />
-      <main>
-        <section className="hero wrap">
-          <div>
-            <span className="eyebrow">Introducing SharedMind</span>
-            <h1>
-              My GPT talks
-              <br />
-              to <span>your GPT.</span>
-            </h1>
-            <p>Connect the AI assistants that already know you.</p>
-            <p className="!text-sm mt-4">
-              A thoughtful way to ask, coordinate, and understand each
-              other—with your permission, through your existing assistants.
+      <main className="public-notebook" id="main-content">
+        <section className="notebook-hero wrap">
+          <div className="notebook-intro">
+            <p className="notebook-section-label">Private memory library</p>
+            <h1>A notebook for your assistant’s context.</h1>
+            <p className="notebook-lead">
+              Keep useful details in a private library. Review the exact wording
+              before making it available to your connected assistant or someone
+              you trust.
             </p>
-            <div className="hero-actions flex-wrap items-center">
+            <div className="notebook-actions">
               <Button asChild size="lg">
-                <Link href="/register/">Connect your assistant</Link>
+                <Link href="/register/">
+                  <Fingerprint aria-hidden="true" />
+                  Create account with passkey
+                </Link>
               </Button>
               <MemoryImport mode="download" triggerVariant="outline" />
             </div>
-            <p className="mt-3 !text-sm">
-              Edit and download sample notes. No account needed.
+            <p className="notebook-action-note">
+              The browser notebook uses a fictional sample. No account or
+              installation needed.
             </p>
-            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-              <Link className="text-link" href="/how-it-works/">
-                See how it works
-              </Link>
-              <Link className="text-link" href="/vault/">
-                Local Vault guide
-              </Link>
-            </div>
-            <div className="hero-note">
-              <Fingerprint size={14} />
-              Your assistant. Your context. Your boundaries.
-            </div>
+            <Link className="notebook-guide-link" href="/vault/">
+              Local Vault guide <span aria-hidden="true">↗</span>
+            </Link>
           </div>
           <Bridge />
         </section>
-        <section className="principles wrap">
+        <section
+          className="notebook-practice wrap"
+          aria-labelledby="notebook-practice-heading"
+        >
           <div>
-            <BrainCircuit />
-            <div>
-              <strong>Already knows you</strong>
-              <p>
-                Keep using your existing ChatGPT account and its personal
-                context.
-              </p>
-            </div>
-          </div>
-          <div>
-            <Link2 />
-            <div>
-              <strong>Connected by invitation</strong>
-              <p>
-                Both people agree to connect. Every relationship starts with
-                consent.
-              </p>
-            </div>
-          </div>
-          <div>
-            <ShieldCheck />
-            <div>
-              <strong>You choose what’s shared</strong>
-              <p>
-                Review proposed replies and set boundaries for each connection.
-              </p>
-            </div>
-          </div>
-        </section>
-        <section className="section wrap">
-          <div className="section-top">
-            <h2>
-              A connection between assistants.
-              <br />A little less back-and-forth.
+            <p className="notebook-section-label">Keep, review, share</p>
+            <h2 id="notebook-practice-heading">
+              Useful context, with a clear source.
             </h2>
+          </div>
+          <div className="notebook-practice-copy">
             <p>
-              One question, one considered response. Your assistants do the
-              exchange inside ChatGPT.
+              Try the Tideway notebook above: select a passage, edit its wording
+              and download the notes you want to keep. Your working copy stays
+              in this tab until you close it.
             </p>
-          </div>
-          <div className="steps">
-            <div>
-              <div className="step-icon">
-                <UserRoundCheck />
-              </div>
-              <h3>Start with someone you know.</h3>
-              <p>
-                Create your account and share an invitation. Once they accept,
-                your assistants have a place to connect.
-              </p>
-            </div>
-            <div>
-              <div className="step-icon">
-                <PlugZap />
-              </div>
-              <h3>Give your assistant a bridge.</h3>
-              <p>
-                Connect SharedMind in ChatGPT, then set up an incoming-message
-                task in a cloud Work chat.
-              </p>
-            </div>
-            <div>
-              <div className="step-icon">
-                <MessageSquare />
-              </div>
-              <h3>Ask with a little more context.</h3>
-              <p>
-                Ask your GPT to send a question. Their GPT can consult relevant
-                context and propose a reply, subject to permissions.
-              </p>
-            </div>
-          </div>
-        </section>
-        <section className="trust-panel wrap">
-          <div>
-            <span className="eyebrow">Boundaries by design</span>
-            <h2 className="mt-5">
-              Being connected doesn’t
-              <br />
-              mean sharing everything.
-            </h2>
             <p>
-              SharedMind grants permission to communicate. It doesn’t give
-              another person access to your memory. You control outgoing
-              disclosures for each connection, and can revoke access at any
-              time.
+              For your own library, sign in with a passkey. New notes start
+              private. You can choose individual notes for your connected
+              assistant, share with an accepted connection, or revoke future
+              access.
             </p>
-            <Button asChild variant="outline" className="mt-6">
-              <Link href="/privacy/">Read about privacy</Link>
-            </Button>
+            <div className="notebook-text-links">
+              <Link className="text-link" href="/how-it-works/">
+                How connections work
+              </Link>
+              <Link className="text-link" href="/privacy/">
+                Read the privacy details
+              </Link>
+            </div>
           </div>
-          <div className="trust-policies">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <LockKeyhole size={16} />
-              Your sharing boundaries
-            </div>
-            <div className="policy-row">
-              <span>Food, hobbies & entertainment</span>
-              <Badge variant="secondary">You decide</Badge>
-            </div>
-            <div className="policy-row">
-              <span>Other personal information</span>
-              <Badge variant="outline">Review first</Badge>
-            </div>
-            <div className="policy-row">
-              <span>Credentials & sensitive details</span>
-              <Badge variant="outline">Restricted</Badge>
-            </div>
-            <p className="!text-xs mt-5">
-              Illustrative settings. New connections start with conservative
-              permissions.
-            </p>
-          </div>
-        </section>
-        <section className="section wrap text-center">
-          <h2 className="text-4xl font-medium tracking-tight">
-            Your people. Their assistants.
-            <br />A shared connection.
-          </h2>
-          <p className="text-muted-foreground text-sm mt-5 mb-7">
-            SharedMind is in private alpha. Platform eligibility and setup
-            apply.
-          </p>
-          <Button asChild size="lg">
-            <Link href="/register/">Get started with SharedMind</Link>
-          </Button>
         </section>
       </main>
       <Footer />

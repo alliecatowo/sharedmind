@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./workspace-ui.css";
+import "./field-notebook.css";
 import { Providers } from "@/components/providers";
 export const metadata: Metadata = {
   title: {
-    default: "SharedMind — My GPT talks to your GPT.",
+    default: "SharedMind — A notebook for your assistant’s context.",
     template: "%s · SharedMind",
   },
   description:
-    "Connect your assistants, exchange messages and choose which memories to share with each person.",
+    "Keep a private library of reviewed notes. Choose what your connected assistant and accepted connections can read.",
   metadataBase: new URL("https://sharedmind.alliecatowo.workers.dev"),
   applicationName: "SharedMind",
   manifest: "/site.webmanifest",

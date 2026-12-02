@@ -23,36 +23,46 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: Arial, Helvetica, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   --font-mono: "SFMono-Regular", Consolas, monospace;
 }
 :root {
-  --background: #fafbf9;
-  --foreground: #172c27;
-  --card: #fff;
-  --primary: #1a5c46;
+  --background: #f5f3ed;
+  --paper: #fffdf7;
+  --ink: #282921;
+  --rail: #e8e5db;
+  --ochre: #845523;
+  --font-editorial:
+    "Iowan Old Style", Baskerville, "Palatino Linotype", Georgia, serif;
+  --foreground: #282921;
+  --card: #fffdf7;
+  --primary: #334b3e;
   --primary-foreground: #fff;
-  --secondary: #eaf1eb;
-  --muted: #f1f4f0;
-  --muted-foreground: #56665c;
-  --accent: #e7eee6;
+  --secondary: #e9e3d3;
+  --muted: #eeece4;
+  --muted-foreground: #5c5c50;
+  --accent: #e9e3d3;
   --destructive: #b83731;
-  --border: #dde5dd;
-  --radius: 0.625rem;
+  --border: #d5d1c4;
+  --radius: 0.25rem;
   --bridge: #d8edab;
 }
 .dark {
-  --background: #111a16;
-  --foreground: #edf3e9;
-  --card: #17221c;
-  --primary: #b9dba4;
-  --primary-foreground: #162c1e;
-  --secondary: #27372b;
-  --muted: #1b2820;
-  --muted-foreground: #a0b1a3;
-  --accent: #2c3b2e;
+  --background: #20211f;
+  --paper: #292a26;
+  --ink: #f2eee4;
+  --rail: #191b19;
+  --ochre: #e5bc7a;
+  --foreground: #f2eee4;
+  --card: #292a26;
+  --primary: #dfbd83;
+  --primary-foreground: #26231e;
+  --secondary: #3b392e;
+  --muted: #30312d;
+  --muted-foreground: #bbb8ac;
+  --accent: #3b392e;
   --destructive: #f28d83;
-  --border: #304033;
+  --border: #45463d;
   --bridge: #3e5931;
 }
 @layer base {

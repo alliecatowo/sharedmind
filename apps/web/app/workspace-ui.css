@@ -2,18 +2,18 @@
 .workspace-ui {
   --workspace-paper: var(--paper, #f7f3e9);
   --workspace-ink: var(--ink, #25382f);
-  --workspace-rule: #d8d0c0;
-  --workspace-ochre: #93722d;
-  --workspace-muted: #62675b;
+  --workspace-rule: var(--border, #d8d0c0);
+  --workspace-ochre: var(--ochre, #93722d);
+  --workspace-muted: var(--muted-foreground, #62675b);
   color: var(--workspace-ink);
   min-width: 0;
 }
 .dark .workspace-ui {
-  --workspace-paper: #1b2520;
-  --workspace-ink: #ece9dc;
-  --workspace-rule: #3d483e;
-  --workspace-ochre: #c2a56a;
-  --workspace-muted: #b2b8a8;
+  --workspace-paper: var(--paper, #1b2520);
+  --workspace-ink: var(--ink, #ece9dc);
+  --workspace-rule: var(--border, #3d483e);
+  --workspace-ochre: var(--ochre, #c2a56a);
+  --workspace-muted: var(--muted-foreground, #b2b8a8);
 }
 .workspace-ui .page-heading {
   align-items: end;

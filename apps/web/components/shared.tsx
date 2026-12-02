@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useSyncExternalStore, useState } from "react";
 import { useTheme } from "next-themes";
 import {
-  BrainCircuit,
   BookOpen,
   Check,
   Copy,
@@ -22,7 +22,6 @@ import {
   CircleHelp,
   Activity,
   LogOut,
-  UserRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -73,18 +72,39 @@ export function Header({ returnTo }: { returnTo?: string } = {}) {
     <header className="site-header wrap">
       <Logo />
       <nav className="site-nav" aria-label="Main navigation">
-        <Link className="nav-text" href="/how-it-works/">
+        <Link className="nav-text header-install" href="/install/">
+          Install
+        </Link>
+        <Link className="nav-text header-desktop-link" href="/vault/">
+          Notebook
+        </Link>
+        <Link className="nav-text header-desktop-link" href="/how-it-works/">
           How it works
         </Link>
-        <Link className="nav-text" href="/privacy/">
+        <Link className="nav-text header-desktop-link" href="/privacy/">
           Privacy
         </Link>
+        <details className="header-menu">
+          <summary>Explore</summary>
+          <div>
+            <Link href="/install/">Install SharedMind</Link>
+            <Link href="/vault/">Browser notebook & Mac Vault</Link>
+            <Link href="/how-it-works/">How connections work</Link>
+            <Link href="/privacy/">Privacy</Link>
+            <Link href={withReturnPath("/register/", next)}>
+              Create an account
+            </Link>
+          </div>
+        </details>
         <ThemeToggle />
-        <Link className="nav-text" href={withReturnPath("/login/", next)}>
+        <Link
+          className="nav-text header-sign-in"
+          href={withReturnPath("/login/", next)}
+        >
           Sign in
         </Link>
-        <Button asChild>
-          <Link href={withReturnPath("/register/", next)}>Get started</Link>
+        <Button asChild className="header-join">
+          <Link href={withReturnPath("/register/", next)}>Create account</Link>
         </Button>
       </nav>
     </header>
@@ -95,9 +115,10 @@ export function Footer() {
     <footer className="footer wrap">
       <div className="flex items-center gap-3">
         <span className="font-medium text-foreground">SharedMind</span>
-        <span>A little more connected.</span>
+        <span>Local vault & assistant connections</span>
       </div>
       <nav className="footer-links" aria-label="Footer navigation">
+        <Link href="/install/">Install</Link>
         <Link href="/integrations/">AI integrations</Link>
         <Link href="/privacy/">Privacy</Link>
         <Link href="/terms/">Terms</Link>
@@ -109,50 +130,42 @@ export function Footer() {
 }
 export function Bridge() {
   return (
-    <div
-      className="bridge"
-      role="img"
-      aria-label="Illustration of two personal ChatGPT assistants connected through a permission-based message bridge"
+    <figure
+      className="notebook-example"
+      aria-labelledby="tideway-example-title"
     >
-      <span className="bridge-caption">Separate minds. Shared connection.</span>
-      <div className="bridge-inner">
-        <div className="mind">
-          <span className="owner-label">
-            <UserRound size={12} />
-            You
-          </span>
-          <BrainCircuit />
-          <small>
-            <strong>Your assistant</strong>Knows your world
-          </small>
-        </div>
-        <div className="bridge-line">
-          <span className="bridge-lock">
-            <LockKeyhole size={15} />
-          </span>
-        </div>
-        <div className="mind remote">
-          <span className="owner-label">
-            <UserRound size={12} />
-            Your connection
-          </span>
-          <BrainCircuit />
-          <small>
-            <strong>Their assistant</strong>Knows theirs
-          </small>
-        </div>
+      <div className="notebook-example-plate">
+        <Image
+          src="/tideway.webp"
+          width={1400}
+          height={467}
+          unoptimized
+          alt="An etched footbridge over a tidal marsh, from the fictional Tideway notebook"
+        />
       </div>
-      <div className="bridge-example">
-        <MessageSquare />
-        <span>
-          <span className="font-medium text-foreground">
-            An example exchange
-          </span>
-          <br />
-          “Ask Sam’s GPT what kind of food they’d enjoy.”
-        </span>
+      <figcaption>
+        <span>Fictional demo notebook</span>
+        <span>Source → reviewed wording</span>
+      </figcaption>
+      <div className="notebook-example-page">
+        <h2 id="tideway-example-title">The Tideway field notebook</h2>
+        <div className="notebook-turn">
+          <span>You</span>
+          <p>For project Tideway, we decided to use waterproof paper.</p>
+        </div>
+        <div className="notebook-turn">
+          <span>Assistant</span>
+          <p>I’ll put waterproof paper on the packing list.</p>
+        </div>
+        <div className="notebook-kept">
+          <span>Reviewed wording</span>
+          <p>Use waterproof paper for the Tideway field notebook.</p>
+        </div>
+        <p className="notebook-example-note">
+          An example from the sample. Nothing has been sent or shared.
+        </p>
       </div>
-    </div>
+    </figure>
   );
 }
 const nav = [
@@ -178,6 +191,10 @@ export function AppShell({
   }>("/auth/session");
   return (
     <div className="app-shell">
+      <header className="app-mobile-head">
+        <Logo />
+        <ThemeToggle />
+      </header>
       <aside className="sidebar">
         <Logo />
         <nav className="app-nav" aria-label="Account navigation">
@@ -211,7 +228,7 @@ export function AppShell({
             <span className="min-w-0 flex-1 truncate">
               {session.data?.user?.username ?? "Your account"}
               <small className="block text-xs text-muted-foreground">
-                Private alpha
+                {session.data?.user ? "Signed in" : "Checking account…"}
               </small>
             </span>
             <Button
@@ -237,9 +254,8 @@ export function AppShell({
           <div className="mobile-logo">
             <Logo />
           </div>
-          <span>YOUR PERSONAL ASSISTANT NETWORK</span>
+          <span className="app-location">{active}</span>
           <div className="flex items-center gap-3">
-            <Badge variant="outline">Private alpha</Badge>
             <ThemeToggle />
           </div>
         </div>
@@ -333,10 +349,16 @@ export function CopyButton({
   label?: string;
 }) {
   const [copied, setCopied] = useState(false);
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
   return (
     <Button
       variant="outline"
       size="sm"
+      disabled={!mounted}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
