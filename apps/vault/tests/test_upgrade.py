@@ -29,6 +29,9 @@ class UpgradeTests(unittest.TestCase):
                         )
                         .replace("account,provider", "account")
                         .replace("v.account,v.provider", "v.account")
+                        .replace(
+                            "UNIQUE(account,digest,filename)", "UNIQUE(account,digest)"
+                        )
                     )
                     old.executescript(ddl + (BANK_SCHEMA if had_banks else ""))
                     old.execute(f"PRAGMA application_id={store.APPLICATION_ID}")

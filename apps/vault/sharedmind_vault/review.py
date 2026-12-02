@@ -157,7 +157,7 @@ def candidates(db, account, status="pending", limit=30, offset=0):
         SELECT p.id,p.kind,p.quote,p.source,p.review,p.edited_title,p.edited_text,p.rules,v.title AS conversation_title,
                COALESCE((SELECT MAX(revision) FROM review_history WHERE candidate=p.id),0) AS revision
         FROM proposals p JOIN latest_versions l ON l.version=p.version JOIN versions v ON v.id=p.version
-        WHERE l.account=? AND p.rules IN (?,?) AND p.review=? ORDER BY p.version,p.rowid LIMIT ? OFFSET ?
+        WHERE l.account=? AND p.rules IN (?,?,?) AND p.review=? ORDER BY p.version,p.rowid LIMIT ? OFFSET ?
     """,
         (account, *REVIEW_RULES, status, limit, offset),
     )
@@ -178,7 +178,7 @@ def select_excerpt(db, account, ref, start, end, *, quote_sha256=None):
             not current
             or not evidence["visible"]
             or not evidence["active"]
-            or evidence["speaker"] not in ("user", "assistant", "activity")
+            or evidence["speaker"] not in ("user", "assistant", "activity", "note")
         ):
             raise VaultError(
                 "Choose a visible turn in a current conversation's active branch."
@@ -249,7 +249,7 @@ def _current_proposal(db, account, candidate, expected_revision=None):
         """
         SELECT p.*,COALESCE((SELECT MAX(revision) FROM review_history WHERE candidate=p.id),0) AS revision
         FROM proposals p JOIN latest_versions l ON l.version=p.version
-        WHERE p.id=? AND l.account=? AND p.rules IN (?,?)
+        WHERE p.id=? AND l.account=? AND p.rules IN (?,?,?)
     """,
         (candidate, account, *REVIEW_RULES),
     ).fetchone()
@@ -389,7 +389,7 @@ def export_reviewed(db, account, output: Path):
         """
         SELECT p.id,p.kind,p.quote,p.source,p.edited_title,p.edited_text,p.reviewed_at,p.rules
         FROM proposals p JOIN latest_versions l ON l.version=p.version
-        WHERE l.account=? AND p.rules IN (?,?) AND p.review='kept' ORDER BY p.version,p.rowid
+        WHERE l.account=? AND p.rules IN (?,?,?) AND p.review='kept' ORDER BY p.version,p.rowid
     """,
         (account, *REVIEW_RULES),
     )

@@ -85,6 +85,12 @@ class Client:
             r = self.http.open(req, timeout=65)
         except HTTPError as e:
             r = e
+        if path == "/mcp":
+            serving = r.headers.get("X-SharedMind-Version")
+            previous = getattr(self, "mcp_version", None)
+            if not serving or (previous and serving != previous):
+                raise RuntimeError(f"MCP release changed from {previous or 'unknown'} to {serving or 'unknown'}.")
+            self.mcp_version = serving
         content = r.read().decode()
         if r.code not in expected:
             detail = (
@@ -337,7 +343,7 @@ def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
     print("Exchange-only attachment, exact read, owner export isolation, and revocation passed for the synthetic exchange.", flush=True)
 
 
-def main():
+def main(existing_exchange=False):
     creds = json.loads(
         Path(
             os.getenv(
@@ -345,14 +351,20 @@ def main():
             )
         ).read_text()
     )
-    fixture = json.loads(
-        Path(
-            os.getenv("SHAREDMIND_RECEIVER_SECRETS", ROOT / ".sharedmind/receiver.json")
-        ).read_text()
-    )
     a, b = Client(), Client()
     a.login(creds["PROBE_CREDENTIAL_A"], "probe-alpha")
     b.login(creds["PROBE_CREDENTIAL_B"], "probe-beta")
+    try:
+        check_protocol(a, b, existing_exchange)
+    finally:
+        for side in (a, b):
+            side.request("/api/auth/disconnect", {})
+            if getattr(side, "bearer", None):
+                side.assert_mcp_rejected()
+    print("Website disconnect checks passed.", flush=True)
+
+
+def check_protocol(a, b, existing_exchange):
     _, client = a.request(
         "/oauth/register",
         {
@@ -389,6 +401,25 @@ def main():
     print(
         "Two independent probe sessions completed OAuth with S256. They discovered 18 tools and two events.",
         flush=True,
+    )
+    if existing_exchange:
+        rows = a.tool("list_conversations", {})["conversations"]
+        previous = next((row for row in rows if row["direction"] == "outgoing" and row["state"] == "responded"), None)
+        if not previous:
+            raise RuntimeError("The probe pair needs a completed synthetic exchange for this read smoke.")
+        request = {"conversationId": previous["id"]}
+        notes = [host.tool("get_conversation", request)["conversation"]["messages"] for host in (a, b)]
+        assert any(m["kind"] == "response" and m["text"] for m in notes[0])
+        assert [(m["id"], m["text"]) for m in notes[0]] == [(m["id"], m["text"]) for m in notes[1]]
+        for host in (a, b):
+            host.tool("get_exchange_memories", request)
+        assert a.mcp_version == b.mcp_version
+        print("Verified the existing released exchange from both owners and its scoped attachment listing on Worker " + a.mcp_version, flush=True)
+        return
+    fixture = json.loads(
+        Path(
+            os.getenv("SHAREDMIND_RECEIVER_SECRETS", ROOT / ".sharedmind/receiver.json")
+        ).read_text()
     )
     conns = a.request("/api/connections")[1]["connections"]
     peer = b.tool("get_profile", {})
@@ -519,14 +550,13 @@ def main():
         b.request(
             "/api/connections/" + conn["id"] + "/policy", old_policy, method="PATCH"
         )
-    try:
-        verify_revocation(a, b)
-    finally:
-        for side in (a, b):
-            side.request("/api/auth/disconnect", {})
-            side.assert_mcp_rejected()
-    print("Subscription cleanup and website disconnect checks passed.", flush=True)
+    verify_revocation(a, b)
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--existing-exchange", action="store_true",
+                        help="Inspect an already released staging exchange with both dedicated probes. Skips sending and subscription changes.")
+    main(parser.parse_args().existing_exchange)

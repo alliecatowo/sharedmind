@@ -421,6 +421,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/review/confirm",
             "/api/review/lock",
             "/api/review/compile",
+            "/api/review/suggest",
             "/api/review/decide",
             "/api/review/select-excerpt",
             "/api/review/correct",
@@ -499,6 +500,31 @@ class _Handler(BaseHTTPRequestHandler):
                         "counts": outcome["counts"],
                         "rules_version": outcome.get("rules_version"),
                     }
+                }
+            elif path == "/api/review/suggest":
+                from .suggestions import suggest
+
+                if (
+                    set(body) != {"account", "version"}
+                    or type(body.get("version")) is not int
+                    or not self.server.apple_available
+                ):
+                    raise ValueError(
+                        "Choose a current conversation on a supported Mac."
+                    )
+                result = suggest(
+                    self.server.db,
+                    account,
+                    body["version"],
+                    review_deadline=min(
+                        self.server.review_activated_at + REVIEW_SECONDS,
+                        self.server.activated_at + SESSION_SECONDS,
+                    ),
+                )
+                payload = {
+                    "inspected": len(result["turns"]),
+                    "proposed": sum(r["reason"] == "proposed" for r in result["turns"]),
+                    "complete": result["complete"],
                 }
             elif path == "/api/review/decide":
                 if (

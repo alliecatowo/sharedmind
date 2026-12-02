@@ -8,6 +8,7 @@ const state = {
   conversation: null,
   selectedVersion: null,
   selectedTitle: "",
+  selectedProvider: null,
   reviewMode: false,
 };
 const evidenceRequests = new Map();
@@ -171,9 +172,9 @@ async function recent(reset = false) {
     }),
   );
   if (account !== state.account) return;
-  $("list-title").textContent = "Recent conversations";
+  $("list-title").textContent = "Recent sources";
   $("list-note").textContent =
-    `Latest indexed versions · ${state.offset + 1}–${state.offset + conversations.length}`;
+    `Latest indexed source versions · ${state.offset + 1}–${state.offset + conversations.length}`;
   $("paging").hidden = false;
   $("previous").disabled = state.offset === 0;
   $("next").disabled = conversations.length < 30;
@@ -234,6 +235,7 @@ async function openConversation(version) {
   state.conversation = conversation;
   state.selectedVersion = version;
   state.selectedTitle = conversation.title;
+  state.selectedProvider = conversation.provider;
   document.dispatchEvent(new Event("vault:source-selected"));
   state.mode = "conversation";
   renderConversation();
@@ -287,6 +289,7 @@ async function evidence(ref, target = "evidence") {
     $("evidence-title").textContent = record.title || "Source turn";
   state.selectedVersion = record.version;
   state.selectedTitle = record.title;
+  state.selectedProvider = record.provider;
   document.dispatchEvent(new Event("vault:source-selected"));
   const content = element("div", undefined, "evidence-content"),
     tags = element("div", undefined, "result-meta");
@@ -369,7 +372,9 @@ async function evidence(ref, target = "evidence") {
   content.append(details);
   const branch = element(
     "button",
-    "View this conversation’s branches",
+    record.provider === "markdown"
+      ? "Open this note"
+      : "View this conversation’s branches",
     "quiet",
   );
   branch.type = "button";
@@ -378,7 +383,11 @@ async function evidence(ref, target = "evidence") {
     run(() => openConversation(record.version));
   });
   content.append(branch);
-  if (state.reviewMode && target === "evidence") {
+  if (
+    state.reviewMode &&
+    target === "evidence" &&
+    record.provider !== "markdown"
+  ) {
     const compile = element(
       "button",
       "Review candidates from this conversation",
@@ -448,6 +457,7 @@ $("account").addEventListener("change", () => {
   state.conversation = null;
   state.selectedVersion = null;
   state.selectedTitle = "";
+  state.selectedProvider = null;
   $("results").replaceChildren(
     element("p", "Open this account’s recent conversations.", "empty"),
   );

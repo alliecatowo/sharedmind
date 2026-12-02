@@ -12,7 +12,8 @@ from dataclasses import asdict, dataclass
 
 RULES_VERSION = "english-evidence-v1"
 OWNER_EXCERPT_VERSION = "owner-excerpt-v1"
-REVIEW_RULES = (RULES_VERSION, OWNER_EXCERPT_VERSION)
+MODEL_EXCERPT_VERSION = "apple-excerpt-v1"
+REVIEW_RULES = (RULES_VERSION, OWNER_EXCERPT_VERSION, MODEL_EXCERPT_VERSION)
 MAX_STATEMENT_LENGTH = 600
 
 # The first pass treats structured and attributed material as a unit. A later

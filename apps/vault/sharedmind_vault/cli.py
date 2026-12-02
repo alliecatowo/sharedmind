@@ -24,6 +24,7 @@ from .query import (
     read_evidence,
     search,
 )
+from .recovery import backup_vault, verify_vault
 
 
 def arguments():
@@ -46,9 +47,30 @@ def arguments():
     )
     demo.add_argument("--no-open", action="store_true")
     sub.add_parser("init", help="Create a new encrypted vault.")
+    verify = sub.add_parser("verify", help="Check Vault integrity without changing it.")
+    verify.add_argument(
+        "--deep",
+        action="store_true",
+        help="Also hash original bytes and verify evidence.",
+    )
+    backup = sub.add_parser(
+        "backup", help="Create a verified encrypted copy at a new path."
+    )
+    backup.add_argument("output", type=Path)
+    backup_passphrase = backup.add_mutually_exclusive_group()
+    backup_passphrase.add_argument(
+        "--new-passphrase",
+        action="store_true",
+        help="Enter a different backup passphrase twice in a terminal.",
+    )
+    backup_passphrase.add_argument(
+        "--new-passphrase-stdin",
+        action="store_true",
+        help="Read two backup passphrase lines from stdin, after the unlock line if used.",
+    )
     imp = sub.add_parser(
         "import",
-        help="Capture a full export ZIP or conversations JSON, then index its conversations.",
+        help="Capture an explicitly selected export or Markdown source, then index supported records.",
     )
     imp.add_argument("file", type=Path)
     imp.add_argument(
@@ -57,7 +79,9 @@ def arguments():
         help="Private label to distinguish source accounts.",
     )
     imp.add_argument(
-        "--provider", choices=("chatgpt", "claude", "gemini"), default="chatgpt"
+        "--provider",
+        choices=("chatgpt", "claude", "gemini", "markdown"),
+        default="chatgpt",
     )
     imp.add_argument(
         "--allow-multi-product",
@@ -91,9 +115,17 @@ def arguments():
     q.add_argument("--through-date", help="Last UTC calendar date of a source turn.")
     q.add_argument(
         "--role",
-        choices=("user", "assistant", "tool", "system", "developer", "activity"),
+        choices=(
+            "user",
+            "assistant",
+            "tool",
+            "system",
+            "developer",
+            "activity",
+            "note",
+        ),
     )
-    q.add_argument("--provider", choices=("chatgpt", "claude", "gemini"))
+    q.add_argument("--provider", choices=("chatgpt", "claude", "gemini", "markdown"))
     q.add_argument(
         "--at-snapshot",
         type=int,
@@ -140,6 +172,26 @@ def arguments():
         help="Re-run the same rules on previously compiled versions.",
     )
     q.add_argument("--account", default="personal")
+    q = sub.add_parser(
+        "suggest",
+        help="Ask the on-device Apple model to propose exact excerpts from a current version.",
+    )
+    q.add_argument("version", type=int)
+    q.add_argument("--account", default="personal")
+    q.add_argument(
+        "--limit",
+        type=int,
+        default=15,
+        help="Inspect up to 30 turns per run; repeat to continue.",
+    )
+    q.add_argument(
+        "--report",
+        action="store_true",
+        help="Read saved coverage without invoking a model.",
+    )
+    q.add_argument(
+        "--offset", type=int, default=0, help="Start the report at this batch number."
+    )
     q = sub.add_parser("browse", help="Open a session-only, local source viewer.")
     q.add_argument(
         "--review",
@@ -322,6 +374,16 @@ def execute(db, args):
         if args.all:
             return compile_account(db, args.account, args.rebuild)
         return compile_and_store(db, args.account, args.version)
+    if command == "suggest":
+        from .suggestions import suggest, suggestion_report
+
+        if args.report:
+            return suggestion_report(db, args.account, args.version, offset=args.offset)
+        if args.offset:
+            raise VaultError(
+                "Use --offset with --report to page through saved batches."
+            )
+        return suggest(db, args.account, args.version, limit=args.limit)
     if command == "coverage":
         from .coverage import coverage_items, coverage_report
 
@@ -414,6 +476,17 @@ def main(argv=None):
                 args.vault, secret, args.account, open_browser=not args.no_open
             )
             return 0
+        if args.command == "verify":
+            with open_vault(args.vault, secret, readonly=True, allow_legacy=True) as db:
+                report = verify_vault(db, deep=args.deep)
+            print(json.dumps(report, indent=2))
+            return int(not report["ok"])
+        if args.command == "backup":
+            with open_vault(args.vault, secret, readonly=True, allow_legacy=True) as db:
+                backup_secret = _backup_passphrase(args, secret)
+                report = backup_vault(db, args.output, backup_secret)
+            print(json.dumps({"created": True, "verification": report}, indent=2))
+            return 0
         bank_lookup = args.command == "bank" and args.bank_command == "ask"
         with open_vault(
             args.vault, secret, create=args.command == "init", readonly=bank_lookup
@@ -426,6 +499,24 @@ def main(argv=None):
     except KeyboardInterrupt:
         print("Interrupted.", file=sys.stderr)
         return 130
+
+
+def _backup_passphrase(args, source_secret):
+    if args.new_passphrase_stdin:
+        first = sys.stdin.readline().rstrip("\r\n")
+        repeat = sys.stdin.readline().rstrip("\r\n")
+    elif args.new_passphrase:
+        if not sys.stdin.isatty():
+            raise VaultError(
+                "Use a terminal or --new-passphrase-stdin for a different backup passphrase."
+            )
+        first = getpass("New backup passphrase: ")
+        repeat = getpass("Repeat backup passphrase: ")
+    else:
+        return source_secret
+    if not first or first != repeat:
+        raise VaultError("Enter the same nonempty backup passphrase twice.")
+    return first
 
 
 if __name__ == "__main__":

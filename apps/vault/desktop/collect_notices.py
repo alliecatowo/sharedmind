@@ -6,13 +6,33 @@ import sys
 import sysconfig
 from pathlib import Path
 
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
+
+def component_names():
+    # Use precisely the installed dependency closure of the shipped runtime.
+    pending = ["mcp", "anyio", "simplejson", "ijson", "sqlcipher3", "pyinstaller"]
+    seen = set()
+    while pending:
+        name = canonicalize_name(pending.pop())
+        if name in seen:
+            continue
+        seen.add(name)
+        dist = importlib.metadata.distribution(name)
+        for raw in dist.requires or []:
+            requirement = Requirement(raw)
+            if not requirement.marker or requirement.marker.evaluate({"extra": ""}):
+                pending.append(requirement.name)
+    return sorted(seen)
+
 
 def collect(target):
     target.mkdir()
     python_license = Path(sysconfig.get_path("stdlib")) / "LICENSE.txt"
     shutil.copyfile(python_license, target / "Python.txt")
     versions = [f"CPython {sys.version.split()[0]}"]
-    for package in ("simplejson", "ijson", "sqlcipher3", "pyinstaller"):
+    for package in component_names():
         dist = importlib.metadata.distribution(package)
         versions.append(f"{dist.metadata['Name']} {dist.version}")
         licenses = [
@@ -22,15 +42,16 @@ def collect(target):
             or (
                 ".dist-info/" in str(f)
                 and f.name.lower()
-                in ("license", "license.txt", "copying", "copying.txt")
+                in ("license", "license.txt", "license.md", "copying", "copying.txt")
             )
         ]
         if not licenses:
             raise RuntimeError(f"Missing distribution notice for {package}.")
         for file in licenses:
-            shutil.copyfile(
-                dist.locate_file(file), target / (package + "-" + file.name)
-            )
+            # Preserve similarly named third-party notices nested in one distribution.
+            path = target / package / Path(*file.parts[1:])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(dist.locate_file(file), path)
     for file in Path(__file__).with_name("notices").glob("*.txt"):
         shutil.copyfile(file, target / file.name)
     (target / "Components.txt").write_text(

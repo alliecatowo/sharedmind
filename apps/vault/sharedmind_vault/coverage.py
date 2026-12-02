@@ -58,7 +58,7 @@ def coverage_report(db, account):
         for row in db.execute(
             """
         SELECT p.rules AS method,p.review AS decision,COUNT(*) AS count FROM proposals p
-        JOIN latest_versions l ON l.version=p.version WHERE l.account=? AND p.rules IN (?,?)
+        JOIN latest_versions l ON l.version=p.version WHERE l.account=? AND p.rules IN (?,?,?)
         GROUP BY p.rules,p.review ORDER BY p.rules,p.review
     """,
             (account, *REVIEW_RULES),
@@ -67,7 +67,7 @@ def coverage_report(db, account):
     banks = db.execute(
         """
         SELECT COUNT(DISTINCT b.id) AS banks,COUNT(DISTINCT e.candidate) AS distinct_banked_memories
-        FROM memory_banks b LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?)
+        FROM memory_banks b LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?,?)
         WHERE b.account=?
     """,
         (*REVIEW_RULES, account),
