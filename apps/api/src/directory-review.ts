@@ -63,18 +63,32 @@ const examples = [
   {
     conversation: "40c42710-907f-4d78-8741-1066ef5c6254",
     request: "14249001-c80c-4a91-920f-16e2e991e33f",
-    reply: "4029a9b6-5332-405c-a6b4-0de3920b47d7",
     question: "What is the printed label for the fictional moss notebook?",
-    answer: "The label is Moss Atlas.",
+    response: { id: "4029a9b6-5332-405c-a6b4-0de3920b47d7", text: "The label is Moss Atlas." },
+    direction: "outgoing",
+    topic: "hobbies",
     state: "responded",
+    ageSeconds: 60,
   },
   {
     conversation: "9dc47012-2bf9-4010-ba4a-4951ad93da40",
     request: "77d68190-fe25-4108-a08b-0d368797b318",
-    reply: "cf53b7e9-2078-422b-8286-edb8787b959c",
     question: "What shape appears on the fictional sketchbook cover?",
-    answer: "A paper triangle.",
+    response: { id: "cf53b7e9-2078-422b-8286-edb8787b959c", text: "A paper triangle." },
+    direction: "outgoing",
+    topic: "hobbies",
     state: "awaiting_approval",
+    ageSeconds: 120,
+  },
+  {
+    conversation: "a1355f21-bdf0-429c-bf52-3f86c156c1eb",
+    request: "01941f03-27ae-4bbc-9c6a-71989488acbf",
+    question: "For a fictional picnic, which fruit travels well in a lunchbox?",
+    response: null,
+    direction: "incoming",
+    topic: "food",
+    state: "awaiting_response",
+    ageSeconds: 0,
   },
 ] as const;
 
@@ -98,27 +112,33 @@ export async function provisionDirectoryReviewFixture(env: Env) {
       .bind(pairId, reviewer.userId)),
   ];
   for (const example of examples) {
-    const [question, answer, requestHash, replyHash] = await Promise.all([
+    const [sender, recipient] = example.direction === "incoming" ? [b, a] : [a, b];
+    const response = example.response;
+    const [question, requestHash, replyHash] = await Promise.all([
       encrypt(env.CONTENT_KEY, example.request, example.question),
-      encrypt(env.CONTENT_KEY, example.reply, example.answer),
       fingerprint(env.CONTENT_KEY, ["directory-review seed request v1", example.conversation]),
-      fingerprint(env.CONTENT_KEY, ["directory-review seed response v1", example.conversation]),
+      response ? fingerprint(env.CONTENT_KEY, ["directory-review seed response v1", example.conversation]) : null,
     ]);
     statements.push(env.DB.prepare(`INSERT INTO conversations
       (id,connection_id,requester_user_id,recipient_user_id,kind,request_format,topic,state,
         request_key,request_fingerprint,response_key,response_fingerprint,response_operation_id,created_at,updated_at,expires_at,retention_at)
-      SELECT ?1,?2,?3,?4,'exchange','custom','hobbies',?5,
-        ?6,?7,?8,?9,?10,unixepoch(),unixepoch(),unixepoch()+86400,unixepoch()+7776000 WHERE ${pending}`)
-      .bind(example.conversation,pairId,a.userId,b.userId,example.state,example.request,requestHash,example.reply,replyHash,example.reply));
+      SELECT ?1,?2,?3,?4,'exchange','custom',?5,?6,
+        ?7,?8,?9,?10,?9,unixepoch()-?11,unixepoch()-?11,unixepoch()-?11+86400,unixepoch()-?11+7776000
+      WHERE ${pending}`)
+      .bind(example.conversation, pairId, sender.userId, recipient.userId, example.topic, example.state,
+        example.request, requestHash, response?.id ?? null, replyHash, example.ageSeconds));
     statements.push(env.DB.prepare(`INSERT INTO messages (id,conversation_id,sender_user_id,kind,ciphertext,created_at)
-      SELECT ?,?,?,'request',?,unixepoch() WHERE ${pending}`)
-      .bind(example.request,example.conversation,a.userId,question));
-    statements.push((example.state === "responded"
-      ? env.DB.prepare(`INSERT INTO messages (id,conversation_id,sender_user_id,ciphertext,kind,created_at)
-        SELECT ?,?,?,?,'response',unixepoch() WHERE ${pending}`)
-      : env.DB.prepare(`INSERT INTO approvals (id,conversation_id,owner_user_id,proposed_ciphertext,state,created_at)
-        SELECT ?,?,?,?,'pending',unixepoch() WHERE ${pending}`))
-      .bind(example.reply,example.conversation,b.userId,answer));
+      SELECT ?,?,?,'request',?,unixepoch()-? WHERE ${pending}`)
+      .bind(example.request, example.conversation, sender.userId, question, example.ageSeconds));
+    if (response) {
+      const answer = await encrypt(env.CONTENT_KEY, response.id, response.text);
+      statements.push((example.state === "responded"
+        ? env.DB.prepare(`INSERT INTO messages (id,conversation_id,sender_user_id,ciphertext,kind,created_at)
+          SELECT ?,?,?,?,'response',unixepoch()-? WHERE ${pending}`)
+        : env.DB.prepare(`INSERT INTO approvals (id,conversation_id,owner_user_id,proposed_ciphertext,state,created_at)
+          SELECT ?,?,?,?,'pending',unixepoch()-? WHERE ${pending}`))
+        .bind(response.id, example.conversation, recipient.userId, answer, example.ageSeconds));
+    }
   }
   statements.push(env.DB.prepare(`INSERT INTO directory_review_accounts (user_id)
     SELECT ?1 WHERE ${pending} UNION ALL SELECT ?2 WHERE ${pending}`).bind(a.userId,b.userId));

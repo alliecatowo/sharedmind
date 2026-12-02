@@ -603,7 +603,7 @@ describe("directory reviewer authentication boundary", () => {
 
   beforeEach(async () => {
     for (const migration of ["0002_broker.sql", "0003_events.sql", "0010_local_reply.sql",
-      "0013_chatgpt_sign_in.sql", "0017_directory_review.sql"]) {
+      "0013_chatgpt_sign_in.sql", "0016_unattended_channels.sql", "0017_directory_review.sql"]) {
       db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), "utf8"));
     }
     Object.assign(env, {
@@ -675,13 +675,24 @@ describe("directory reviewer authentication boundary", () => {
     expect(await user(cookie.split(";")[0].replace("-directory-review", ""))).toEqual({ user: null });
     expect(count("directory_review_accounts")).toBe(2);
     expect(count("connections")).toBe(1);
-    expect(count("conversations")).toBe(2);
-    expect(count("messages")).toBe(3);
+    expect(count("conversations")).toBe(3);
+    expect(count("messages")).toBe(4);
     expect(count("approvals")).toBe(1);
     expect(count("outbox_events")).toBe(0);
-    const { getConversation, listApprovals } = await import("./broker/messaging");
+    const { getConversation, getMessage, listApprovals, listConversations, listInbox } = await import("./broker/messaging");
+    const incomingFood = (await listInbox(env, alpha)).find(item => item.conversation.topic === "food");
+    expect(incomingFood).toMatchObject({
+      kind: "request", conversation: { direction: "incoming", state: "awaiting_response", peer: { handle: "directory-birch" } },
+    });
+    expect(await getMessage(env, alpha, incomingFood!.messageId)).toMatchObject({
+      message: { senderUserId: beta, text: "For a fictional picnic, which fruit travels well in a lunchbox?" },
+      unattended: null,
+    });
+    const latestQuestion = (await listConversations(env, alpha)).find(item => item.direction === "outgoing");
+    expect(latestQuestion).toMatchObject({ state: "responded" });
     const sent = db.prepare("SELECT id FROM conversations WHERE state='responded'").get()?.id as string;
     const pending = db.prepare("SELECT id FROM conversations WHERE state='awaiting_approval'").get()?.id as string;
+    expect(latestQuestion?.id).toBe(sent);
     expect((await getConversation(env, alpha, sent)).messages[1].text).toBe("The label is Moss Atlas.");
     expect((await getConversation(env, alpha, pending)).messages.map(message => message.kind)).toEqual(["request"]);
     expect(await listApprovals(env, alpha)).toEqual([]);
@@ -692,13 +703,45 @@ describe("directory reviewer authentication boundary", () => {
     expect(wrongBrowser.headers.has("Set-Cookie")).toBe(false);
     const again = await login("directory-review-birch", passwordB);
     expect(await user(again.headers.get("Set-Cookie")!.split(";")[0])).toMatchObject({ user: { id: beta } });
-    expect(count("conversations")).toBe(2);
+    expect(count("conversations")).toBe(3);
     env.ENVIRONMENT = "staging";
     env.REVIEW_CREDENTIAL_A = "previous staging fixture separate secret";
     db.prepare("INSERT INTO auth_user(id,username) VALUES ('reviewer-alpha','staging-demo')").run();
     const stage = await login("", env.REVIEW_CREDENTIAL_A);
     expect(stage.status).toBe(303);
     expect(stage.headers.get("Set-Cookie")).toMatch(/^__Host-sharedmind=/);
+  });
+
+  it("retains reviewer work and supports a fresh inbox case after the prepared sample expires", async () => {
+    const { getProfile } = await import("./broker/account");
+    const { getConversation, listApprovals, listInbox, sendRequest } = await import("./broker/messaging");
+    const { executeBrokerTool } = await import("./broker");
+    Object.assign(env, { QUEUE: { send: async () => {} } });
+    expect((await login()).status).toBe(303);
+    const first = (await listInbox(env, alpha)).find(item => item.conversation.topic === "food")!;
+    const draftArgs = {
+      conversationId: first.conversation.id, answer: "An apple travels well in a lunchbox.", idempotencyKey: "directory-food-case",
+    };
+    const proposal = await executeBrokerTool(env, alpha, "propose_response", draftArgs);
+    expect(proposal.structuredContent).toMatchObject({ receipt: { state: "awaiting_approval", messageId: null } });
+    expect((await listApprovals(env, alpha))[0].proposedText).toBe(draftArgs.answer);
+    expect((await getConversation(env, beta, first.conversation.id)).messages).toHaveLength(1);
+    expect((await login()).status).toBe(303);
+    expect((await listApprovals(env, alpha))[0].proposedText).toBe(draftArgs.answer);
+
+    db.prepare("UPDATE conversations SET expires_at=unixepoch()-1 WHERE id=?").run(first.conversation.id);
+    expect((await listInbox(env, alpha)).find(item => item.conversation.topic === "food")).toBeUndefined();
+    expect((await login()).status).toBe(303);
+    expect((await listInbox(env, alpha)).find(item => item.conversation.topic === "food")).toBeUndefined();
+
+    const fresh = await sendRequest(env, beta, {
+      agentId: (await getProfile(env, alpha))!.agentId, topic: "food",
+      question: "What fruit could we pack for the fictional picnic?", idempotencyKey: "directory-food-retest",
+    });
+    expect((await listInbox(env, alpha)).find(item => item.conversation.topic === "food")?.messageId).toBe(fresh.messageId);
+    expect((await login()).status).toBe(303);
+    expect(count("conversations")).toBe(4);
+    expect((await listInbox(env, alpha)).find(item => item.conversation.topic === "food")?.messageId).toBe(fresh.messageId);
   });
 
   it("reserves the synthetic sign-in names and handles before provisioning", async () => {
