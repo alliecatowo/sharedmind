@@ -15,6 +15,7 @@ import {
 import type { BrokerEnv } from './db';
 import { disclosureScope, getOutgoingMemoryDisclosure, listOutgoingMemoryDisclosures } from './disclosure-preview';
 import { channelContext, channelSettingsInput, channelTurnInput, getChannelSettings, setChannelSettings } from './unattended';
+import { getUnattendedSummary } from './unattended-summary';
 import { localReplyAction } from './local-reply-grants';
 import { confirmOutgoingDraft, discardOutgoingDraft, getOutgoingDraft, listWebsiteOutgoingDrafts, saveOutgoingDraft } from './outgoing-messages';
 import { prepareRequestRecovery, requestRecoveryAvailable } from './request-recovery';
@@ -283,7 +284,8 @@ export function createBrokerRoutes() {
     const userId = c.get('userId');
     const conversation = await getConversation(c.env, userId, id);
     const localReply = conversation.direction === 'incoming' ? await localReplyAction(c.env, userId, id) : null;
-    return c.json({ conversation, localReply });
+    const unattended = await getUnattendedSummary(c.env, userId, id);
+    return c.json({ conversation, localReply, unattended });
   });
   app.get('/conversations/:id/follow-ups', async (c) => c.json({
     conversations: await listFollowUps(c.env, c.get('userId'), parse(uid, c.req.param('id'))),

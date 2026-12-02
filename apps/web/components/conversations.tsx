@@ -15,6 +15,7 @@ import { FollowUps, WriteMessageDialog, WriteOwnerReply } from "@/components/com
 import { ExchangeAttachments } from "@/components/exchange-attachments";
 import { ExchangePlan } from "@/components/exchange-plan";
 import { RequestRecovery } from "@/components/request-recovery";
+import { UnattendedStatus, type UnattendedSummary } from "@/components/unattended-status";
 import {
   AppShell,
   PageHeading,
@@ -133,7 +134,7 @@ export function ConversationDetail() {
     () => new URLSearchParams(window.location.search).get("id"),
     () => null,
   );
-  const detail = useResource<{ conversation: Conversation; localReply?: "start" | "manage" | null }>(
+  const detail = useResource<{ conversation: Conversation; localReply?: "start" | "manage" | null; unattended?: UnattendedSummary | null }>(
     id ? `/conversations/${encodeURIComponent(id)}` : null,
     10_000,
   );
@@ -170,7 +171,9 @@ export function ConversationDetail() {
         <ErrorBox message={detail.error} />
       ) : c ? (
         <>
+          {detail.data?.unattended && <UnattendedStatus summary={detail.data.unattended} />}
           <div className="flex flex-wrap items-center gap-3 mb-5">
+            {detail.data?.unattended && <span className="text-xs text-muted-foreground">Message delivery:</span>}
             <StatusBadge state={c.state} />
             <span className="text-xs text-muted-foreground capitalize">
               {c.topic === "other" ? "General" : c.topic} · Expires {dateText(c.expiresAt)}
