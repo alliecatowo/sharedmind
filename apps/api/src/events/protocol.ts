@@ -2,6 +2,7 @@ import { McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Env } from '../env';
 import { grantIsLive } from '../oauth';
+import { currentAccessTokenCondition } from '../token-ledger';
 import {
   canonicalSecret, encrypt, hash, matchesChallenge, nonce, parseCallbackUrl, postWebhook, transportConfigured,
 } from './webhook';
@@ -17,7 +18,7 @@ const minimumLifetime = 5 * 60_000;
 
 export const eventMethods = ['events/list', 'events/subscribe', 'events/unsubscribe'] as const;
 type EventMethod = typeof eventMethods[number];
-export type EventPrincipal = { userId: string; grantId: string };
+export type EventPrincipal = { userId: string; grantId: string; tokenHash: string };
 export type EventName = 'message.received' | 'response.received';
 
 const filtersSchema = z.object({ connection_id: z.string().min(1).max(128).optional() }).strict().default({});
@@ -104,7 +105,9 @@ export async function eventSubscriptionId(
 }
 
 async function assertPrincipal(env: Env, principal: EventPrincipal): Promise<void> {
-  const agent = await env.DB.prepare('SELECT id FROM agents WHERE user_id=?').bind(principal.userId).first();
+  const agent = await env.DB.prepare(`SELECT id FROM agents WHERE user_id=?1
+    AND ${currentAccessTokenCondition('?1', '?2', '?3')}`)
+    .bind(principal.userId, principal.grantId, principal.tokenHash).first();
   if (!agent || !await grantIsLive(env, principal.userId, principal.grantId)) {
     throw new McpError(-32024, 'SharedMind runtime is disconnected');
   }
@@ -129,10 +132,14 @@ async function verifyCallback(
   const limit = await env.DB.prepare(`INSERT INTO event_verification_attempts (id,user_id,host_hash,attempted_at)
     SELECT ?1,?2,?3,?4
     WHERE (SELECT COUNT(*) FROM event_verification_attempts WHERE user_id=?2 AND attempted_at>?5)<?6
-      AND (SELECT COUNT(*) FROM event_verification_attempts WHERE host_hash=?3 AND attempted_at>?5)<?7`)
+      AND (SELECT COUNT(*) FROM event_verification_attempts WHERE host_hash=?3 AND attempted_at>?5)<?7
+      AND ${currentAccessTokenCondition('?2', '?8', '?9')}`)
     .bind(crypto.randomUUID(), principal.userId, await hash(url.hostname), now, now - 3_600_000,
-      maxVerificationsPerHour, maxVerificationsPerHostHour).run();
-  if (!limit.meta.changes) throw new McpError(-32025, 'Callback verification limit reached', { limit: 'callback_verification' });
+      maxVerificationsPerHour, maxVerificationsPerHostHour, principal.grantId, principal.tokenHash).run();
+  if (!limit.meta.changes) {
+    await assertPrincipal(env, principal);
+    throw new McpError(-32025, 'Callback verification limit reached', { limit: 'callback_verification' });
+  }
 
   const challenge = nonce();
   const result = await postWebhook(env, {
@@ -154,10 +161,9 @@ async function verifyCallback(
   }
 
   await env.DB.prepare(`INSERT INTO event_callback_verifications (user_id,url_hash,secret_hash,expires_at)
-    SELECT ?1,?2,?3,?4 WHERE EXISTS (
-      SELECT 1 FROM oauth_binding WHERE user_id=?1 AND generation=?5 AND expires_at>unixepoch()
-    ) ON CONFLICT(user_id,url_hash,secret_hash) DO UPDATE SET expires_at=excluded.expires_at`)
-    .bind(principal.userId, urlHash, secretHash, Date.now() + verificationWindow, principal.grantId).run();
+    SELECT ?1,?2,?3,?4 WHERE ${currentAccessTokenCondition('?1', '?5', '?6')}
+    ON CONFLICT(user_id,url_hash,secret_hash) DO UPDATE SET expires_at=excluded.expires_at`)
+    .bind(principal.userId, urlHash, secretHash, Date.now() + verificationWindow, principal.grantId, principal.tokenHash).run();
 }
 
 async function subscribe(env: Env, principal: EventPrincipal, params: unknown) {
@@ -192,7 +198,7 @@ async function subscribe(env: Env, principal: EventPrincipal, params: unknown) {
   const saved = await env.DB.prepare(`INSERT INTO event_subscriptions
       (id,user_id,grant_id,event_type,connection_id,callback_url,secret,secret_hash,active_since,expires_at)
     SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10
-    WHERE EXISTS (SELECT 1 FROM oauth_binding WHERE user_id=?2 AND generation=?3 AND expires_at>unixepoch())
+    WHERE ${currentAccessTokenCondition('?2', '?3', '?13')}
       AND (?5 IS NULL OR EXISTS (SELECT 1 FROM connections
         WHERE id=?5 AND state='active' AND (user_a_id=?2 OR user_b_id=?2)))
       AND (EXISTS (SELECT 1 FROM event_subscriptions WHERE id=?1 AND grant_id=?3 AND expires_at>?9)
@@ -213,7 +219,7 @@ async function subscribe(env: Env, principal: EventPrincipal, params: unknown) {
         THEN event_subscriptions.active_since ELSE excluded.active_since END,
       expires_at=excluded.expires_at RETURNING id`)
     .bind(id, principal.userId, principal.grantId, name, connectionId, savedUrl, savedSecret, secretHash, now,
-      expiresAt, maxSubscriptions, now + previousKeyWindow).first();
+      expiresAt, maxSubscriptions, now + previousKeyWindow, principal.tokenHash).first();
   if (!saved) {
     await assertPrincipal(env, principal);
     await assertConnection(env, principal.userId, connectionId);
@@ -238,7 +244,9 @@ export async function handleEventMethod(method: EventMethod, params: unknown, en
   }
   const url = validateDestination(request.delivery.url);
   const id = await eventSubscriptionId(principal.userId, url.href, name, request.arguments.connection_id ?? null);
-  await env.DB.prepare('DELETE FROM event_subscriptions WHERE id=? AND user_id=? AND grant_id=?')
-    .bind(id, principal.userId, principal.grantId).run();
+  const removed = await env.DB.prepare(`DELETE FROM event_subscriptions WHERE id=?1 AND user_id=?2 AND grant_id=?3
+    AND ${currentAccessTokenCondition('?2', '?3', '?4')}`)
+    .bind(id, principal.userId, principal.grantId, principal.tokenHash).run();
+  if (!removed.meta.changes) await assertPrincipal(env, principal);
   return {};
 }

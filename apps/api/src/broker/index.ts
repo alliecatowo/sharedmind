@@ -172,7 +172,7 @@ export function createBrokerRoutes() {
   app.get('/connections/:id', async (c) => c.json({ connection: await getConnection(c.env, c.get('userId'), parse(uid, c.req.param('id'))) }));
   app.get('/connections/:id/shared-memories', async (c) => c.json(await readSharedMemories(c.env, c.get('userId'), {
     connectionId: parse(uid, c.req.param('id')),
-  })));
+  }, { channel: 'website', sessionId: c.get('sessionId') })));
   app.get('/connections/:id/shared-memories/:memoryId', async (c) => {
     if (c.req.method === 'HEAD') return c.body(null, 405, { Allow: 'GET' });
     return c.json(await readSharedMemories(c.env, c.get('userId'), {
@@ -221,7 +221,8 @@ export function createBrokerRoutes() {
     memory: await updateMemory(c.env, c.get('userId'), parse(uid, c.req.param('id')), parse(updateMemoryInput, await c.req.json())),
   }));
   app.put('/memories/:id/shares', async (c) => c.json({
-    memory: await replaceMemoryShares(c.env, c.get('userId'), parse(uid, c.req.param('id')), parse(memorySharesInput, await c.req.json())),
+    memory: await replaceMemoryShares(c.env, c.get('userId'), parse(uid, c.req.param('id')),
+      parse(memorySharesInput, await c.req.json()), c.get('sessionId')),
   }));
   app.delete('/memories/:id', async (c) => {
     await deleteMemory(c.env, c.get('userId'), parse(uid, c.req.param('id')));
@@ -256,7 +257,7 @@ export function createBrokerRoutes() {
     parse(planActionInput, await c.req.json()),
   )));
   app.get('/conversations/:id/memory-attachments', async (c) => c.json({
-    attachments: await listWebsiteExchangeAttachments(c.env, c.get('userId'), parse(uid, c.req.param('id'))),
+    attachments: await listWebsiteExchangeAttachments(c.env, c.get('userId'), parse(uid, c.req.param('id')), c.get('sessionId')),
   }));
   app.get('/conversations/:id/memory-attachments/:attachmentId', async (c) => {
     if (c.req.method === 'HEAD') return c.body(null, 405, { Allow: 'GET' });
@@ -266,11 +267,12 @@ export function createBrokerRoutes() {
   app.post('/conversations/:id/memory-attachments', async (c) => {
     const result = await attachExchangeMemory(
       c.env, c.get('userId'), parse(uid, c.req.param('id')), parse(exchangeAttachmentInput, await c.req.json()),
+      c.get('sessionId'),
     );
     return c.json(result, result.deduplicated ? 200 : 201);
   });
   app.delete('/conversations/:id/memory-attachments/:attachmentId', async (c) => {
-    await revokeExchangeMemory(c.env, c.get('userId'), parse(uid, c.req.param('id')), parse(uid, c.req.param('attachmentId')));
+    await revokeExchangeMemory(c.env, c.get('userId'), parse(uid, c.req.param('id')), parse(uid, c.req.param('attachmentId')), c.get('sessionId'));
     return c.json({ ok: true });
   });
   app.post('/conversations', async (c) => c.json({
@@ -281,7 +283,8 @@ export function createBrokerRoutes() {
   }));
   app.get('/approvals', async (c) => c.json({ approvals: await listApprovals(c.env, c.get('userId')) }));
   app.post('/approvals/:id', async (c) => c.json({
-    receipt: await decideApproval(c.env, c.get('userId'), parse(uid, c.req.param('id')), parse(approvalDecision, await c.req.json()).decision),
+    receipt: await decideApproval(c.env, c.get('userId'), parse(uid, c.req.param('id')),
+      parse(approvalDecision, await c.req.json()).decision, c.get('sessionId')),
   }));
   app.post('/setup-test', async (c) => c.json({
     receipt: await sendSetupTest(c.env, c.get('userId'), parse(keyInput, await c.req.json()).idempotencyKey),

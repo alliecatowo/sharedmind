@@ -5,9 +5,8 @@ import {
   startAuthentication,
   startRegistration,
 } from "@simplewebauthn/browser";
-import { Fingerprint, ShieldCheck, LoaderCircle } from "lucide-react";
+import { Fingerprint, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Header, ErrorBox, errorText } from "@/components/shared";
@@ -127,32 +126,43 @@ export function AuthPage({ register = false }: { register?: boolean }) {
       <Header />
       <main className="auth-layout wrap">
         <div className="auth-story">
-          <span className="eyebrow">A more personal connection</span>
+          <p className="notebook-section-label">Your SharedMind account</p>
           <h1>
-            Your assistant knows you.
-            <br />
-            Now it can know your people.
+            {register
+              ? "Start your private library."
+              : "Return to your notebook."}
           </h1>
           <p>
-            Keep your own assistant, context, and boundaries. Start with one
-            person you trust.
+            Keep useful details in one place. Choose the wording your connected
+            assistant or an accepted connection can read.
           </p>
-          <div className="flex gap-3 items-start text-sm mt-7 text-muted-foreground">
-            <ShieldCheck className="shrink-0 mt-0.5" size={20} />
-            <span>
-              Connections require both people’s consent. Sharing settings stay
-              in your control.
-            </span>
-          </div>
+          <dl className="auth-facts">
+            <div>
+              <dt>Sign-in</dt>
+              <dd>A passkey on your device or password manager</dd>
+            </div>
+            <div>
+              <dt>New notes</dt>
+              <dd>Private until you choose to share them</dd>
+            </div>
+          </dl>
+          <Link className="text-link" href="/">
+            Try the browser notebook first <span aria-hidden="true">↗</span>
+          </Link>
         </div>
-        <Card className="auth-card">
-          <div className="step-icon mb-5">
+        <section
+          className="auth-card"
+          aria-label={register ? "Create an account" : "Sign in"}
+        >
+          <div className="auth-mark" aria-hidden="true">
             <Fingerprint />
           </div>
-          <h2>{register ? "Create your SharedMind" : "Welcome back."}</h2>
+          <h2>
+            {register ? "Create your account" : "Sign in with your passkey"}
+          </h2>
           <p>
             {register
-              ? "Choose a username and create a passkey. No password to remember."
+              ? "Choose a username. When you continue, your device or password manager will offer to create and save your first SharedMind passkey."
               : "Sign in securely with the passkey you created for SharedMind."}
           </p>
           <form onSubmit={submit} className="form-stack">
@@ -200,7 +210,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
             <p className="text-xs text-muted-foreground leading-relaxed">
               {register ? (
                 <>
-                  By creating an account, you agree to the{" "}
+                  Your device or password manager saves your new passkey. By creating an account, you agree to the{" "}
                   <Link className="underline" href="/terms/">
                     Terms
                   </Link>{" "}
@@ -224,7 +234,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
               {register ? "Sign in" : "Create an account"}
             </Link>
           </div>
-        </Card>
+        </section>
       </main>
     </>
   );

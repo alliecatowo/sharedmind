@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
+import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ClientInfo } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "./env";
@@ -22,6 +23,7 @@ const hooks = registerHooks({
 });
 const {
   authorization,
+  authorize,
   bindingExists,
   grantIsLive,
   scopes,
@@ -240,6 +242,52 @@ function gate() {
 }
 
 describe("OAuth token and grant revocation", () => {
+  it.each([true, false])("checks the approving browser session at grant commit (live=%s)", async (live) => {
+    const owner = await client();
+    await approve("alice", owner);
+    const browserSecret = "b".repeat(43);
+    const session = crypto.randomUUID();
+    db.prepare("INSERT INTO auth_session (id,user_id,token_hash,expires_at) VALUES (?,'alice',?,unixepoch()+600)")
+      .run(session, await hashOAuthToken(browserSecret));
+    const sessionCookie = "__Host-sharedmind=" + browserSecret;
+    const app = new Hono<{ Bindings: Env; Variables: { userId: string } }>();
+    app.on(["GET", "POST"], "/authorize", authorize);
+    const params = new URLSearchParams({
+      client_id: owner.clientId, redirect_uri: redirectUri, resource,
+      response_type: "code", scope: scopes.join(" "), state: "synthetic-consent",
+      code_challenge: challenge, code_challenge_method: "S256",
+    });
+    const consent = await app.request(origin + "/authorize?" + params, {
+      headers: { Cookie: sessionCookie },
+    }, env);
+    expect(consent.status).toBe(200);
+    const handle = (await consent.text()).match(/name="handle" value="([^"]+)"/)?.[1];
+    expect(handle).toBeTruthy();
+    const cookie = [sessionCookie, ...consent.headers.getSetCookie().map(value => value.split(";")[0])].join("; ");
+    if (!live) {
+      kv.beforePut = async (key) => {
+        if (key.startsWith("grant:")) db.prepare("DELETE FROM auth_session WHERE id=?").run(session);
+      };
+    }
+    const decision = await app.request(origin + "/authorize", {
+      method: "POST", headers: { Cookie: cookie, Origin: origin },
+      body: new URLSearchParams({ handle: handle!, subject: "alice", decision: "approve" }),
+    }, env);
+    if (live) {
+      expect(decision.status).toBe(303);
+      const redirect = new URL(decision.headers.get("Location")!);
+      expect(redirect.origin).toBe(new URL(redirectUri).origin);
+      expect(redirect.searchParams.has("code")).toBe(true);
+      expect(await bindingExists(env, "alice", "alice-generation")).toBe(false);
+    } else {
+      expect(decision.status).toBe(401);
+      expect(decision.headers.has("Location")).toBe(false);
+      expect(await bindingExists(env, "alice", "alice-generation")).toBe(true);
+      expect(db.prepare("SELECT ciphertext FROM oauth_grant_state WHERE user_id='alice'").get())
+        .toMatchObject({ ciphertext: null });
+    }
+  });
+
   it("uses current grant state even when KV retains its authorization-code snapshot", async () => {
     kv.retainFirstGrant = true;
     const owner = await client();

@@ -399,7 +399,7 @@ const escapeHtml = (v: string) =>
   v.replace(/[<>&"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const scopeLabels: Record<string, string> = {
   "sharedmind:read":
-    "Read your profile, connections and permitted conversations",
+    "Read your profile, connections, permitted conversations and notes explicitly shared with this assistant",
   "sharedmind:write":
     "Create invitations and exchange messages under your disclosure rules",
   "sharedmind:events":
@@ -456,11 +456,20 @@ export async function authorize(
       metadata: { generation },
       props: { userId: session.id, generation },
     });
-    await c.env.DB.prepare(
-      "INSERT INTO oauth_binding(user_id,generation,expires_at) VALUES(?,?,unixepoch()+?) ON CONFLICT(user_id) DO UPDATE SET generation=excluded.generation,authorized_at=unixepoch(),expires_at=excluded.expires_at",
-    )
-      .bind(session.id, generation, ttl)
+    const binding = await c.env.DB.prepare(`
+      INSERT INTO oauth_binding(user_id,generation,expires_at)
+      SELECT user_id,?,unixepoch()+? FROM auth_session
+      WHERE id=? AND user_id=? AND expires_at>unixepoch()
+      ON CONFLICT(user_id) DO UPDATE SET generation=excluded.generation,
+        authorized_at=unixepoch(),expires_at=excluded.expires_at
+    `)
+      .bind(generation, ttl, session.sessionId, session.id)
       .run();
+    if (!binding.meta.changes) {
+      // Never return an authorization code after this browser session ended.
+      await revokeGrants(c.env, session.id, generation).catch(() => undefined);
+      return c.text("Sign in again before connecting SharedMind.", 401);
+    }
     approved.headers.set("Location", redirectTo);
     return new Response(null, { status: 303, headers: approved.headers });
   } catch (e) {

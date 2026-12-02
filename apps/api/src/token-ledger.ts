@@ -15,6 +15,17 @@ export type TokenRecord = TokenOwner & {
 
 const text = new TextEncoder();
 
+type SqlParameter = "?" | `?${number}`;
+
+export function currentAccessTokenCondition(userId: SqlParameter, generation: SqlParameter, hash: SqlParameter) {
+  return `EXISTS (
+    SELECT 1 FROM oauth_binding b JOIN oauth_token_ledger l
+      ON l.user_id=b.user_id AND l.generation=b.generation
+    WHERE b.user_id=${userId} AND b.generation=${generation} AND b.expires_at>unixepoch()
+      AND l.token_hash=${hash} AND l.kind='access' AND l.revoked_at IS NULL AND l.expires_at>unixepoch()
+  )`;
+}
+
 export async function hashOAuthToken(token: string) {
   const digest = await crypto.subtle.digest("SHA-256", text.encode(token));
   return Array.from(new Uint8Array(digest), (byte) =>

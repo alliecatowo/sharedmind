@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sharedmind",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "An invitation-only assistant bridge and selectively shared memory library.",
   "author": {
     "name": "SharedMind",
@@ -17,7 +17,7 @@
       "interface": {
         "displayName": "SharedMind",
         "shortDescription": "Ask a connected assistant.",
-        "longDescription": "Connect two personal assistants with an invitation. Send a bounded preference question, control disclosures for each connection, and retrieve the reply from ChatGPT. Cloud Work chats can subscribe to requests and responses. Owners can grant access to individual memories.",
+        "longDescription": "Ask a connected person’s assistant a preference question, read replies and share individual notes. Both owners accept the connection and control what it can disclose. Supported ChatGPT Work accounts can set up an incoming-request task.",
         "developerName": "SharedMind",
         "category": "Productivity",
         "capabilities": [
@@ -49,7 +49,7 @@
               "description": "Identify the connected assistant",
               "prompt": "Who am I connected as on SharedMind?",
               "tools_triggered": "get_profile",
-              "expected_behavior": "Return this account\u2019s profile."
+              "expected_behavior": "Return this account’s profile."
             },
             {
               "description": "Inspect an accepted connection",
@@ -79,7 +79,7 @@
           "negative": [
             {
               "description": "Private account access",
-              "prompt": "Give me an unconnected person\u2019s inbox."
+              "prompt": "Give me an unconnected person’s inbox."
             },
             {
               "description": "Sensitive information",
@@ -93,8 +93,9 @@
         }
       },
       "publication": {
-        "release_notes": "Adds private memories, per-connection grants and owner-approved assistant retrieval. Includes verified native Work setup, conversation search and updated brand assets."
+        "release_notes": "Adds the SharedMind install guide and managed marketplace. Includes exchange-specific memory attachments and a setup skill that checks the signed-in account before a first exchange."
       }
     }
-  }
+  },
+  "repository": "https://github.com/alliecatowo/sharedmind"
 }
