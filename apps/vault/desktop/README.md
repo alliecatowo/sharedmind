@@ -15,3 +15,10 @@ To check a file, choose **Open vault** and select **Verify a vault** in the work
 For Claude Code sessions, open **Import an export** and choose **Claude Code session (.jsonl)** in the local import window. Select each transcript file you want to archive. [Claude Code import guide](../CLAUDE_CODE.md)
 
 The private prerelease uses a local ad-hoc signature. It has no Apple Developer ID or Apple notarization. Use the locally built app if your Mac requires a trusted development checkout. The command-line package remains available on supported Python platforms. Source distribution notices are inside the bundle’s Resources/ThirdPartyNotices folder.
+
+
+## Build distributable downloads
+
+Run `pnpm vault:package` from a committed checkout on an Apple silicon Mac. The command builds the Python wheel and signed Mac ZIP from the current Git commit, installs the wheel into a fresh environment, unpacks and checks the Mac signature, and runs the bundled image recognizer on fictional images. Find the downloads and their SHA-256 checksums under `dist/releases/vault-v<VERSION>/`. An existing release directory is preserved. To build another copy, supply a new output parent with `pnpm vault:package --out /path/to/new-folder`.
+
+The downloads stay on your computer. The default signature is ad hoc. Check a distributed copy by running `shasum -a 256 -c SHA256SUMS` from the folder containing all three files.

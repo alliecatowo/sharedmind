@@ -13,6 +13,7 @@
     "dev": "pnpm build && pnpm --filter ./apps/api dev",
     "plugin": "python3 scripts/package-plugin.py",
     "vault": "uv run --frozen --project apps/vault sharedmind-vault",
+    "vault:package": "python3 apps/vault/desktop/distribute.py",
     "vault:desktop": "python3 apps/vault/desktop/build.py --open",
     "vault:demo": "uv run --frozen --project apps/vault sharedmind-vault demo",
     "test:vault": "uv run --all-extras --frozen --project apps/vault python -m unittest discover -s apps/vault/tests"
