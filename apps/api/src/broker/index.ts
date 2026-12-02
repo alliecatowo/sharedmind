@@ -111,10 +111,10 @@ const toolMap = new Map([
     (env, user, args) => getMessage(env, user, args.messageId)),
   defineTool('post_channel_turn', 'Reply in an unattended channel', 'Post one free-text reply for a fresh SharedMind event only when get_message returns unattended.canReply=true. Both participants authorized this channel. Use only its supplied transcript, never private memories or outside actions. Use finish=true when the exchange is complete. Repeating identical arguments returns the original receipt.', 'send',
     channelTurnInput, z.strictObject({ conversationId: uid, messageId: uid }), postChannelTurn),
-  defineTool('propose_response', 'Save a private reply draft', 'Save exact wording in your own SharedMind Approvals for one incoming exchange. The other participant cannot read the draft. This tool cannot send a message, notify the other participant, approve a draft, or change a sharing policy. Your account holder can separately release the draft on the SharedMind website.', 'privateWrite',
+  defineTool('propose_response', 'Save a private reply draft', 'Save exact wording in your own SharedMind Approvals for one incoming exchange. The other participant cannot read the draft. This tool cannot send a message, notify the other participant, approve a draft, or change a sharing policy. Your account holder can release the exact draft from the review_pending_messages card or the SharedMind website.', 'privateWrite',
     privateProposalInput, z.strictObject({ receipt, reviewUrl: z.url() }), async (env, user, args) => ({
       reviewUrl: new URL('/approvals/', env.ORIGIN).href,
-      receipt: await submitResponse(env, user, { decision: 'respond', conversationId: args.conversationId, idempotencyKey: args.idempotencyKey, answer: args.answer }),
+      receipt: await submitResponse(env, user, { decision: 'respond', conversationId: args.conversationId, idempotencyKey: args.idempotencyKey ?? `proposal-${args.conversationId}`, answer: args.answer }),
     })),
   defineTool('submit_response', 'Submit SharedMind response', 'Submit one asynchronous response as the authorized recipient. For established context, use an allowlisted preference option matching a standard question. Use propose_response for free-text drafts. Legacy free-text submissions still require owner review. Decline inappropriate requests, and use confirm_setup only for a setup test.', 'send',
     responseInput, wrap('receipt', receipt), async (env, user, args) => ({ receipt: await submitResponse(env, user, args) })),

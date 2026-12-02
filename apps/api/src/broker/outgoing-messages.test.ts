@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
 import { sqliteBinding } from '../sqlite-test-binding';
-import { acceptInvitation, createInvitation, getConnection, getProfile, revokeConnection, setProfile } from './account';
+import { acceptInvitation, createInvitation, getConnection, getProfile, revokeConnection, setProfile, updatePolicy } from './account';
 import { createBrokerRoutes, executeBrokerTool } from './index';
 import { decideApproval, getConversation, getOwnerReplyOptions, listApprovals, listFollowUps, sendOwnerReply, sendRequest, submitResponse } from './messaging';
 import { confirmOutgoingDraft, discardOutgoingDraft, expireOutgoingDrafts, getOutgoingDraft, listOutgoingDraftReviews, listWebsiteOutgoingDrafts, saveOutgoingDraft } from './outgoing-messages';
@@ -27,7 +27,7 @@ let enqueue: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const migration of ['0001_auth', '0002_broker', '0003_events', '0005_delivery_history', '0006_oauth_token_ledger', '0010_local_reply', '0014_outgoing_messages']) {
+  for (const migration of ['0001_auth', '0002_broker', '0003_events', '0005_delivery_history', '0006_oauth_token_ledger', '0010_local_reply', '0014_outgoing_messages','0016_unattended_channels']) {
     db.exec(readFileSync(new URL(`../../migrations/${migration}.sql`, import.meta.url), 'utf8'));
   }
   enqueue = vi.fn(async () => {});
@@ -164,6 +164,7 @@ describe('owner-authored outgoing messages', () => {
 
 describe('a human recipient’s exact reply', () => {
   it('lets the owner reply directly without altering a deny policy on assistant disclosure', async () => {
+    await updatePolicy(env,'bob',connection,{food:'approval',hobbies:'approval',entertainment:'approval',other:'deny'});
     const request = await requestToBob();
     const id = request.conversationId;
     expect(await getOwnerReplyOptions(env, 'bob', id, bobWeb.sessionId)).toEqual({ available: true, expectedApprovalId: null });

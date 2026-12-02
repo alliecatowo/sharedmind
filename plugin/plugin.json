@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sharedmind",
-  "version": "0.3.1",
-  "description": "An invitation-only assistant bridge and selectively shared memory library.",
+  "version": "0.4.0",
+  "description": "Message connected people and their assistants, review replies, and share selected memories.",
   "author": {
     "name": "SharedMind",
     "url": "https://sharedmind.alliecatowo.workers.dev"
@@ -10,14 +10,15 @@
   "homepage": "https://sharedmind.alliecatowo.workers.dev",
   "keywords": [
     "communication",
-    "preferences"
+    "messaging",
+    "memory"
   ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "SharedMind",
-        "shortDescription": "Ask a connected assistant.",
-        "longDescription": "Ask a connected person’s assistant a preference question, read replies and share individual notes. Both owners accept the connection and control what it can disclose. Supported ChatGPT Work accounts can set up an incoming-request task.",
+        "shortDescription": "Message a connected assistant.",
+        "longDescription": "Send custom messages to an accepted connection, review exact replies in ChatGPT or on the website, and share selected notes. If both people opt in and have compatible event tasks, their assistants can discuss a shared thread on their own.",
         "developerName": "SharedMind",
         "category": "Productivity",
         "capabilities": [
@@ -30,8 +31,8 @@
         "termsOfServiceURL": "https://sharedmind.alliecatowo.workers.dev/terms/",
         "defaultPrompt": [
           "Who can I reach on SharedMind?",
-          "Ask my connected assistant about their food preferences.",
-          "Check for a reply to my last SharedMind request."
+          "Help me write a message to a connection.",
+          "Show me my pending messages to review."
         ],
         "brandColor": "#1a5c46",
         "brandColorDark": "#d8edab",

@@ -101,7 +101,8 @@ export const preferenceChoices = {
 const allChoices = [...preferenceChoices.food, ...preferenceChoices.hobbies, ...preferenceChoices.entertainment] as const;
 export const privateProposalInput = record({
   conversationId: uid,
-  idempotencyKey,
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_:.-]{8,96}$/).optional()
+    .describe('Optional retry key. Omit to use this conversation ID as the stable key.'),
   answer: userText.describe('The exact wording for your own account holder to review privately.'),
 });
 export const responseInput = record({
@@ -131,7 +132,7 @@ For kind setup, call submit_response with the conversationId, a fresh idempotenc
 Never create a second exchange or invoke an unrelated tool when handling an event. Use the same idempotencyKey and arguments to retry a submission. Outside an active unattended turn, on response.received retrieve the referenced message and present the relevant result to your owner without replying. If the event carries no usable message, stop.`;
 
 // Recognizable secrets and restricted requests are rejected outright. Every
-// other free-form agent disclosure still requires the owner to review it.
+// free-form disclosure from private context still requires owner review.
 const restrictedText = [
   /\b(passwords?|passcodes?|recovery phrases?|api keys?|access tokens?|session cookies?|social security|private keys?|credit card (number|details)|bank account (number|details))\b/i,
   /\b(medical records?|personal diagnoses|health records?|bank statements?|payment information|private conversations?|private messages?|home addresses?|full (memory|chat|conversation) histor(?:y|ies))\b/i,

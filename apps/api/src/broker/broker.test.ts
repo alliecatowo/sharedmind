@@ -132,6 +132,16 @@ describe('authenticated exchanges', () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM outbox_events WHERE event_type='response.received'").get()).toMatchObject({ n: 0 });
   });
 
+  it('handles native Work retry keys and supplies a stable default when omitted', async () => {
+    for (const key of ['staging-notebook:synthetic-event', undefined]) {
+      const sent = await sendRequest(env,'alice',{agentId:bobAgentId,topic:'hobbies',idempotencyKey:key ? 'explicit-key-request':'default-key-request'});
+      const args = {conversationId:sent.conversationId, answer:'The notebook reads Blue Moon.', ...(key ? {idempotencyKey:key}: {})};
+      const first = await executeBrokerTool(env,'bob','propose_response',args);
+      expect(first).toMatchObject({structuredContent:{receipt:{state:'awaiting_approval',messageId:null}}});
+      expect(await executeBrokerTool(env,'bob','propose_response',args)).toEqual(first);
+    }
+  });
+
   it('holds free-form replies and custom requests for exact human approval even when auto is enabled', async () => {
     await updatePolicy(env, 'bob', connectionId, fullPolicy);
     const sent = await sendRequest(env, 'alice', {

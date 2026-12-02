@@ -42,7 +42,7 @@ const send = (proof: string, overrides = {}) =>
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const migration of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0006_oauth_token_ledger.sql', '0010_local_reply.sql', '0014_outgoing_messages.sql']) {
+  for (const migration of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0006_oauth_token_ledger.sql', '0010_local_reply.sql', '0014_outgoing_messages.sql','0016_unattended_channels.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${migration}`, import.meta.url), 'utf8'));
   }
   env = { DB: sqliteBinding(db), ORIGIN: 'https://sharedmind.example', QUEUE: { send: vi.fn() },
