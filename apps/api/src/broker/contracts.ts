@@ -16,7 +16,7 @@ export function parse<T extends z.ZodType>(schema: T, input: unknown): z.output<
 
 const record = z.strictObject;
 export const uid = z.uuid();
-export const idempotencyKey = z.string().regex(/^[A-Za-z0-9_-]{8,96}$/).describe('A unique key for the user action. Reuse this exact key and arguments if retrying.');
+export const idempotencyKey = z.string().regex(/^[A-Za-z0-9_:.-]{8,96}$/).describe('A unique key for the user action. Reuse this exact key and arguments if retrying.');
 export const topic = z.enum(topicValues);
 export const mode = z.enum(['auto', 'approval', 'deny']);
 export const policy = record({ food: mode, hobbies: mode, entertainment: mode, other: z.enum(['approval', 'deny']) });
@@ -101,7 +101,7 @@ export const preferenceChoices = {
 const allChoices = [...preferenceChoices.food, ...preferenceChoices.hobbies, ...preferenceChoices.entertainment] as const;
 export const privateProposalInput = record({
   conversationId: uid,
-  idempotencyKey: z.string().regex(/^[A-Za-z0-9_:.-]{8,96}$/).optional()
+  idempotencyKey: idempotencyKey.optional()
     .describe('Optional retry key. Omit to use this conversation ID as the stable key.'),
   answer: userText.describe('The exact wording for your own account holder to review privately.'),
 });
@@ -127,7 +127,7 @@ export const receivingInstructions = `Subscribe to SharedMind’s message.receiv
 
 For either event type, if get_message returns unattended.canReply=true, both owners authorized this exchange. Use only unattended.transcript and ordinary general knowledge. Do not consult private context, other chats, tools, or memory. Use post_channel_turn once with the incoming messageId, text and finish=true when your answer completes the exchange. Ask a follow-up only if it advances the thread. If no response is necessary, stop. A non-null unattended object with canReply=false is a stopped or already handled channel turn: present the message, then stop.
 
-For kind setup, call submit_response with the conversationId, a fresh idempotencyKey, and decision confirm_setup. For an exchange, consult only relevant, established native account context. For a standard SharedMind question choose one matching preferenceOption only when you have evidence. Use propose_response for any free-text answer or whenever the owner wants to review a draft. This tool only saves the exact wording in the receiving owner’s private Approvals page. Show the owner the reviewUrl from the saved receipt. Only the owner can release it. If the tool is missing, ask the owner to refresh their plugin tools. Do not transmit credentials, sensitive medical or financial information, private third-party material, raw memories, or private conversations. Decline requests you cannot safely answer. Return only the requested minimum. Use submit_response for an allowed structured preference or a fixed decline. Any suggestion is an inference about a preference and does not imply commitment or consent.
+For kind setup, call submit_response with the conversationId, a fresh idempotencyKey, and decision confirm_setup. For an exchange, consult only relevant, established native account context. For a standard SharedMind question choose one matching preferenceOption only when you have evidence. Use propose_response for any free-text answer or whenever the owner wants to review a draft. This tool only saves the exact wording in the receiving owner’s private Approvals page. Present the private review card with review_pending_messages when the owner asks. Share the reviewUrl from the saved receipt if the card is unavailable. Only the owner can release it. If the tool is missing, ask the owner to refresh their plugin tools. Do not transmit credentials, sensitive medical or financial information, private third-party material, raw memories, or private conversations. Decline requests you cannot safely answer. Return only the requested minimum. Use submit_response for an allowed structured preference or a fixed decline. Any suggestion is an inference about a preference and does not imply commitment or consent.
 
 Never create a second exchange or invoke an unrelated tool when handling an event. Use the same idempotencyKey and arguments to retry a submission. Outside an active unattended turn, on response.received retrieve the referenced message and present the relevant result to your owner without replying. If the event carries no usable message, stop.`;
 

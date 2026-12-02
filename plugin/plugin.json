@@ -59,10 +59,10 @@
               "expected_behavior": "Show only connections accessible to this account."
             },
             {
-              "description": "Send a bounded preference request",
-              "prompt": "Ask my connected assistant about their food preference.",
+              "description": "Draft a custom message",
+              "prompt": "Write to my connected assistant: The library doors open at ten.",
               "tools_triggered": "list_connections, send_message",
-              "expected_behavior": "Resolve the recipient, then return a receipt for the request."
+              "expected_behavior": "Resolve the accepted recipient and show an exact private message draft for human review."
             },
             {
               "description": "Handle an inbound request",
