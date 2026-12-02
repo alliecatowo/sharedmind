@@ -1,3 +1,4 @@
+import { directoryCohortSql, isDirectoryReviewer } from '../directory-review';
 import { invitationHash, randomInvitationCode } from './crypto';
 import { BrokerError } from './contracts';
 import { activeRelationship, currentPolicy, replyStates, type BrokerEnv } from './db';
@@ -7,6 +8,7 @@ export const localReplySecret = /^[A-Za-z0-9_-]{43}$/;
 
 const ownerSession = `EXISTS (
   SELECT 1 FROM auth_session s WHERE s.id=g.session_id AND s.user_id=g.owner_user_id AND s.expires_at>unixepoch()
+    AND s.user_id NOT IN ${directoryCohortSql}
 )`;
 const activeExchange = `c.kind='exchange' AND c.expires_at>unixepoch() AND c.retention_at>unixepoch()
   AND ${activeRelationship}
@@ -38,7 +40,8 @@ export function localReplyStatus(env: BrokerEnv, userId: string, conversationId:
       EXISTS (SELECT 1 FROM approvals a WHERE a.conversation_id=c.id AND a.state='pending'
         AND a.local_reply_grant_id IS NOT NULL) AS pending_local
     FROM conversations c JOIN agents p ON p.user_id=c.requester_user_id
-    WHERE c.id=? AND c.recipient_user_id=? AND ${activeExchange}
+    WHERE c.id=? AND c.recipient_user_id=? AND c.recipient_user_id NOT IN ${directoryCohortSql}
+      AND ${activeExchange}
       AND (c.state IN ${replyStates} OR c.state='awaiting_approval')
   `).bind(conversationId, userId).first<{
     handle: string; display_name: string; state: string; allowed: number; pending_local: number;
@@ -58,6 +61,9 @@ export async function issueLocalReplyCode(
   challenge: string,
   state: string,
 ) {
+  if (isDirectoryReviewer(owner.userId)) {
+    throw new BrokerError(403, 'local_reply_unavailable', 'Local Vault access is unavailable for directory demo accounts.');
+  }
   await expireLocalReplyGrants(env, { userId: owner.userId, conversationId });
   const code = randomInvitationCode();
   const granted = await env.DB.prepare(`
@@ -66,6 +72,7 @@ export async function issueLocalReplyCode(
       min(c.expires_at,c.retention_at,s.expires_at,unixepoch()+?5)
     FROM conversations c JOIN auth_session s ON s.id=?6 AND s.user_id=c.recipient_user_id
     WHERE c.id=?7 AND c.recipient_user_id=?8 AND s.expires_at>unixepoch()
+      AND s.user_id NOT IN ${directoryCohortSql}
       AND c.state IN ${replyStates} AND c.response_key IS NULL AND ${currentExchange}
     ON CONFLICT(conversation_id) DO UPDATE SET
       id=excluded.id, session_id=excluded.session_id, challenge=excluded.challenge,

@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { getSession, issueSession, verifyRegistrationCheck, type ChatGptSessionIdentity } from "./auth";
 import type { Env } from "./env";
+import { isDirectoryReviewName } from "./directory-review";
 
 const issuer = "https://auth.openai.com";
 const callbackPath = "/api/auth/chatgpt/callback";
@@ -121,6 +122,7 @@ async function exchange(code: string, flow: Flow, client: NonNullable<ReturnType
 }
 
 async function createAccount(env: Env, username: string, identity: Identity) {
+  if (isDirectoryReviewName(username)) return undefined;
   const userId = crypto.randomUUID();
   const [created] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO auth_user(id,username) SELECT ?1,?2

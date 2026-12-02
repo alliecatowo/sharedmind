@@ -7,6 +7,8 @@ import {
 import type { Context } from "hono";
 import type { Env } from "./env";
 import { getSession } from "./auth";
+import { directoryOAuthCallback, directoryOAuthReturn, directoryReviewEnabled, directoryReviewEpoch,
+  directoryReviewGenerationAllowed, isDirectoryReviewer } from "./directory-review";
 import { consistentGrantStore, findGrantState } from "./oauth-grant-store";
 import {
   allowAccessToken,
@@ -34,6 +36,7 @@ export function authorization(
 ) {
   const redirectAllowed = (uri: unknown) =>
     uri === chatCallback ||
+    (env.ENVIRONMENT === "production" && uri === directoryOAuthCallback) ||
     (env.ENVIRONMENT === "development" &&
       uri === "http://localhost:7777/callback");
   return new OAuthAuthorizationServer<Env>({
@@ -86,10 +89,12 @@ export function authorization(
   });
 }
 export async function bindingExists(
-  env: Pick<Env, "DB">,
+  env: Pick<Env, "DB" | "ENVIRONMENT" | "ORIGIN" | "CONTENT_KEY" | "AUTH_LIMITER"
+    | "DIRECTORY_REVIEW_ENABLED" | "DIRECTORY_REVIEW_PASSWORD_A" | "DIRECTORY_REVIEW_PASSWORD_B">,
   userId: string,
   generation: string,
 ) {
+  if (!await directoryReviewGenerationAllowed(env, userId, generation)) return false;
   return Boolean(
     await env.DB.prepare(
       "SELECT 1 FROM oauth_binding WHERE user_id=? AND generation=? AND expires_at>unixepoch()",
@@ -99,7 +104,8 @@ export async function bindingExists(
   );
 }
 export async function grantIsLive(
-  env: Pick<Env, "DB" | "ORIGIN" | "ENVIRONMENT" | "OAUTH_KV" | "CONTENT_KEY">,
+  env: Pick<Env, "DB" | "ORIGIN" | "ENVIRONMENT" | "OAUTH_KV" | "CONTENT_KEY" | "AUTH_LIMITER"
+    | "DIRECTORY_REVIEW_ENABLED" | "DIRECTORY_REVIEW_PASSWORD_A" | "DIRECTORY_REVIEW_PASSWORD_B">,
   userId: string,
   generation: string,
 ) {
@@ -165,7 +171,8 @@ export async function validateMcpToken(
   );
   if (!result) return null;
   const record = accessRecord(token, await hashOAuthToken(token), result);
-  return record && (await allowAccessToken(env.DB, record))
+  return record && await directoryReviewGenerationAllowed(env, record.userId, record.generation)
+    && (await allowAccessToken(env.DB, record))
     ? { ...result, props: { ...result.props, tokenHash: record.hash } }
     : null;
 }
@@ -413,11 +420,25 @@ export async function authorize(
   const oauth = authorization(c.env).getOAuthApi(consistentGrantStore(c.env));
   const session = await getSession(c);
   if (!session) {
-    return c.redirect(
-      "/login/?next=" +
-        encodeURIComponent("/authorize" + new URL(req.url).search),
-      303,
-    );
+    const redirect = new URL(req.url).searchParams.getAll("redirect_uri");
+    const next = "/authorize" + new URL(req.url).search;
+    const reviewerReturn = req.method === "GET" && directoryReviewEnabled(c.env)
+      && redirect.length === 1 && redirect[0] === directoryOAuthCallback
+      ? directoryOAuthReturn(next, c.env.ORIGIN) : null;
+    if (reviewerReturn) {
+      const continuation = escapeHtml(encodeURIComponent(reviewerReturn));
+      c.header("Cache-Control", "no-store");
+      c.header("X-Robots-Tag", "noindex, nofollow");
+      return c.html(`<!doctype html><html lang="en"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to SharedMind</title>
+        <style>body{color:#192925;background:#f5f6f1;font:17px/1.6 system-ui,sans-serif;margin:auto;padding:7vh 24px;max-width:520px}h1{line-height:1.13}a{color:#143d31}a.primary{display:inline-block;color:white;background:#143d31;padding:8px 14px;border-radius:8px;text-decoration:none}summary{cursor:pointer}</style>
+        <main><h1>Connect to SharedMind</h1><p>Sign in to choose the account you want to connect.</p>
+        <p><a class="primary" href="/login/?next=${continuation}">Sign in with a passkey</a></p>
+        <p><a href="/register/?next=${continuation}">Create an account</a></p>
+        <details><summary>Directory reviewer sign-in</summary><p><a href="/reviewer?next=${continuation}">Open reviewer sign-in</a></p></details>
+        </main>`);
+    }
+    return c.redirect("/login/?next=" + encodeURIComponent(next), 303);
   }
   try {
     if (req.method === "GET") {
@@ -448,7 +469,12 @@ export async function authorize(
       return new Response(null, { status: 303, headers: denied.headers });
     }
     const approved = await oauth.approveConsent(req, handle);
-    const generation = crypto.randomUUID();
+    let generation: string = crypto.randomUUID();
+    if (isDirectoryReviewer(session.id)) {
+      const epoch = await directoryReviewEpoch(c.env);
+      if (!epoch) return c.text("Reviewer sign-in is unavailable.", 401);
+      generation = "directory-review." + epoch + "." + generation;
+    }
     const { redirectTo } = await oauth.completeAuthorization({
       request: approved.request,
       userId: session.id,
