@@ -174,9 +174,11 @@ test("an open approval queue picks up a new private draft without navigation", a
   await expect(page.getByText(draft.proposedText)).toBeVisible();
   await expect(page.getByText("Reply to @synthetic_sam")).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve this exact reply" })).toBeEnabled();
-  draft = undefined;
+  await page.route("**/api/approvals", route => route.fulfill({ status: 403, json: { error: "Access ended." } }));
   await page.getByRole("button", { name: "Refresh approvals" }).click();
-  await expect(page.getByText("Nothing waiting on your say-so.")).toBeVisible();
+  await expect(page.getByText("Access ended.")).toBeVisible();
+  await expect(page.getByText(draft.proposedText)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve this exact reply" })).toHaveCount(0);
 });
 for (const path of [
   "/setup/",

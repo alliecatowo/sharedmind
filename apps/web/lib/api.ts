@@ -1,5 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 export async function api<T = Record<string, unknown>>(
   path: string,
   body?: unknown,
@@ -21,11 +24,12 @@ export async function api<T = Record<string, unknown>>(
     );
   }
   if (!r.ok)
-    throw new Error(
+    throw new ApiError(
       (typeof data.error === "string" ? data.error : data.error?.message) ??
         (r.status === 401
           ? "Please sign in to continue."
           : "Unable to complete this request."),
+      r.status,
     );
   return data as T;
 }
@@ -47,8 +51,9 @@ export function useResource<T>(path: string | null, refreshWhileVisibleMs?: numb
       if (state.version === version) setResource({ path, data, error: null, loading: false });
     } catch (error) {
       if (state.version === version) {
+        const inaccessible = error instanceof ApiError && [401, 403, 404, 410].includes(error.status);
         setResource(previous => ({
-          path, data: previous?.path === path ? previous.data : null, loading: false,
+          path, data: !inaccessible && previous?.path === path ? previous.data : null, loading: false,
           error: error instanceof Error ? error.message : "Unable to load.",
         }));
       }
