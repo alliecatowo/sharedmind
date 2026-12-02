@@ -269,6 +269,10 @@ function renderConversation() {
     empty(
       "No turns in this scope. Include alternate branches or hidden / system turns to inspect all indexed nodes.",
     );
+  const compare = element("button", "Compare imports", "quiet");
+  compare.type = "button";
+  compare.addEventListener("click", () => run(() => window.localChanges.open()));
+  $("results").prepend(compare);
 }
 async function evidence(ref, target = "evidence") {
   const account = state.account;
@@ -426,6 +430,7 @@ async function initialize() {
   ]);
   state.reviewMode = capabilities.reviewMode;
   state.appleBankAsk = capabilities.appleBankAsk;
+  state.appleImageText = capabilities.appleImageText;
   state.snapshots = snapshots;
   const accounts = [...new Set(snapshots.map((row) => row.account))];
   $("account").replaceChildren(

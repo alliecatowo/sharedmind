@@ -8,11 +8,12 @@ import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 
-async function launch(page: Page, editing: boolean) {
+async function launch(page: Page, editing: boolean, reconciliation = false, showAppleMethods = false) {
   const root = resolve(__dirname, "..");
   const child = spawn(
     join(root, ".venv", "bin", "python"),
-    ["tests/launch_review_viewer.py", ...(editing ? ["--review"] : [])],
+    ["tests/launch_review_viewer.py", ...(editing ? ["--review"] : []),
+      ...(reconciliation ? ["--reconciliation"] : [])],
     { cwd: root, env: { ...process.env, PYTHONPATH: root } },
   );
   const url = await new Promise<string>((resolve, reject) => {
@@ -41,16 +42,106 @@ async function launch(page: Page, editing: boolean) {
   page.on("request", (request) => {
     if (new URL(request.url()).origin !== origin) external.push(request.url());
   });
+  if (showAppleMethods) {
+    await page.route("**/api/capabilities", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), appleBankAsk: true } });
+    });
+  }
   await page.goto(url);
   await expect(page.getByRole("status")).toContainText("Local vault ready");
   await page
     .getByLabel("Account label", { exact: true })
     .selectOption("Review account");
   await expect(page.locator("#results")).toContainText(
-    "Multilingual exact source",
+    reconciliation ? "Synthetic reconciliation notebook" : "Multilingual exact source",
   );
   return { child, origin, errors, external };
 }
+
+test("semantic bank lookup identifies its method, explains abstention and opens reviewed evidence", async ({ page }) => {
+  const { child, origin, errors, external } = await launch(page, false, false, true);
+  let allowResponse = () => {};
+  const firstResponse = new Promise<void>((resolve) => { allowResponse = resolve; });
+  try {
+    const lookup = await page.request.post(origin + "/api/bank-ask", {
+      headers: { Origin: origin },
+      data: { account: "Review account", name: "Large bank", question: "green tea", engine: "lookup" },
+    });
+    expect(lookup.ok()).toBe(true);
+    const [selected] = (await lookup.json()).memories;
+    let count = 0;
+    await page.route("**/api/bank-ask", async (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({
+        account: "Review account", name: "Large bank", engine: "apple-semantic",
+      });
+      const first = ++count === 1;
+      if (first) await firstResponse;
+      await route.fulfill({ json: {
+        status: first ? "no_semantic_candidates" : "selected",
+        engine: "apple-semantic", memories: first ? [] : [selected],
+      } });
+    });
+    await page.getByRole("button", { name: "Review and banks", exact: true }).click();
+    await page.getByLabel("Inspect a named bank", { exact: true }).selectOption("Large bank");
+    const method = page.getByLabel("Local method", { exact: true });
+    const question = page.getByLabel("Question for this bank", { exact: true });
+    const submit = page.getByRole("button", { name: "Ask this bank", exact: true });
+    const status = page.locator("#bank-ask-status");
+    await expect(method).toHaveValue("lookup");
+    await expect(method).toContainText("English paraphrase matching (Apple Intelligence)");
+    await method.selectOption("apple-semantic");
+    await question.fill("How should the exhibit be presented?");
+    await submit.click();
+    await expect(status).toContainText("Matching English paraphrases inside Large bank");
+    await expect(submit).toBeDisabled();
+    allowResponse();
+    await expect(status).toContainText("found no options in this bank");
+    await expect(submit).toBeEnabled();
+    await question.fill("What warm drink do I like?");
+    await submit.click();
+    await expect(status).toContainText("Check that it answers your question");
+    await page.getByRole("button", { name: "Inspect reviewed source", exact: true }).click();
+    await expect(page.locator("#candidate-detail")).toContainText("I prefer green tea.");
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    allowResponse();
+    child.kill("SIGINT");
+  }
+});
+
+test("import comparison previews both versions and requires explicit local review before carrying wording", async ({ page }) => {
+  const { child, errors, external } = await launch(page, true, true);
+  try {
+    await page.getByRole("button", { name: /Synthetic reconciliation notebook/ }).click();
+    const compare = page.getByRole("button", { name: "Compare imports", exact: true });
+    const preview = page.getByRole("button", { name: /Preview owner excerpt/ });
+    const confirm = page.getByRole("button", { name: "Carry reviewed wording forward" });
+    await compare.click();
+    await expect(page.locator("#evidence")).toContainText("1 added · 1 changed · 0 removed");
+    await preview.click();
+    await expect(page.locator("#evidence")).toContainText("Jasmine tea is my preference.");
+    await expect(confirm).toHaveCount(0);
+    await page.getByRole("button", { name: "Enable editing in Review and banks" }).click();
+    await page.getByRole("button", { name: "Enable editing for Review account" }).click();
+    await expect(page.getByRole("status")).toContainText("Local review enabled");
+    await page.getByRole("button", { name: "Source archive", exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Earlier evidence" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Current turn at the same offsets" })).toBeVisible();
+    const report = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(report.violations).toEqual([]);
+    await confirm.click();
+    await expect(page.locator("#evidence")).toContainText("Saved as a kept review in this version.");
+    await page.getByRole("button", { name: "Open the kept review" }).click();
+    await expect(page.getByLabel("Reviewed memory wording", { exact: true })).toHaveValue("Jasmine tea is my preference.");
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    child.kill("SIGINT");
+  }
+});
 async function source(page: Page) {
   await page
     .getByRole("button", { name: "Source archive", exact: true })
@@ -311,7 +402,7 @@ test("curation preserves Unicode source offsets and speaker, fences stale edits,
       .getByRole("button", { name: "Ask this bank", exact: true })
       .click();
     await expect(page.locator("#bank-ask-status")).toContainText(
-      "matching saved wordings",
+      "matching saved notes",
     );
     await expect(
       page.locator("#bank-answer .history-wording").first(),

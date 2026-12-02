@@ -15,6 +15,8 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import reconcile
+
 SESSION_SECONDS = 3600
 REVIEW_SECONDS = 900
 _CSP = (
@@ -36,6 +38,7 @@ class _VaultServer(HTTPServer):
         coverage_api=None,
         answer_api=None,
         apple_available=False,
+        ocr_api=None,
         vault_error=(),
     ):
         self.db = db
@@ -43,6 +46,7 @@ class _VaultServer(HTTPServer):
         self.review_mode = review_mode
         self.coverage_api = coverage_api
         self.answer_api, self.apple_available = answer_api, apple_available
+        self.ocr_api = ocr_api
         self.review_api, self.bank_api, self.vault_error = (
             review_api,
             bank_api,
@@ -69,6 +73,8 @@ class _VaultServer(HTTPServer):
             "/curation.js": ("curation.js", "text/javascript; charset=utf-8"),
             "/interview.js": ("interview.js", "text/javascript; charset=utf-8"),
             "/reply.js": ("reply.js", "text/javascript; charset=utf-8"),
+            "/changes.js": ("changes.js", "text/javascript; charset=utf-8"),
+            "/attachments.js": ("attachments.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
         }
 
@@ -197,7 +203,29 @@ class _Handler(BaseHTTPRequestHandler):
                     "reviewMode": self.server.review_mode,
                     "reviewDurationSeconds": REVIEW_SECONDS,
                     "appleBankAsk": self.server.apple_available,
+                    "appleImageText": bool(
+                        self.server.ocr_api and self.server.ocr_api.available()
+                    ),
                 }
+            elif parsed.path in ("/api/attachments", "/api/attachment-image"):
+                if not self.server.ocr_api or not account:
+                    raise ValueError("Image inspection unavailable")
+                snapshot = int(params.get("snapshot", ["0"])[0])
+                if parsed.path == "/api/attachments":
+                    payload = self.server.ocr_api.inventory(
+                        self.server.db,
+                        account,
+                        snapshot,
+                        params.get("query", [""])[0],
+                        int(params.get("limit", ["30"])[0]),
+                        int(params.get("offset", ["0"])[0]),
+                    )
+                else:
+                    image, proof = self.server.ocr_api.read_image(
+                        self.server.db, account, snapshot, params.get("member", [""])[0]
+                    )
+                    self._send(200, image, "image/" + proof["format"])
+                    return
             elif parsed.path == "/api/candidate":
                 payload = {
                     "candidate": self.server.review_api.get_candidate(
@@ -304,6 +332,26 @@ class _Handler(BaseHTTPRequestHandler):
                         self.server.db, account, version
                     )
                 }
+            elif parsed.path == "/api/changes":
+                payload = reconcile.version_changes(
+                    self.server.db,
+                    account,
+                    int(params.get("version", [""])[0]),
+                    offset=int(params.get("offset", ["0"])[0]),
+                    review_offset=int(params.get("review_offset", ["0"])[0]),
+                    include_alternates=params.get("alternates", ["0"])[0] == "1",
+                    include_hidden=params.get("hidden", ["0"])[0] == "1",
+                )
+            elif parsed.path == "/api/carry-forward":
+                candidate = params.get("candidate", [""])[0]
+                if not re.fullmatch(r"evidence_[a-f0-9]{64}", candidate):
+                    raise ValueError("Invalid candidate")
+                payload = reconcile.carry_forward(
+                    self.server.db,
+                    account,
+                    int(params.get("version", [""])[0]),
+                    candidate,
+                )
             elif parsed.path == "/api/evidence":
                 ref = params.get("ref", [""])[0]
                 if len(ref) > 4096:
@@ -338,6 +386,9 @@ class _Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/interview":
             self._interview()
+            return
+        if path == "/api/attachment-ocr":
+            self._attachment_ocr()
             return
         if path == "/api/bank-ask":
             self._bank_ask()
@@ -416,8 +467,11 @@ class _Handler(BaseHTTPRequestHandler):
                 or not 1 <= len(body["account"]) <= 100
                 or not 1 <= len(body["name"]) <= 80
                 or not 1 <= len(body["question"].strip()) <= 800
-                or body["engine"] not in ("lookup", "apple")
-                or (body["engine"] == "apple" and not self.server.apple_available)
+                or body["engine"] not in ("lookup", "apple", "apple-semantic")
+                or (
+                    body["engine"].startswith("apple")
+                    and not self.server.apple_available
+                )
             ):
                 raise ValueError("Choose a bank and bounded local question")
             result = self.server.answer_api.ask_bank(
@@ -444,6 +498,44 @@ class _Handler(BaseHTTPRequestHandler):
             )
             self._json(400, {"error": message})
 
+    def _attachment_ocr(self):
+        if not self._authenticated():
+            return
+        try:
+            body = self._body(8192)
+            if (
+                urlsplit(self.path).query
+                or not self.server.ocr_api
+                or set(body) != {"account", "snapshot", "member"}
+                or not isinstance(body["account"], str)
+                or not 1 <= len(body["account"]) <= 100
+                or type(body["snapshot"]) is not int
+                or body["snapshot"] < 1
+                or not isinstance(body["member"], str)
+                or not 1 <= len(body["member"]) <= 1024
+            ):
+                raise ValueError("Choose one local image")
+            result = self.server.ocr_api.recognize(
+                self.server.db, body["account"], body["snapshot"], body["member"]
+            )
+            # Compilation/recognition can outlast a local session; do not release
+            # results after its deadline, even though no database write took place.
+            if not self._authenticated():
+                return
+            self._json(200, result)
+        except (ValueError, TypeError, UnicodeError):
+            self._json(
+                400,
+                {"error": "Choose one selected account, snapshot and PNG/JPEG member."},
+            )
+        except Exception as exc:  # noqa: BLE001 - do not expose private SQL/native diagnostics.
+            message = (
+                str(exc)
+                if isinstance(exc, self.server.vault_error)
+                else "Unable to recognize this local image."
+            )
+            self._json(400, {"error": message})
+
     def _review_post(self, path):
         if not self.server.review_mode:
             self._json(405, {"error": "This viewer is read-only."})
@@ -459,6 +551,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/review/decide",
             "/api/review/select-excerpt",
             "/api/review/correct",
+            "/api/review/carry-forward",
             "/api/banks/create",
             "/api/banks/add",
             "/api/banks/remove",
@@ -659,6 +752,24 @@ class _Handler(BaseHTTPRequestHandler):
                     replacement_revision=body["replacement_revision"],
                     effective_on=body.get("effective_on"),
                 )
+            elif path == "/api/review/carry-forward":
+                if (
+                    set(body) != {"account", "version", "candidate", "confirmation"}
+                    or type(body.get("version")) is not int
+                    or not isinstance(body.get("candidate"), str)
+                    or not re.fullmatch(r"evidence_[a-f0-9]{64}", body["candidate"])
+                    or not isinstance(body.get("confirmation"), str)
+                ):
+                    raise ValueError(
+                        "Choose the reviewed candidate and confirm the exact preview"
+                    )
+                payload = reconcile.carry_forward(
+                    self.server.db,
+                    account,
+                    body["version"],
+                    body["candidate"],
+                    confirmation=body["confirmation"],
+                )
             elif path == "/api/banks/create":
                 if set(body) != {"account", "name"} or not isinstance(
                     body.get("name"), str
@@ -721,6 +832,8 @@ class _Handler(BaseHTTPRequestHandler):
             stale = isinstance(exc, self.server.vault_error) and message in (
                 "This review changed. Reload it before saving.",
                 "The reviewed wording changed. Reload it before adding it to a bank.",
+                "The source version or review changed. Preview again before confirming.",
+                "Choose a current version in this account and preview again.",
             )
             self._json(
                 409 if stale else 400,
@@ -732,7 +845,7 @@ def serve(
     db_path: Path, passphrase: str, *, open_browser: bool = True, review: bool = False
 ) -> None:
     """Browse read-only by default; review still needs scoped browser consent."""
-    from . import bank_answers, banks, coverage, query
+    from . import bank_answers, banks, coverage, ocr, query
     from . import review as review_api
     from .database import VaultError, open_vault
 
@@ -749,6 +862,7 @@ def serve(
             coverage_api=coverage,
             answer_api=bank_answers,
             apple_available=sys.platform == "darwin",
+            ocr_api=ocr,
             vault_error=VaultError,
         )
         link = f"{server.origin}/#{server.bootstrap}"

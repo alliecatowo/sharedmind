@@ -11,6 +11,8 @@
     <script src="/curation.js" defer></script>
     <script src="/reply.js" defer></script>
     <script src="/interview.js" defer></script>
+    <script src="/changes.js" defer></script>
+    <script src="/attachments.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -96,6 +98,60 @@
           </p>
         </section>
         <div id="archive-view">
+          <details id="attachment-inspector" class="snapshots">
+            <summary>Archive attachments · inspect image text</summary>
+            <p class="fineprint">
+              Choose one archived PNG or JPEG to preview or recognize on this
+              Mac. Recognition is an attachment transcription, not a statement
+              by you. Results stay in this page and are never saved to memories
+              or banks.
+            </p>
+            <form id="attachment-filter" class="attachment-toolbar">
+              <div>
+                <label for="attachment-snapshot">Source snapshot</label
+                ><select id="attachment-snapshot"></select>
+              </div>
+              <div>
+                <label for="attachment-query">Filter exact member names</label
+                ><input
+                  id="attachment-query"
+                  type="search"
+                  maxlength="256"
+                  autocomplete="off"
+                />
+              </div>
+              <button type="submit">List members</button>
+            </form>
+            <p id="attachment-status" class="fineprint" role="status"></p>
+            <div class="attachment-grid">
+              <section aria-label="Archive member list">
+                <div id="attachment-members" class="results"></div>
+                <div class="paging">
+                  <button
+                    id="attachment-previous"
+                    type="button"
+                    class="quiet"
+                    disabled
+                  >
+                    Previous members</button
+                  ><button
+                    id="attachment-next"
+                    type="button"
+                    class="quiet"
+                    disabled
+                  >
+                    Next members
+                  </button>
+                </div>
+              </section>
+              <section id="attachment-detail" aria-label="Selected attachment">
+                <p class="fineprint">
+                  Select an image member. Other files remain in the encrypted
+                  archive.
+                </p>
+              </section>
+            </div>
+          </details>
           <details id="coverage-view" class="snapshots">
             <summary>Index and review coverage</summary>
             <div id="coverage-summary"></div>
@@ -438,7 +494,7 @@
                   </button>
                 </div>
               </form>
-              <p id="bank-ask-status" class="fineprint"></p>
+              <p id="bank-ask-status" class="fineprint" aria-live="polite" aria-atomic="true"></p>
               <div id="bank-answer"></div>
             </section>
             <details id="reply-panel" class="bank-ask" hidden>

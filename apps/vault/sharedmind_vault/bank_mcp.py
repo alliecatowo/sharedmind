@@ -43,15 +43,19 @@ class BankReader:
     account: str
     bank_id: int
 
-    def _rows(self, constraint: str = "", bindings: tuple = ()):
+    def _rows(
+        self, constraint: str = "", bindings: tuple = (), *, limit: int | None = None
+    ):
+        page = "LIMIT ?" if limit is not None else ""
+        arguments = (self.bank_id, self.account, *REVIEW_RULES, *bindings)
         return self.db.execute(
             f"""
             SELECT e.candidate,e.title,e.text,e.wording_sha256
             FROM memory_banks b JOIN current_memory_bank_entries e ON e.bank=b.id
             WHERE b.id=? AND b.account=? AND e.rules IN (?,?,?) {constraint}
-            ORDER BY e.candidate
+            ORDER BY e.candidate {page}
             """,
-            (self.bank_id, self.account, *REVIEW_RULES, *bindings),
+            (*arguments, limit) if limit is not None else arguments,
         )
 
     @staticmethod

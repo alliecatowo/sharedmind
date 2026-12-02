@@ -73,6 +73,30 @@ pnpm vault export 1 ./recovered-export.zip
 
 Snapshot and version numbers above are examples. Commands report the numbers from your vault. Search uses terms from visible turns on the active branch. Include hidden/system turns with `--include-hidden`. Use the returned `smvault:v1/…` ref with `pnpm vault show 'REF'` to open the stored node and its original file location. Restoring a snapshot verifies its SHA-256 and requires a new destination. Reindex a retained snapshot with `pnpm vault reindex 1 --index-mib 4096`. Forget one snapshot with `pnpm vault forget 1 --confirm-snapshot 1`. This removes local records that no surviving snapshot references. Copied files and backups have independent lifetimes.
 
+### Compare imports and re-review wording
+
+Open a current conversation in the local viewer and select **Compare imports**. The report compares it with the most recently captured distinct version from the same source account and provider. It counts added, removed, and changed turns, and marks text, speaker, and branch changes separately. The archive’s visibility filters control which excerpts appear.
+
+```sh
+pnpm vault changes CURRENT_VERSION
+pnpm vault carry-forward CURRENT_VERSION PRIOR_CANDIDATE_ID
+pnpm vault carry-forward CURRENT_VERSION PRIOR_CANDIDATE_ID --confirm PREVIEW_VALUE
+```
+
+Choose an earlier kept review to preview its original quote, the corresponding passage in the new import, and the wording you would carry forward. Confirmation requires an unchanged source turn, speaker, visible active branch, and ancestry. A mismatch calls for a fresh review. A successful confirmation saves a linked kept review in the new version, and adding it to a bank is a separate action. Confirmation values are specific to the previewed versions and review. If either changes, open a fresh preview.
+
+## Inspect text in one archived image
+
+In `pnpm vault browse`, open **Archive attachments · inspect image text**, choose a snapshot and list its members. Select one PNG or JPEG, then choose **Recognize text on this Mac**. The installed Mac app uses its bundled Apple Vision helper; running from source also requires the Swift command-line tools. Nothing scans your folders or contacts a service. The same read-only operation is available as `pnpm vault ocr SNAPSHOT 'exact/member.png' --account personal`.
+
+Images are limited to 8 MiB, 6,000 pixels per side, and 12 megapixels. Recognition has a 30-second runtime limit and returns at most 500 lines / 30,000 Unicode characters; over-limit results are rejected rather than silently shortened. Animated images, ambiguous paths, special ZIP entries and unsupported formats are rejected. Source images pass directly from the encrypted archive to the local recognizer in memory, without extracting plaintext image files. A source checkout may first compile the fixed helper, with a separate 90-second compilation limit.
+
+The inspector shows the exact account, snapshot digest, member name and central-directory index, image SHA-256, recognized lines, confidence and normalized bounding boxes. These are **attachment transcriptions**, not authoritative human statements. Compare the wording against the image: recognition can misread letters or omit text. Results exist only in the current page or command output. **Clear image and transcription**, changing accounts, or closing the page discards the browser result. This release does not save OCR transcripts, make them searchable, create review proposals, or put them in banks—even when on-device suggestion discovery is enabled. Existing sources, backups and grants are unchanged.
+
+Synthetic acceptance exercises generated PNG/JPEG text against the actual Apple Vision engine on macOS, plus source ownership, integrity, size, timeout, read-only backup/reopen and desktop/mobile browser checks. No real archives are used. Final two-person testing is still deferred.
+
+The helper uses Apple's [text recognition request](https://developer.apple.com/documentation/vision/vnrecognizetextrequest) with [language correction disabled](https://developer.apple.com/documentation/vision/vnrecognizetextrequest/useslanguagecorrection), retaining its recognized strings and observation geometry rather than rewriting the transcript.
+
 ## Review, correct and release
 
 `pnpm vault browse` opens a read-only source browser on a random loopback port. `browse --review` additionally allows local decisions after you select and confirm an account. The one-time link opens a local session. Keep it private and stop the foreground process when finished.
@@ -133,6 +157,8 @@ On a supported Mac, choose one current conversation from `pnpm vault conversatio
 The model sees only bounded visible, active user messages with supported first-person wording. Each message starts a new on-device session. It can select one exact sentence, label it, or abstain. The vault verifies the source range and fingerprints, then adds the suggestion to the pending review list. Keeping, editing and granting the note to a bank are separate owner actions. The label is a suggestion and can be wrong. Run the ordinary English compiler for its recognized patterns. You can manually select passages in any language.
 
 The current admission rules recognize some English, French, Spanish and Japanese forms. Long, quoted, ambiguous and unsupported cases appear in the coverage report. Read the [fictional model trial](evaluation/proposals/README.md) for exact recall, false proposals and examples.
+
+For English paraphrases in one reviewed bank, choose **English paraphrase matching (Apple Intelligence)** in the local bank workspace or use `pnpm vault bank ask Fieldwork "What keeps the diary legible when wet?" --engine apple-semantic`. This option needs the Apple English sentence embedding and an available Apple Intelligence model. It scans up to 1,500 approved notes and 3 million characters per bank. It returns approved wording or abstains. Use **Inspect reviewed source** to check the saved wording against the underlying passage. [Measured recall and mistakes](evaluation/semantic/README.md)
 
 
 ## Test a memory against its source
