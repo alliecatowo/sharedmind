@@ -649,6 +649,26 @@ test("an owner builds a blinded source interview, compares responses and clears 
         bankRequests.push(r.postDataJSON());
     });
     await page.getByText("Compare answers", { exact: true }).click();
+    await page.getByLabel("Completed response files").setInputFiles({
+      name: "invalid.json",
+      mimeType: "application/json",
+      buffer: Buffer.concat([
+        Buffer.from(
+          '{"arm":"A1","answers":[{"id":"' +
+            packet.questions[0].id +
+            '","answer":"',
+        ),
+        Buffer.from([0xff]),
+        Buffer.from('"}]}'),
+      ]),
+    });
+    await page
+      .getByRole("button", { name: "Score against source passages" })
+      .click();
+    await expect(page.locator("#interview-status")).toContainText(
+      "The selected file is not readable JSON.",
+    );
+    await expect(page.locator("#interview-results section")).toHaveCount(0);
     const response = (arm: string, correct: boolean) => ({
       name: arm + ".json",
       mimeType: "application/json",
@@ -691,6 +711,8 @@ test("an owner builds a blinded source interview, compares responses and clears 
     await local.getByText("Show wording scored", { exact: true }).click();
     await expect(local.locator("blockquote")).toContainText("I prefer green tea.");
     await expect(local).toContainText("The local lookup returned no note.");
+    const a11y = await new AxeBuilder({ page }).include("#interview-panel").analyze();
+    expect(a11y.violations).toEqual([]);
     expect(bankRequests).toHaveLength(2);
     for (const sent of bankRequests) {
       expect(Object.keys(sent).sort()).toEqual([

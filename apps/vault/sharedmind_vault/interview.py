@@ -56,7 +56,10 @@ def _load(path: Path):
         raw = stream.read(4 * 1024**2 + 1)
     if len(raw) > 4 * 1024**2:
         raise VaultError("Choose an interview JSON file no larger than 4 MiB.")
-    return json.loads(raw, object_pairs_hook=_unique_object)
+    try:
+        return json.loads(raw, object_pairs_hook=_unique_object)
+    except (ValueError, RecursionError) as exc:
+        raise VaultError("Choose a readable interview JSON file.") from exc
 
 
 def _text(value, limit):

@@ -98,7 +98,8 @@
     if (!file || file.size > 320 * 1024)
       throw new Error("Choose an interview JSON file under 320 KiB.");
     try {
-      return JSON.parse(await file.text());
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      return JSON.parse(decoder.decode(await file.arrayBuffer()));
     } catch {
       throw new Error("The selected file is not readable JSON.");
     }
