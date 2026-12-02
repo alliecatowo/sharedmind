@@ -62,6 +62,7 @@ class _VaultServer(HTTPServer):
         self.review_activated_at = None
         self.bootstrap = secrets.token_urlsafe(32)
         self.session = secrets.token_urlsafe(32)
+        self.interview_receipt_key = secrets.token_bytes(32)
         self.activated_at = None
         super().__init__(("127.0.0.1", 0), _Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
@@ -393,8 +394,8 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/attachment-ocr":
             self._attachment_ocr()
             return
-        if path == "/api/bank-ask":
-            self._bank_ask()
+        if path in ("/api/bank-ask", "/api/interview-answer"):
+            self._bank_ask(interview=path == "/api/interview-answer")
             return
         if path != "/session":
             self._review_post(path)
@@ -454,7 +455,12 @@ class _Handler(BaseHTTPRequestHandler):
                     raise ValueError("Open the fictional demo notebook.")
                 self._json(200, sample_interview(self.server.db))
                 return
-            self._json(200, viewer_interview(self.server.db, body))
+            self._json(
+                200,
+                viewer_interview(
+                    self.server.db, body, receipt_key=self.server.interview_receipt_key
+                ),
+            )
         except (ValueError, TypeError, UnicodeError):
             self._json(
                 400, {"error": "Choose a bounded interview and valid response files."}
@@ -467,15 +473,18 @@ class _Handler(BaseHTTPRequestHandler):
             )
             self._json(400, {"error": message})
 
-    def _bank_ask(self):
+    def _bank_ask(self, *, interview=False):
         if not self._authenticated():
             return
         try:
             if urlsplit(self.path).query:
                 raise ValueError("Unexpected bank query")
             body = self._body(8192)
+            required = {"account", "name", "question", "engine"}
+            if interview:
+                required.add("questionId")
             if (
-                set(body) != {"account", "name", "question", "engine"}
+                set(body) != required
                 or any(not isinstance(body.get(key), str) for key in body)
                 or not 1 <= len(body["account"]) <= 100
                 or not 1 <= len(body["name"]) <= 80
@@ -487,6 +496,13 @@ class _Handler(BaseHTTPRequestHandler):
                 )
             ):
                 raise ValueError("Choose a bank and bounded local question")
+            if interview:
+                from .banks import _get_bank
+                from .interview import QUESTION_ID, bank_answer_receipt
+
+                if not QUESTION_ID.fullmatch(body["questionId"]):
+                    raise ValueError("Choose a short interview question identifier")
+                bank_id = _get_bank(self.server.db, body["account"], body["name"])["id"]
             result = self.server.answer_api.ask_bank(
                 self.server.db,
                 body["account"],
@@ -495,6 +511,21 @@ class _Handler(BaseHTTPRequestHandler):
                 engine=body["engine"],
                 limit=5,
             )
+            if interview:
+                selection = bank_answer_receipt(
+                    self.server.interview_receipt_key,
+                    body["account"],
+                    bank_id,
+                    body["questionId"],
+                    body["question"],
+                    result,
+                )
+                memory = next(iter(result["memories"]), None)
+                result = {
+                    "engine": result["engine"],
+                    "selection": selection,
+                    "wording": memory["text"] if memory is not None else None,
+                }
             self._json(200, result)
         except (ValueError, TypeError, UnicodeError):
             self._json(

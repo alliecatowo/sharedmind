@@ -1,6 +1,7 @@
 """Owner-authored interview records and deterministic, blind scoring."""
 
 import hashlib
+import hmac
 import json
 import re
 import unicodedata
@@ -13,6 +14,8 @@ from sharedmind_vault.query import read_evidence
 
 ARM_ID = re.compile(r"[A-Z][0-9]{1,3}")
 QUESTION_ID = re.compile(r"[a-zA-Z0-9_-]{1,40}")
+BANK_METHODS = ("lookup", "apple", "apple-semantic")
+_PROOF = re.compile(r"[0-9a-f]{64}")
 
 
 @dataclass(frozen=True)
@@ -328,12 +331,42 @@ def _score_arm(questions, responses):
     return {"counts": dict(counts), "questions": rows}
 
 
-def _bank_responses(db, account, study, run):
+def _bank_proof(key, account, bank_id, question_id, question, engine, memory):
+    packet = encode(
+        [
+            "sharedmind.interview.bank-answer.v1",
+            account,
+            bank_id,
+            question_id,
+            question,
+            engine,
+            memory,
+        ]
+    ).encode()
+    return hmac.digest(key, packet, "sha256").hex()
+
+
+def bank_answer_receipt(key, account, bank_id, question_id, question, result):
+    """Sign the exact result selected by the viewer's scoped bank-ask handler."""
+    memory = next(iter(result["memories"]), None)
+    return {
+        "candidate": memory["id"] if memory is not None else None,
+        "proof": _bank_proof(
+            key, account, bank_id, question_id, question, result["engine"], memory
+        ),
+    }
+
+
+def _bank_responses(db, account, study, run, key):
     from .bank_mcp import BankReader
     from .banks import _get_bank
     from .review import candidate_evidence
 
-    if not _keys(run, ("bank", "arm", "selections")) or not _text(run["bank"], 80):
+    if (
+        not _keys(run, ("bank", "arm", "engine", "selections"))
+        or not _text(run["bank"], 80)
+        or run["engine"] not in BANK_METHODS
+    ):
         raise VaultError("Choose a bank for the local responses.")
     if not isinstance(run["arm"], str) or not ARM_ID.fullmatch(run["arm"]):
         raise VaultError(
@@ -345,16 +378,34 @@ def _bank_responses(db, account, study, run):
     reader = BankReader(db, account, _get_bank(db, account, run["bank"])["id"])
     answers = []
     for question, picked in zip(study.questions, selections, strict=True):
-        if picked is None:
-            answers.append({"id": question.id, "answer": None})
-            continue
-        if not _keys(picked, ("candidate", "sha256")) or not _text(
-            picked["candidate"], 128
+        if (
+            not _keys(picked, ("candidate", "proof"))
+            or not isinstance(picked["proof"], str)
+            or not _PROOF.fullmatch(picked["proof"])
+            or (picked["candidate"] is not None and not _text(picked["candidate"], 128))
         ):
             raise VaultError("Repeat this interview with current bank notes.")
-        memory = reader.read(picked["candidate"])["memory"]
-        if _sha256(memory["text"]) != picked["sha256"]:
-            raise VaultError("A bank answer changed. Run the interview again.")
+        memory = (
+            reader.read(picked["candidate"])["memory"]
+            if picked["candidate"] is not None
+            else None
+        )
+        proof = _bank_proof(
+            key,
+            account,
+            reader.bank_id,
+            question.id,
+            question.text,
+            run["engine"],
+            memory,
+        )
+        if not hmac.compare_digest(proof, picked["proof"]):
+            raise VaultError(
+                "A bank answer no longer matches this interview. Run it again."
+            )
+        if memory is None:
+            answers.append({"id": question.id, "answer": None})
+            continue
         source = candidate_evidence(db, account, memory["id"])["source"]
         answers.append(
             {"id": question.id, "answer": memory["text"], "citations": [source["ref"]]}
@@ -362,7 +413,7 @@ def _bank_responses(db, account, study, run):
     return {"arm": run["arm"], "answers": answers}
 
 
-def viewer_interview(db, body):
+def viewer_interview(db, body, *, receipt_key=None):
     """Verify the key locally before releasing questions or grading answers."""
     action, account = body.get("action"), body.get("account")
     if action not in ("verify", "score") or not _text(account, 100):
@@ -386,9 +437,21 @@ def viewer_interview(db, body):
             raise VaultError("Compare one to four sets of answers.")
         db.execute("BEGIN")
         try:
+            bank_run = body.get("bankRun")
             if "bankRun" in body:
-                arms = [*arms, _bank_responses(db, account, study, body["bankRun"])]
-            return score_responses(db, study, arms, account_scope=account)
+                if receipt_key is None:
+                    raise VaultError("Run the interview in this Vault viewer session.")
+                arms = [
+                    *arms,
+                    _bank_responses(db, account, study, bank_run, receipt_key),
+                ]
+            result = score_responses(db, study, arms, account_scope=account)
+            if bank_run is not None:
+                result["bank_run"] = {
+                    "arm": bank_run["arm"],
+                    "engine": bank_run["engine"],
+                }
+            return result
         finally:
             db.rollback()
     verify_study(db, study, account_scope=account)

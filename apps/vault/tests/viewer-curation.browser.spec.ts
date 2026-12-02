@@ -645,7 +645,7 @@ test("an owner builds a blinded source interview, compares responses and clears 
     expect(wrongScope.status()).toBe(400);
     const bankRequests: Record<string, unknown>[] = [];
     page.on("request", (r) => {
-      if (new URL(r.url()).pathname === "/api/bank-ask")
+      if (new URL(r.url()).pathname === "/api/interview-answer")
         bankRequests.push(r.postDataJSON());
     });
     await page.getByText("Compare answers", { exact: true }).click();
@@ -685,9 +685,12 @@ test("an owner builds a blinded source interview, compares responses and clears 
       .getByRole("button", { name: "Score against source passages" })
       .click();
     await expect(page.locator("#interview-results section")).toHaveCount(3);
-    await expect(
-      page.locator("#interview-results section").last(),
-    ).toContainText("Assistant L1");
+    const local = page.locator("#interview-results section").last();
+    await expect(local).toContainText("Assistant L1");
+    await expect(local).toContainText("First keyword match");
+    await local.getByText("Show wording scored", { exact: true }).click();
+    await expect(local.locator("blockquote")).toContainText("I prefer green tea.");
+    await expect(local).toContainText("The local lookup returned no note.");
     expect(bankRequests).toHaveLength(2);
     for (const sent of bankRequests) {
       expect(Object.keys(sent).sort()).toEqual([
@@ -695,9 +698,13 @@ test("an owner builds a blinded source interview, compares responses and clears 
         "engine",
         "name",
         "question",
+        "questionId",
       ]);
       expect(JSON.stringify(sent)).not.toContain("緑茶");
     }
+    expect(bankRequests.map(({ questionId }) => questionId)).toEqual(
+      packet.questions.map(({ id }: { id: string }) => id),
+    );
     await page
       .getByLabel("Account label", { exact: true })
       .selectOption("Other account");

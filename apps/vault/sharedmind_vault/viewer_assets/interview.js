@@ -219,6 +219,7 @@
       $("load").value = "";
       if (!file) return;
       const key = await read(file);
+      if (!current()) return;
       await api("verify", key);
       if (!current()) return;
       if (
@@ -286,6 +287,7 @@
     const account = state.account;
     const verified = await api("verify", key);
     const selections = [];
+    const wording = new Map();
     for (const [index, question] of verified.questions.entries()) {
       if (!current()) return;
       if (Array.from(question.question).length > 800)
@@ -298,27 +300,18 @@
           " of " +
           verified.questions.length,
       );
-      const result = await request("/api/bank-ask", {
+      const result = await request("/api/interview-answer", {
         account,
         name: bank,
+        questionId: question.id,
         question: question.question,
         engine,
       });
-      const memory = result.memories[0];
-      if (!memory) {
-        selections.push(null);
-        continue;
-      }
-      const hash = await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(memory.text),
-      );
-      const sha256 = Array.from(new Uint8Array(hash), (x) =>
-        x.toString(16).padStart(2, "0"),
-      ).join("");
-      selections.push({ candidate: memory.id, sha256 });
+      if (!current()) return;
+      selections.push(result.selection);
+      wording.set(question.id, result.wording);
     }
-    return { bank, arm, selections };
+    return { bankRun: { bank, arm, engine, selections }, wording };
   }
   $("score").addEventListener("click", () =>
     work(async (current) => {
@@ -333,14 +326,16 @@
           "Choose up to four sets of answers, totalling at most 280 KiB.",
         );
       const arms = await Promise.all(files.map(read));
-      const key = study(),
-        bankRun = local ? await runBank(current, key) : undefined;
       if (!current()) return;
-      const result = await api("score", key, arms, bankRun);
+      const key = study(),
+        localRun = local ? await runBank(current, key) : undefined;
+      if (!current()) return;
+      const result = await api("score", key, arms, localRun?.bankRun);
       if (!current()) return;
       const report = Object.entries(result.arms).map(([name, grade]) => {
         const box = element("section"),
-          counts = grade.counts;
+          counts = grade.counts,
+          bankRun = result.bank_run?.arm === name ? result.bank_run : null;
         box.append(
           element("h3", "Assistant " + name),
           element(
@@ -364,15 +359,42 @@
             "fineprint",
           ),
         );
+        if (bankRun) {
+          const option = Array.from($("method").options).find(
+            ({ value }) => value === bankRun.engine,
+          );
+          box.append(
+            element("p", option?.textContent || bankRun.engine, "fineprint"),
+            element(
+              "p",
+              "This run grades the full saved wording. Short answer variants may differ.",
+              "fineprint",
+            ),
+          );
+        }
         const list = element("ul");
         for (const row of grade.questions) {
           const q = items.find((q) => q.id === row.id);
-          list.append(
-            element(
-              "li",
-              q.question + " — " + row.outcome.replaceAll("_", " "),
-            ),
+          const item = element(
+            "li",
+            q.question + " — " + row.outcome.replaceAll("_", " "),
           );
+          if (bankRun) {
+            const wording = localRun.wording.get(row.id);
+            if (wording === null) {
+              item.append(
+                element("p", "The local lookup returned no note.", "fineprint"),
+              );
+            } else {
+              const details = element("details");
+              details.append(
+                element("summary", "Show wording scored"),
+                element("blockquote", wording),
+              );
+              item.append(details);
+            }
+          }
+          list.append(item);
         }
         box.append(list);
         return box;
