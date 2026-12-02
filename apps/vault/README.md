@@ -2,6 +2,10 @@
 
 Keep the original export on your computer, find the turn behind a memory, and choose the wording an assistant can read. This is a separate desktop tool in the private SharedMind repository. The hosted memory library works with an ordinary account in the browser.
 
+## Open the Mac app
+
+Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
+
 ## Try the fictional notebook
 
 From the repository root, run:

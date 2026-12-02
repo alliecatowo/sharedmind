@@ -50,9 +50,14 @@ func decide(_ request: Query) async -> Result {
 
 @main struct SelectMemory {
     static func main() async {
-        guard let input = try? FileHandle.standardInput.read(upToCount: 1024 * 1024), let requests = try? JSONDecoder().decode([Query].self, from: input), requests.count <= 50 else {
-            exit(2)
-        }
+        var input = Data()
+        do {
+            while let block = try FileHandle.standardInput.read(upToCount: 16 * 1024), !block.isEmpty {
+                guard input.count + block.count <= 1024 * 1024 else { exit(2) }
+                input.append(block)
+            }
+        } catch { exit(2) }
+        guard let requests = try? JSONDecoder().decode([Query].self, from: input), requests.count <= 50 else { exit(2) }
         var results: [Result] = []
         for request in requests { results.append(await decide(request)) }
         guard let encoded = try? JSONEncoder().encode(results) else { exit(3) }
