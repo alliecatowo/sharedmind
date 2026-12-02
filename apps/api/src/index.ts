@@ -25,6 +25,7 @@ import { expireMemories } from "./broker/memories";
 import { createLocalReplyRoutes } from "./broker/local-reply";
 import { expireLocalReplyGrants } from "./broker/local-reply-grants";
 import { expireMemoryReadReceipts } from "./broker/memory-access";
+import { expireOutgoingDrafts } from "./broker/outgoing-messages";
 import { encrypt } from "./broker/crypto";
 import {
   consumeEventQueue,
@@ -231,6 +232,7 @@ export default {
     await recoverEvents(env);
     await expireLocalReplyGrants(env);
     await maintainBroker(env);
+    await expireOutgoingDrafts(env);
     await expireMemories(env);
     await expireMemoryReadReceipts(env);
     await expireTokenLedger(env.DB);

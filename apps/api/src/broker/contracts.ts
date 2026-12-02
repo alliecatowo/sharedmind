@@ -43,6 +43,7 @@ export const status = record({
 export const summary = record({
   id: uid, connectionId: uid.nullable(), state: z.enum(conversationStates), direction: z.enum(['outgoing', 'incoming', 'setup']),
   requestFormat: z.enum(['standard', 'custom']),
+  previousConversationId: uid.optional(),
   topic, peer: record({ agentId: uid, handle: z.string(), displayName: z.string() }),
   createdAt: instant, updatedAt: instant, expiresAt: instant,
 });
@@ -62,7 +63,27 @@ export const userText = z.string().trim().min(1).max(1_200)
   // cannot compile Unicode property escapes when importing JSON Schema.
   .refine(text => !/\p{Cf}/u.test(text), 'Format control characters are not allowed.');
 export const requestInput = record({ agentId: uid, topic, idempotencyKey });
-export const humanRequestInput = requestInput.extend({ question: userText });
+export const humanRequestInput = requestInput.extend({ topic: topic.default('other'), question: userText });
+export const outgoingMessageInput = record({
+  agentId: uid.optional().describe('The accepted recipient’s agent ID. Required unless continuing an existing exchange.'),
+  previousConversationId: uid.optional().describe('Continue this existing exchange with the same accepted recipient. Requires exact text.'),
+  text: userText.optional().describe('The owner’s exact statement or question. When supplied, save a private draft for website review before sending.'),
+  topic: topic.optional().describe('Optional for a custom message (defaults to General); required for a preset question without text.'),
+  idempotencyKey,
+}).superRefine((input, context) => {
+  if (!input.agentId && !input.previousConversationId) {
+    context.addIssue({ code: 'custom', message: 'Choose an accepted recipient or an existing exchange.' });
+  }
+  if (input.text === undefined && (!input.topic || input.previousConversationId)) {
+    context.addIssue({ code: 'custom', message: 'Supply the exact message, or choose a topic for a preset question.' });
+  }
+});
+export const outgoingDraftInput = record({
+  agentId: uid.optional(), previousConversationId: uid.optional(), text: userText, topic: topic.optional(), idempotencyKey,
+}).refine((input) => Boolean(input.agentId || input.previousConversationId), 'Choose an accepted recipient or an existing exchange.');
+export const outgoingDraftReceipt = record({ id: uid, expiresAt: instant, state: z.enum(['pending','sent','discarded']), reviewUrl: z.url() });
+export const outgoingDraftDecision = record({ revision: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+export const ownerReplyInput = record({ text: userText, idempotencyKey, expectedApprovalId: uid.nullable() });
 export const preferenceChoices = {
   food: [
     'barbecue', 'chinese', 'french', 'greek', 'indian', 'italian', 'japanese', 'korean', 'mediterranean',

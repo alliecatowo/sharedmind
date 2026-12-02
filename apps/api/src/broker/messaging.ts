@@ -1,14 +1,15 @@
 import { z } from 'zod';
 import { enqueueEvent, getEventStatus } from '../events/delivery';
+import { currentAccessTokenCondition } from '../token-ledger';
 import {
   approvedQuestions, assertShareable, BrokerError, declineAnswer, preferenceChoices, setupAnswer, setupQuestion,
   type approval, type approvalDecision, type detail, type humanRequestInput, type message, type receipt, type requestInput,
-  type responseInput, type summary, type topic,
+  type ownerReplyInput, type responseInput, type summary, type topic,
 } from './contracts';
 import { channelRetry, getChannelContext, recordChannelStep, startUnattendedRunStatements, type ChannelTurn, type channelTurnInput } from './unattended';
 import type { AssistantReadProof } from './memory-access';
 import { decrypt, encrypt, fingerprint } from './crypto';
-import { activeRelationship, audit, currentPolicy, date, openStates, replyStates, requireRecord, seconds, type BrokerEnv } from './db';
+import { activeRelationship, audit, currentPolicy, date, openStates, readablePredecessor, replyStates, requireRecord, seconds, type BrokerEnv } from './db';
 import { expireLocalReplyGrants, localApprovalActive, localReplyGrantActive, readLocalReplyGrant, type LocalReplyGrant } from './local-reply-grants';
 
 type Topic = z.infer<typeof topic>;
@@ -20,6 +21,16 @@ type State = Summary['state'];
 type PolicyMode = 'auto' | 'approval' | 'deny';
 type ResponseInput = z.infer<typeof responseInput>;
 type RequestInput = z.infer<typeof requestInput> | z.infer<typeof humanRequestInput>;
+export type OutgoingDraftAuthority = { channel: 'website'; sessionId: string }
+  | { channel: 'app'; generation: string; tokenHash: string; expiresAt: number };
+type OutgoingDraftRelease = {
+  id: string;
+  storedRevision: string;
+  previousConversationId: string | null;
+  peerHandle: string;
+  peerName: string;
+  authority: OutgoingDraftAuthority;
+};
 
 const canReadContent = `(
   ${activeRelationship} AND (c.expires_at > ?1 OR c.state IN ('responded', 'declined'))
@@ -48,6 +59,7 @@ type ConversationRow = {
   response_key: string | null;
   response_fingerprint: string | null;
   response_operation_id: string | null;
+  previous_conversation_id?: string | null;
   expires_at: number;
   created_at: number;
   updated_at: number;
@@ -78,6 +90,7 @@ function presentConversation(row: ConversationRow, userId: string, now: number):
     topic: row.topic,
     state: stateAt(row, now),
     requestFormat: row.request_format,
+    ...(row.previous_conversation_id ? { previousConversationId: row.previous_conversation_id } : {}),
     direction: row.kind === 'setup' ? 'setup' : row.requester_user_id === userId ? 'outgoing' : 'incoming',
     peer: { agentId: row.peer_agent_id, handle: row.peer_handle, displayName: row.peer_display_name },
     createdAt: date(row.created_at),
@@ -105,6 +118,17 @@ export async function listConversations(env: BrokerEnv, userId: string) {
   const rows = await env.DB.prepare(`${conversationSelect} ORDER BY c.created_at DESC, c.id LIMIT 100`)
     .bind(now, userId).all<ConversationRow>();
   return rows.results.map((row) => presentConversation(row, userId, now));
+}
+
+export async function listFollowUps(env: BrokerEnv, userId: string, id: string) {
+  const now = seconds();
+  const parent = await env.DB.prepare(`${conversationSelect} AND c.id=?3 AND c.kind='exchange' AND ${canReadContent}`)
+    .bind(now, userId, id).first<ConversationRow>();
+  if (!parent) return [];
+  const children = await env.DB.prepare(`${conversationSelect} AND c.previous_conversation_id=?3 AND c.connection_id=?4
+    AND ${canReadContent} ORDER BY c.created_at DESC,c.id LIMIT 20`)
+    .bind(now, userId, id, parent.connection_id).all<ConversationRow>();
+  return children.results.map(row => presentConversation(row, userId, now));
 }
 
 /** Metadata disclosure uses the same current content-access boundary as reads. */
@@ -210,11 +234,32 @@ async function dispatch(env: BrokerEnv, id: string) {
   }
 }
 
-export async function sendRequest(env: BrokerEnv, userId: string, input: RequestInput, turn?: ChannelTurn) {
+function outgoingDraftGuard(draft: OutgoingDraftRelease) {
+  const authority = draft.authority;
+  const owner = authority.channel === 'website'
+    ? 'EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?15 AND s.user_id=?2 AND s.expires_at>unixepoch())'
+    : `${currentAccessTokenCondition('?2', '?15', '?16')} AND ?17>unixepoch()`;
+  return {
+    condition: `AND receiver.handle=?13 COLLATE BINARY AND receiver.display_name=?14
+      AND EXISTS (SELECT 1 FROM outgoing_message_drafts d
+        WHERE d.id=?10 AND d.revision=?11 AND d.owner_user_id=?2 AND d.peer_user_id=?3
+          AND d.connection_id=k.id AND d.previous_conversation_id IS ?12 AND d.state='pending'
+          AND d.topic=?6 AND ?5='custom' AND d.expires_at>unixepoch())
+      AND (?12 IS NULL OR EXISTS (SELECT 1 FROM conversations p WHERE p.id=?12 AND p.connection_id=k.id
+        AND ${readablePredecessor} AND ((p.requester_user_id=?2 AND p.recipient_user_id=?3)
+          OR (p.requester_user_id=?3 AND p.recipient_user_id=?2))))
+      AND ${owner}`,
+    values: [draft.id, draft.storedRevision, draft.previousConversationId, draft.peerHandle, draft.peerName,
+      ...(authority.channel === 'website' ? [authority.sessionId] : [authority.generation, authority.tokenHash, authority.expiresAt])],
+  };
+}
+
+export async function sendRequest(env: BrokerEnv, userId: string, input: RequestInput, draft?: OutgoingDraftRelease, turn?: ChannelTurn) {
   const requestFormat = 'question' in input ? 'custom' : 'standard';
   const question = 'question' in input ? input.question : approvedQuestions[input.topic];
   assertShareable(question);
-  const requestHash = await fingerprint(env.CONTENT_KEY, ['exchange', input.agentId, input.topic, requestFormat, question]);
+  const requestHash = await fingerprint(env.CONTENT_KEY, ['exchange', input.agentId, input.topic, requestFormat, question,
+    ...(draft ? [draft.previousConversationId] : [])]);
   const retry = await requestRetry(env, userId, input.idempotencyKey, requestHash);
   if (retry) return retry;
 
@@ -230,14 +275,15 @@ export async function sendRequest(env: BrokerEnv, userId: string, input: Request
     WHERE peer.id = ?2 AND k.state = 'active'
   `).bind(userId, input.agentId).first<{ connection_id: string; peer_user_id: string }>();
   if (!target) throw new BrokerError(404, 'connection_unavailable', 'An active connection is required to contact this agent.');
+  const guard = draft ? outgoingDraftGuard(draft) : null;
   const result = await env.DB.batch([
     env.DB.prepare(`
       INSERT INTO conversations (
         id, connection_id, requester_user_id, recipient_user_id, kind, request_format, topic, state,
-        request_key, request_fingerprint, created_at, updated_at, expires_at, retention_at
+        request_key, request_fingerprint, created_at, updated_at, expires_at, retention_at${draft ? ',previous_conversation_id' : ''}
       )
       SELECT ?1, k.id, sender.user_id, receiver.user_id, 'exchange', ?5, ?6, 'queued',
-        ?7, ?8, ?9, ?9, ?9 + 86400, ?9 + min(sender.retention_days, receiver.retention_days) * 86400
+        ?7, ?8, ?9, ?9, ?9 + 86400, ?9 + min(sender.retention_days, receiver.retention_days) * 86400${draft ? ',?12' : ''}
       FROM connections k JOIN agents sender ON sender.user_id = ?2 JOIN agents receiver ON receiver.user_id = ?3
       WHERE k.id = ?4 AND k.state = 'active' AND (
           (k.user_a_id = sender.user_id AND k.user_b_id = receiver.user_id) OR
@@ -250,15 +296,22 @@ export async function sendRequest(env: BrokerEnv, userId: string, input: Request
           (requester_user_id = ?2 AND recipient_user_id = ?3) OR (requester_user_id = ?3 AND recipient_user_id = ?2))) < 10
         AND (SELECT count(*) FROM conversations WHERE requester_user_id = ?2 AND kind = 'exchange'
           AND expires_at > ?9 AND state IN ${openStates}) < 5
+        ${guard?.condition ?? ''}
       ON CONFLICT(requester_user_id, request_key) DO NOTHING
-    `).bind(id, userId, target.peer_user_id, target.connection_id, requestFormat, input.topic, input.idempotencyKey, requestHash, now),
+    `).bind(id, userId, target.peer_user_id, target.connection_id, requestFormat, input.topic, input.idempotencyKey,
+      requestHash, now, ...(guard?.values ?? [])),
     env.DB.prepare(`
       INSERT INTO messages (id, conversation_id, sender_user_id, kind, ciphertext, created_at)
       SELECT ?1, id, requester_user_id, 'request', ?2, ?3 FROM conversations WHERE id = ?4
     `).bind(messageId, ciphertext, now, id),
     outbox(env, eventId, 'message.received', 'recipient_user_id', messageId, now),
     audit(env, userId, 'message.sent', id, now),
-    ...(turn ? [recordChannelStep(env,turn,messageId)] : requestFormat === 'custom' ? startUnattendedRunStatements(env,id,messageId) : []),
+    ...(turn ? [recordChannelStep(env,turn,messageId),
+      env.DB.prepare('UPDATE conversations SET previous_conversation_id=(SELECT conversation_id FROM messages WHERE id=?) WHERE id=?').bind(turn.parentId,id)]
+      : requestFormat === 'custom' ? startUnattendedRunStatements(env,id,messageId) : []),
+    ...(draft ? [env.DB.prepare(`UPDATE outgoing_message_drafts SET state='sent',ciphertext=NULL,sent_conversation_id=?2
+      WHERE id=?1 AND owner_user_id=?3 AND state='pending' AND EXISTS (SELECT 1 FROM conversations WHERE id=?2)`)
+      .bind(draft.id, id, userId)] : []),
   ]);
   if (!result[0]?.meta.changes) {
     const duplicate = await requestRetry(env, userId, input.idempotencyKey, requestHash);
@@ -363,7 +416,33 @@ function responseContent(row: ConversationRow, input: ResponseInput): { text: st
   return { text: input.answer, nextState: 'awaiting_approval', policy: row.policy_mode };
 }
 
-export async function submitResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant, turn?: ChannelTurn) {
+export function submitResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant) {
+  return writeResponse(env, userId, input, localGrant);
+}
+
+type OwnerReply = { sessionId: string; expectedApprovalId: string | null };
+
+export async function getOwnerReplyOptions(env: BrokerEnv, userId: string, id: string, sessionId?: string) {
+  if (!sessionId) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+  const row = await env.DB.prepare(`SELECT a.id AS approval_id FROM conversations c
+    LEFT JOIN approvals a ON a.id=c.response_operation_id AND a.owner_user_id=?2 AND a.state='pending'
+    WHERE c.id=?1 AND c.recipient_user_id=?2 AND c.kind='exchange' AND ${activeRelationship}
+      AND c.expires_at>unixepoch() AND c.retention_at>unixepoch()
+      AND ((c.state IN ${replyStates} AND c.response_key IS NULL)
+        OR (c.state='awaiting_approval' AND a.id IS NOT NULL))
+      AND EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?3 AND s.user_id=?2 AND s.expires_at>unixepoch())`)
+    .bind(id, userId, sessionId).first<{ approval_id: string | null }>();
+  return { available: !!row, expectedApprovalId: row?.approval_id ?? null };
+}
+
+export function sendOwnerReply(env: BrokerEnv, userId: string, id: string, input: z.output<typeof ownerReplyInput>, sessionId?: string) {
+  if (!sessionId) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+  assertShareable(input.text);
+  return writeResponse(env, userId, { conversationId: id, decision: 'respond', answer: input.text,
+    idempotencyKey: input.idempotencyKey }, undefined, { sessionId, expectedApprovalId: input.expectedApprovalId });
+}
+
+async function writeResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant, ownerReply?: OwnerReply, turn?: ChannelTurn) {
   if (localGrant && (
     localGrant.owner_user_id !== userId || localGrant.conversation_id !== input.conversationId
     || input.decision !== 'respond' || !input.answer || input.preferenceOption
@@ -373,15 +452,21 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   await expireLocalReplyGrants(env, { userId, conversationId: input.conversationId });
   if (localGrant) await readLocalReplyGrant(env, localGrant.accessHash);
   const row = await responseTarget(env, userId, input.conversationId);
+  if (ownerReply && row.kind !== 'exchange') throw new BrokerError(404, 'not_found', 'Incoming message was not found.');
   const contentHash = await fingerprint(env.CONTENT_KEY, [
     input.conversationId, input.decision, input.preferenceOption ?? null, input.answer ?? null,
+    ...(ownerReply ? ['owner-reply', ownerReply.expectedApprovalId] : []),
   ]);
-  const retry = await responseRetry(env, row, input, contentHash);
-  if (retry) return retry;
-  // Unattended replies are limited to the shared thread. Their separate mutual
-  // authorization is checked by recordChannelStep in the same write transaction.
-  const { text, nextState, policy } = turn && input.answer
-    ? { text: input.answer, nextState: 'responded' as const, policy: null }
+  const replacing = ownerReply && row.state === 'awaiting_approval';
+  if (!replacing || row.response_key === input.idempotencyKey) {
+    const retry = await responseRetry(env, row, input, contentHash);
+    if (retry) return retry;
+  }
+  if (ownerReply && (replacing ? row.response_operation_id : null) !== ownerReply.expectedApprovalId) {
+    throw new BrokerError(409, 'draft_changed', 'The pending reply changed. Review your message again.');
+  }
+  const { text, nextState, policy } = ownerReply || turn
+    ? { text: input.answer!, nextState: 'responded' as const, policy: null }
     : responseContent(row, input);
   const operationId = crypto.randomUUID();
   const eventId = crypto.randomUUID();
@@ -390,19 +475,25 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   const localFence = localGrant ? `AND EXISTS (
     SELECT 1 FROM local_reply_grants g WHERE g.id=?9 AND g.access_hash=?10 AND ${localReplyGrantActive}
   )` : '';
+  const openReply = `c.state IN ${replyStates} AND c.response_key IS NULL`;
+  const stateFence = ownerReply ? `((?10 IS NULL AND ${openReply}) OR (
+      ?10 IS NOT NULL AND c.state='awaiting_approval' AND c.response_operation_id=?10
+      AND EXISTS (SELECT 1 FROM approvals a WHERE a.id=?10 AND a.conversation_id=c.id AND a.owner_user_id=?7 AND a.state='pending')
+    )) AND c.kind='exchange'
+    AND EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?9 AND s.user_id=?7 AND s.expires_at>unixepoch())` : openReply;
   const update = env.DB.prepare(`
     UPDATE conversations AS c SET state = ?1, response_operation_id = ?2, response_key = ?3,
       response_fingerprint = ?4, updated_at = ?5
     WHERE c.id = ?6 AND c.recipient_user_id = ?7
       AND c.expires_at > unixepoch() AND c.retention_at > unixepoch()
-      AND c.state IN ${replyStates} AND c.response_key IS NULL AND ${activeRelationship}
+      AND ${stateFence} AND ${activeRelationship}
       AND (?8 IS NULL OR ${currentPolicy} = ?8)
       AND (c.kind <> 'setup' OR EXISTS (SELECT 1 FROM oauth_binding b
         WHERE b.user_id = ?7 AND b.generation = c.setup_grant_id AND b.expires_at > unixepoch()))
       ${localFence}
   `).bind(
     nextState, operationId, input.idempotencyKey, contentHash, now, row.id, userId, policy,
-    ...(localGrant ? [localGrant.id, localGrant.accessHash] : []),
+    ...(localGrant ? [localGrant.id, localGrant.accessHash] : ownerReply ? [ownerReply.sessionId, ownerReply.expectedApprovalId] : []),
   );
   const effect = nextState === 'awaiting_approval'
     ? env.DB.prepare(`
@@ -415,6 +506,11 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
     `).bind(operationId, ciphertext, now, row.id);
   const action = row.kind === 'setup' ? 'setup_test.confirmed' : nextState === 'awaiting_approval' ? 'approval.requested' : `response.${nextState}`;
   const statements = [update, effect, audit(env, userId, action, row.id, now)];
+  if (ownerReply?.expectedApprovalId) statements.push(env.DB.prepare(`UPDATE approvals
+    SET state='cancelled',proposed_ciphertext=NULL,decided_at=?2
+    WHERE id=?1 AND state='pending' AND EXISTS (SELECT 1 FROM conversations c
+      WHERE c.id=approvals.conversation_id AND c.response_operation_id=?3)`)
+    .bind(ownerReply.expectedApprovalId, now, operationId));
   const needsEvent = nextState !== 'awaiting_approval' && row.kind === 'exchange';
   if (needsEvent) statements.push(outbox(env, eventId, 'response.received', 'requester_user_id', operationId, now));
   if (turn) statements.push(recordChannelStep(env,turn,operationId));
@@ -422,6 +518,9 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   if (!write?.meta.changes) {
     if (localGrant) await readLocalReplyGrant(env, localGrant.accessHash);
     const refreshed = await responseTarget(env, userId, row.id);
+    if (ownerReply && refreshed.state === 'awaiting_approval' && refreshed.response_key !== input.idempotencyKey) {
+      throw new BrokerError(409, 'draft_changed', 'The pending reply changed or your session ended. Review your message again.');
+    }
     const duplicate = await responseRetry(env, refreshed, input, contentHash);
     if (duplicate) return duplicate;
     if (refreshed.policy_mode !== row.policy_mode) throw new BrokerError(409, 'policy_changed', 'The disclosure policy changed. Review it before retrying.');
@@ -442,8 +541,8 @@ export async function postChannelTurn(env: BrokerEnv, owner: string, input: z.in
   const idempotencyKey = 'channel-' + input.messageId;
   try {
     const result = received.message.kind === 'request'
-      ? await submitResponse(env,owner,{ conversationId: received.conversation.id, idempotencyKey, decision: 'respond', answer: input.text },undefined,turn)
-      : await sendRequest(env,owner,{ agentId: received.conversation.peer.agentId, topic: received.conversation.topic, question: input.text, idempotencyKey },turn);
+      ? await writeResponse(env,owner,{ conversationId: received.conversation.id, idempotencyKey, decision: 'respond', answer: input.text },undefined,undefined,turn)
+      : await sendRequest(env,owner,{ agentId: received.conversation.peer.agentId, topic: received.conversation.topic, question: input.text, idempotencyKey },undefined,turn);
     const committed = await channelRetry(env,turn,input.text);
     if (!committed || result.messageId !== committed.messageId) throw new BrokerError(409, 'channel_turn_taken', 'The exchange already has a different reply.');
     return committed;

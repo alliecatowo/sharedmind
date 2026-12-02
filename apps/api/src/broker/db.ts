@@ -21,6 +21,10 @@ export const currentPolicy = `COALESCE((
   FROM connection_policies p WHERE p.connection_id = c.connection_id AND p.owner_user_id = c.recipient_user_id
 ), CASE c.topic WHEN 'other' THEN 'deny' ELSE 'approval' END)`;
 
+// The caller matches the predecessor to the current accepted pair and connection.
+export const readablePredecessor = `p.kind='exchange' AND p.retention_at>unixepoch()
+  AND p.state NOT IN ('cancelled','expired') AND (p.expires_at>unixepoch() OR p.state IN ('responded','declined'))`;
+
 export function requireRecord<T>(row: T | null | undefined, resource: string): T {
   if (row === null || row === undefined) throw new BrokerError(404, 'not_found', `${resource} was not found.`);
   return row;

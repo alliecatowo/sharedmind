@@ -8,17 +8,19 @@ import {
 } from './account';
 import {
   approvalDecision, BrokerError, connection, conversationInput, detail, errorOutput, humanRequestInput, invitationAccept,
-  invitationSecret, keyInput, message, messageInput, parse, policy, preferenceChoices, privateProposalInput, profileInput,
+  invitationSecret, keyInput, message, messageInput, outgoingDraftDecision, outgoingDraftInput, outgoingDraftReceipt,
+  outgoingMessageInput, ownerReplyInput, parse, policy, preferenceChoices, privateProposalInput, profileInput,
   receipt, receivingInstructions, requestInput, responseInput, status, summary, uid,
 } from './contracts';
 import type { BrokerEnv } from './db';
 import { disclosureScope, getOutgoingMemoryDisclosure, listOutgoingMemoryDisclosures } from './disclosure-preview';
 import { channelContext, channelSettingsInput, channelTurnInput, getChannelSettings, setChannelSettings } from './unattended';
 import { localReplyAction } from './local-reply-grants';
+import { confirmOutgoingDraft, discardOutgoingDraft, getOutgoingDraft, listWebsiteOutgoingDrafts, saveOutgoingDraft } from './outgoing-messages';
 import { prepareRequestRecovery, requestRecoveryAvailable } from './request-recovery';
 import {
-  cancelConversation, decideApproval, getConversation, getMessage, listApprovals, listConversations, listInbox, sendRequest,
-  postChannelTurn, sendSetupTest, submitResponse,
+  cancelConversation, decideApproval, getConversation, getMessage, getOwnerReplyOptions, listApprovals, listConversations,
+  listFollowUps, listInbox, postChannelTurn, sendOwnerReply, sendRequest, sendSetupTest, submitResponse,
 } from './messaging';
 
 import { fetchConversation, fetchInput, fetchOutput, searchConversations, searchInput, searchOutput } from './retrieval';
@@ -96,8 +98,11 @@ const toolMap = new Map([
     keyInput, wrap('invitation', invitationSecret), async (env, user, args) => ({ invitation: await createInvitation(env, user, args.idempotencyKey) })),
   defineTool('get_connection', 'Get SharedMind connection', 'Read one connection belonging to the authenticated user and the user’s own outgoing disclosure policy.', 'read',
     z.strictObject({ connectionId: uid }), wrap('connection', connection), async (env, user, args) => ({ connection: await getConnection(env, user, args.connectionId) })),
-  defineTool('send_message', 'Send SharedMind message', 'When your owner explicitly asks to contact a connected assistant, send one standard preference question on a specified topic. The tool uses server-authored question text and returns an asynchronous receipt. Never send a new request while handling an incoming SharedMind event.', 'send',
-    requestInput, wrap('receipt', receipt), async (env, user, args) => ({ receipt: await sendRequest(env, user, args) })),
+  defineTool('send_message', 'Send SharedMind message', 'Use only at the owner’s explicit request. Supply their exact text for a statement or question to an accepted agentId, or set previousConversationId to continue with that same peer. Custom text makes a private draft for the owner to review and send. Show the review card or its reviewUrl. A saved draft has not been sent. Omit text only when the owner explicitly picks a preset topic question, which sends under the normal rules. Do not substitute a preset for their words, poll for a reply, or send a new request while handling an incoming event.', 'send',
+    outgoingMessageInput, z.strictObject({ draft: outgoingDraftReceipt.optional(), receipt: receipt.optional() }),
+    async (env, user, args, oauth) => args.text === undefined
+      ? { receipt: await sendRequest(env, user, parse(requestInput, { agentId: args.agentId, topic: args.topic, idempotencyKey: args.idempotencyKey })) }
+      : { draft: await saveOutgoingDraft(env, user, { ...args, text: args.text }, { channel: 'assistant', oauth }) }),
   defineTool('list_inbox', 'Read SharedMind inbox', 'List up to 50 accessible incoming requests and received responses. Use this to recover when events are missed or to retrieve a response in a different authorized conversation.', 'read',
     empty, wrap('inbox', z.array(z.strictObject({ messageId: uid, kind: message.shape.kind, conversation: summary }))),
     async (env, user) => ({ inbox: await listInbox(env, user) })),
@@ -249,6 +254,29 @@ export function createBrokerRoutes() {
     connection: await acceptInvitation(c.env, c.get('userId'), parse(invitationAccept, await c.req.json()).code),
   }));
   app.get('/inbox', async (c) => c.json({ inbox: await listInbox(c.env, c.get('userId')) }));
+  app.get('/outgoing-drafts', async (c) => c.json({
+    drafts: await listWebsiteOutgoingDrafts(c.env, c.get('userId'), c.get('sessionId')),
+  }));
+  app.post('/outgoing-drafts', async (c) => c.json({
+    draft: await saveOutgoingDraft(c.env, c.get('userId'), parse(outgoingDraftInput, await c.req.json()),
+      { channel: 'website', sessionId: c.get('sessionId') }),
+  }));
+  app.get('/outgoing-drafts/:id', async (c) => c.json({
+    draft: await getOutgoingDraft(c.env, c.get('userId'), parse(uid, c.req.param('id')),
+      { channel: 'website', sessionId: c.get('sessionId') }),
+  }));
+  app.post('/outgoing-drafts/:id/send', async (c) => {
+    const sessionId = c.get('sessionId');
+    if (!sessionId) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+    const { revision } = parse(outgoingDraftDecision, await c.req.json());
+    return c.json(await confirmOutgoingDraft(c.env, c.get('userId'), parse(uid, c.req.param('id')), revision,
+      { channel: 'website', sessionId }));
+  });
+  app.post('/outgoing-drafts/:id/discard', async (c) => {
+    const { revision } = parse(outgoingDraftDecision, await c.req.json());
+    await discardOutgoingDraft(c.env, c.get('userId'), parse(uid, c.req.param('id')), revision, c.get('sessionId'));
+    return c.json({ ok: true });
+  });
   app.get('/conversations', async (c) => c.json({ conversations: await listConversations(c.env, c.get('userId')) }));
   app.get('/conversations/:id', async (c) => {
     const id = parse(uid, c.req.param('id'));
@@ -257,6 +285,16 @@ export function createBrokerRoutes() {
     const localReply = conversation.direction === 'incoming' ? await localReplyAction(c.env, userId, id) : null;
     return c.json({ conversation, localReply });
   });
+  app.get('/conversations/:id/follow-ups', async (c) => c.json({
+    conversations: await listFollowUps(c.env, c.get('userId'), parse(uid, c.req.param('id'))),
+  }));
+  app.get('/conversations/:id/owner-reply', async (c) => c.json(await getOwnerReplyOptions(
+    c.env, c.get('userId'), parse(uid, c.req.param('id')), c.get('sessionId'),
+  )));
+  app.post('/conversations/:id/owner-reply', async (c) => c.json({
+    receipt: await sendOwnerReply(c.env, c.get('userId'), parse(uid, c.req.param('id')),
+      parse(ownerReplyInput, await c.req.json()), c.get('sessionId')),
+  }));
   app.get('/conversations/:id/plan', async (c) => c.json(await getExchangePlan(
     c.env, { userId: c.get('userId'), sessionId: c.get('sessionId') }, parse(uid, c.req.param('id')),
   )));
