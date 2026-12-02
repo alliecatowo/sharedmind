@@ -21,7 +21,7 @@ def run(*command, cwd):
 def publish(files, destination):
     # Hard links publish complete, closed files without replacing existing downloads.
     # Publish the checksum manifest last so a consumer can check completeness.
-    destination.mkdir(mode=0o700, parents=True, exist_ok=True)
+    destination.mkdir(mode=0o700)
     installed = []
     try:
         for path in files:
@@ -32,6 +32,10 @@ def publish(files, destination):
         for source, target in reversed(installed):
             if target.exists() and target.samefile(source):
                 target.unlink()
+        try:
+            destination.rmdir()
+        except OSError:
+            pass
         raise
 
 
@@ -56,9 +60,8 @@ def main(argv=None):
         run("git", "archive", "--format=tar", "--output", archive, commit, cwd=ROOT)
         run("/usr/bin/tar", "-xf", archive, "-C", source, cwd=work)
         vault = source / "apps" / "vault"
-        version = tomllib.loads((vault / "pyproject.toml").read_text())["project"][
-            "version"
-        ]
+        project = tomllib.loads((vault / "pyproject.toml").read_text())["project"]
+        version = project["version"]
         destination = parent / ("vault-v" + version)
         if destination.exists() or destination.is_symlink():
             parser.error(
@@ -109,7 +112,7 @@ def main(argv=None):
             cwd=source,
         )
         environment = work / "wheel-env"
-        run("uv", "venv", environment, cwd=source)
+        run("uv", "venv", "--python", project["requires-python"], environment, cwd=source)
         run(
             "uv",
             "pip",
