@@ -86,7 +86,7 @@ it('includes only the read-only summary in the participant website detail respon
   app.route('/api',createBrokerRoutes());
   const response=await app.request(`/api/conversations/${initial.conversationId}`,{},env);
   expect(response.status).toBe(200);
-  expect((await response.json()).unattended).toMatchObject({status:'active',completedTurns:0,maxTurns:4});
+  expect(await response.json()).toMatchObject({unattended:{status:'active',completedTurns:0,maxTurns:4}});
   owner='casey';
   expect((await app.request(`/api/conversations/${initial.conversationId}`,{},env)).status).toBe(404);
 });
