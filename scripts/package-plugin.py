@@ -2,7 +2,7 @@
 
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipInfo, ZipFile
-import json, sys
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
 source = ROOT / "plugin"
@@ -10,34 +10,56 @@ origins = {
     "production": "https://sharedmind.alliecatowo.workers.dev",
     "staging": "https://sharedmind-staging.alliecatowo.workers.dev",
 }
+package_files = {
+    "plugin.json",
+    "mcp.json",
+    "skills/get-started/SKILL.md",
+    "assets/icon.png",
+    "assets/icon-dark.png",
+    "assets/logo.png",
+    "assets/logo-dark.png",
+}
+
+
+def validate_listing(files):
+    extension = json.loads(files["plugin.json"])["extensions"]["com.openai"]
+    interface = extension["interface"]
+    for field in ("displayName", "shortDescription"):
+        value = interface[field]
+        if not isinstance(value, str) or not value.strip() or len(value) > 30:
+            raise ValueError(f"{field} must contain 1 to 30 characters.")
+    references = [extension["onboardingSkill"]]
+    references.extend(
+        interface[field]
+        for field in ("composerIcon", "composerIconDark", "logo", "logoDark")
+    )
+    for reference in references:
+        if not reference.startswith("./") or reference[2:] not in files:
+            raise ValueError(f"Referenced package file is missing: {reference}")
 
 
 def build(stage):
     destination = ROOT / "artifacts" / f"sharedmind-{stage}.zip"
     destination.parent.mkdir(exist_ok=True)
+    files = {}
+    for path in sorted(source.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(source).as_posix()
+        if relative not in package_files:
+            raise ValueError(f"Unexpected package file: {relative}")
+        data = path.read_bytes()
+        if path.suffix == ".json":
+            data = data.decode().replace(origins["production"], origins[stage]).encode()
+            json.loads(data)
+        files[relative] = data
+    missing = package_files - files.keys()
+    if missing:
+        raise ValueError("Missing package files: " + ", ".join(sorted(missing)))
+    validate_listing(files)
+
     with ZipFile(destination, "w") as archive:
-        for path in sorted(source.rglob("*")):
-            if not path.is_file():
-                continue
-            relative = path.relative_to(source).as_posix()
-            if relative not in {
-                "plugin.json",
-                "mcp.json",
-                "skills/get-started/SKILL.md",
-                "assets/icon.png",
-                "assets/icon-dark.png",
-                "assets/logo.png",
-                "assets/logo-dark.png",
-            }:
-                raise ValueError(f"Unexpected package file: {relative}")
-            data = path.read_bytes()
-            if path.suffix == ".json":
-                data = (
-                    data.decode()
-                    .replace(origins["production"], origins[stage])
-                    .encode()
-                )
-                json.loads(data)
+        for relative, data in files.items():
             info = ZipInfo(relative, (2026, 1, 1, 0, 0, 0))
             info.create_system = 3
             info.external_attr = 0o100644 << 16

@@ -16,7 +16,7 @@
     "com.openai": {
       "interface": {
         "displayName": "SharedMind",
-        "shortDescription": "Ask a connected person\u2019s assistant a question.",
+        "shortDescription": "Ask a connected assistant.",
         "longDescription": "Connect two personal assistants with an invitation. Send a bounded preference question, control disclosures for each connection, and retrieve the reply from ChatGPT. Work chats can subscribe to requests and responses.",
         "developerName": "SharedMind",
         "category": "Productivity",
