@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -180,7 +180,7 @@ it('requires the selected recipient, same-origin consent, and single-use state-b
   expect((await getConversation(env, 'alice', next)).messages).toHaveLength(1);
 });
 
-it('provides the scoped command to the recipient and copies it only on click', async () => {
+it('copies the selected exchange link or a terminal command that passes shell-sensitive labels literally', async () => {
   const id = await incoming();
   const path = '/local-reply?exchange=' + id;
   expect((await http(path, { headers: { Cookie: users.alice!.cookie } })).status).toBe(404);
@@ -188,27 +188,62 @@ it('provides the scoped command to the recipient and copies it only on click', a
   expect(response.status).toBe(200);
   const page = await response.text();
   expect(page).toContain('a Vault file and a reviewed bank on this computer');
+  expect(page).toContain('Reply to a SharedMind exchange');
+  expect(page).toContain('send the draft to SharedMind over HTTPS. SharedMind encrypts it for storage.');
   expect(page).not.toContain('local-reply-code');
-  const expected = `pnpm vault reply "Your bank" --account "personal" --exchange "${env.ORIGIN}/conversation/?id=${id}"`;
-  const htmlCommand = page.match(/<pre id="vault-command">([^<]+)<\/pre>/)?.[1]?.replaceAll('&quot;', '"');
-  expect(htmlCommand).toBe(expected);
-  let click: (() => Promise<void>) | undefined;
-  const elements = {
-    'vault-command': { textContent: htmlCommand },
-    'copy-vault-command': { hidden: true, addEventListener: (_: string, handler: () => Promise<void>) => { click = handler; } },
-    'vault-copy-status': { textContent: '' },
-  };
+  const url = env.ORIGIN + '/conversation/?id=' + id;
+  const extract = (id: string) => page.match(new RegExp(`<pre id="${id}">([^<]+)</pre>`))?.[1]
+    ?.replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&amp;', '&') ?? '';
+  const cli = extract('vault-command');
+  expect(extract('vault-exchange-link')).toBe(url);
+  const bank = '-Fieldwork `echo changed` $(echo changed) "test"';
+  const account = 'Personal \\ name $SHELL';
+  const stdout = execFileSync('/bin/sh', ['-c', 'pnpm() { printf "%s\\n" "$@"; }\n' + cli], {
+    input: bank + '\n' + account + '\n', encoding: 'utf8',
+  });
+  expect(stdout.split('Vault account label [personal]: ')[1]?.trimEnd().split('\n')).toEqual([
+    'vault', 'reply', '--account=' + account, '--exchange=' + url, '--', bank,
+  ]);
+  const clicks = new Map<string, () => Promise<void>>();
+  const buttons = ['vault-exchange-link', 'vault-command'].map(copyTarget => ({
+    dataset: { copyTarget }, hidden: true, nextElementSibling: { textContent: '' },
+    addEventListener: (_: string, handler: () => Promise<void>) => { clicks.set(copyTarget, handler); },
+  }));
   const writeText = vi.fn(async () => {});
   runInNewContext(page.match(/<script>([\s\S]+)<\/script>/)?.[1] ?? '', {
-    document: { getElementById: (id: keyof typeof elements) => elements[id] },
+    document: { getElementById: (id: string) => ({ textContent: extract(id) }), querySelectorAll: () => buttons },
     navigator: { clipboard: { writeText } },
   });
-  expect(elements['copy-vault-command'].hidden).toBe(false);
+  expect(buttons.every(button => !button.hidden)).toBe(true);
   expect(writeText).not.toHaveBeenCalled();
-  expect(click).toBeTypeOf('function');
-  await click!();
-  expect(writeText).toHaveBeenCalledExactlyOnceWith(expected);
-  expect(elements['vault-copy-status'].textContent).toContain('Command copied.');
+  await clicks.get('vault-exchange-link')!();
+  await clicks.get('vault-command')!();
+  expect(writeText.mock.calls).toEqual([[url], [cli]]);
+  expect(buttons[0]?.nextElementSibling.textContent).toContain('Copied.');
+});
+
+it('shows setup only for replyable inbound exchanges and manages only their local pending drafts', async () => {
+  const nativeId = await incoming('native-draft-visibility');
+  const localId = await incoming('local-draft-visibility');
+  const bob = { headers: { Cookie: users.bob!.cookie } };
+  const status = async (id: string) => (await http('/api/conversations/' + id, bob)).json<{ localReply: string | null }>();
+  expect((await status(nativeId)).localReply).toBe('start');
+  await submitResponse(env, 'bob', {
+    conversationId: nativeId, decision: 'respond', answer: 'Native draft wording.', idempotencyKey: 'native-draft-confirmed',
+  });
+  expect((await status(nativeId)).localReply).toBeNull();
+  const native = await http('/local-reply?exchange=' + nativeId, bob);
+  expect(native.status).toBe(200);
+  const existingDraft = await native.text();
+  expect(existingDraft).toContain('This exchange already has a draft');
+  expect(existingDraft).not.toContain('Copy exchange link');
+  expect(existingDraft).not.toContain('Revoke local access');
+  expect((await propose(await grant(localId))).status).toBe(202);
+  expect((await status(localId)).localReply).toBe('manage');
+  const local = await (await http('/local-reply?exchange=' + localId, bob)).text();
+  expect(local).toContain('Your local Vault draft is awaiting approval.');
+  expect(local).toContain('Revoke local access and discard its pending reply');
+  expect(local).not.toContain('Copy exchange link');
 });
 
 it('creates one encrypted draft and releases the exact words only via owner approval', async () => {
