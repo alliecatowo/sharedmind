@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 
+from .code_transcripts import PROVIDER as CODE_PROVIDER
 from .database import VaultError, encode, write_transaction
 from .query import evidence_ref
 from .review import (
@@ -280,6 +281,10 @@ def _matching_targets(db, version, source):
 
 def _plan(db, account, version, candidate):
     previous, current = _version_pair(db, account, version)
+    if current["provider"] == CODE_PROVIDER:
+        raise VaultError(
+            "Claude Code session transcripts are available for source browsing only."
+        )
     if previous is None:
         raise VaultError("This conversation has no prior captured version.")
     prior = db.execute(

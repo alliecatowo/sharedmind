@@ -302,9 +302,12 @@ async function evidence(ref, target = "evidence") {
   flags(record, tags);
   content.append(tags);
   const body = element("div", undefined, "turn-text");
+  const codeSession = record.provider === "claude-code";
   const text =
     record.body ||
-    "[No supported searchable text in this node. Inspect the original mapping node below.]";
+    (codeSession
+      ? "This structural record has no indexed conversation text."
+      : "[No supported searchable text in this node. Inspect the original mapping node below.]");
   body.textContent = text.slice(0, 200000);
   content.append(body);
   if (text.length > 200000) {
@@ -330,6 +333,7 @@ async function evidence(ref, target = "evidence") {
     ["Message ID", record.provider_message],
     ["Parent", record.parent],
     ["Children", (record.children || []).join(", ") || "None"],
+    ...(codeSession ? [["Transcript line", record.raw?.line], ["Byte offset", record.raw?.byte_offset], ["Record bytes", record.raw?.byte_length]] : []),
     [
       "Attachment refs",
       (record.attachments || []).join(", ") || "None indexed",
@@ -361,7 +365,7 @@ async function evidence(ref, target = "evidence") {
     sourceList.append(
       element(
         "li",
-        `Snapshot ${item.snapshot} · ${item.member} · conversation offset ${item.conversation_offset}`,
+        `Snapshot ${item.snapshot} · ${item.member}${codeSession ? "" : ` · conversation offset ${item.conversation_offset}`}`,
       ),
     ),
   );
