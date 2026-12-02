@@ -9,9 +9,11 @@ import json
 import re
 import secrets
 import sys
+import time
 import unicodedata
 import warnings
 import webbrowser
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from getpass import GetPassWarning, getpass
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -30,12 +32,34 @@ HOSTS = frozenset(
 )
 SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
 LIMIT = 128 * 1024
+TRANSFER_TIMEOUT_SECONDS = 5
+LOCK_WAIT_MILLIS = 1_500
 
 
 @dataclass(frozen=True, slots=True)
 class Exchange:
     origin: str
     conversation_id: str
+
+
+class _ProposalTransfer:
+    def __init__(self, client, connection, token, idempotency_key):
+        self.client = client
+        self.connection = connection
+        self.token = token
+        self.idempotency_key = idempotency_key
+
+    def send(self, wording):
+        self.client._send(
+            self.connection,
+            "POST",
+            "/local-reply/propose",
+            token=self.token,
+            data={"wording": wording, "idempotencyKey": self.idempotency_key},
+        )
+
+    def receipt(self):
+        return self.client._proposal_receipt(self.connection)
 
 
 def _uuid(value: str) -> str:
@@ -100,7 +124,15 @@ class HostedReply:
         )
         return self.exchange.origin + "/local-reply?" + query
 
-    def _request(self, method, path, expected, *, token=None, data=None) -> dict:
+    @staticmethod
+    def _transport_error(path):
+        if path == "/local-reply/propose":
+            return database.VaultError(
+                "The proposal outcome is unclear. Check SharedMind Approvals before retrying."
+            )
+        return database.VaultError("Could not reach the selected SharedMind exchange.")
+
+    def _send(self, connection, method, path, *, token=None, data=None):
         headers = {"Accept": "application/json"}
         if token:
             headers["Authorization"] = "Bearer " + token
@@ -108,22 +140,18 @@ class HostedReply:
         if data is not None:
             body = database.encode(data).encode("utf-8")
             headers["Content-Type"] = "application/json"
-        connection = self.connection(self.host, self.port, timeout=15)
         try:
             connection.request(method, path, body=body, headers=headers)
+        except (OSError, http.client.HTTPException) as error:
+            raise self._transport_error(path) from error
+
+    def _receive(self, connection, path, expected) -> dict:
+        try:
             response = connection.getresponse()
             status = response.status
             raw = response.read(LIMIT + 1)
         except (OSError, http.client.HTTPException) as error:
-            if path == "/local-reply/propose":
-                raise database.VaultError(
-                    "The proposal receipt was lost. Check SharedMind Approvals before retrying."
-                ) from error
-            raise database.VaultError(
-                "Could not reach the selected SharedMind exchange."
-            ) from error
-        finally:
-            connection.close()
+            raise self._transport_error(path) from error
         if status == 401:
             raise database.VaultError(
                 "Local authorization is invalid, expired, or revoked. Reopen the exchange to retry."
@@ -146,6 +174,14 @@ class HostedReply:
             raise database.VaultError("SharedMind returned an incomplete result.")
         return result
 
+    def _request(self, method, path, expected, *, token=None, data=None) -> dict:
+        connection = self.connection(self.host, self.port, timeout=15)
+        try:
+            self._send(connection, method, path, token=token, data=data)
+            return self._receive(connection, path, expected)
+        finally:
+            connection.close()
+
     def redeem(self, code, verifier, state) -> str:
         result = self._request(
             "POST",
@@ -160,7 +196,7 @@ class HostedReply:
             or not SECRET.fullmatch(token)
         ):
             raise database.VaultError(
-                "The authorization does not match the exchange selected in the terminal."
+                "The authorization does not match the exchange you selected."
             )
         return token
 
@@ -182,17 +218,27 @@ class HostedReply:
             )
         return result
 
-    def propose(self, token, wording, idempotency_key) -> dict:
-        result = self._request(
-            "POST",
-            "/local-reply/propose",
-            202,
-            token=token,
-            data={
-                "wording": wording,
-                "idempotencyKey": idempotency_key,
-            },
+    @contextmanager
+    def proposal_transport(self, token, idempotency_key):
+        connection = self.connection(
+            self.host, self.port, timeout=TRANSFER_TIMEOUT_SECONDS
         )
+        # Perform DNS, TCP and TLS before taking the Vault write reservation. A
+        # later socket failure must surface instead of reconnecting under it.
+        connection.auto_open = 0
+        try:
+            try:
+                connection.connect()
+            except (OSError, http.client.HTTPException) as error:
+                raise database.VaultError(
+                    "Could not connect to the selected SharedMind exchange. No proposal was sent."
+                ) from error
+            yield _ProposalTransfer(self, connection, token, idempotency_key)
+        finally:
+            connection.close()
+
+    def _proposal_receipt(self, connection) -> dict:
+        result = self._receive(connection, "/local-reply/propose", 202)
         receipt = result.get("receipt")
         if (
             not isinstance(receipt, dict)
@@ -243,8 +289,10 @@ def _read_secret(prompt: str) -> str:
 def verify_selected_wording(
     reader: BankReader, preview: dict, *, expected_revision: int | None = None
 ) -> tuple[str, int]:
-    reader.db.execute("BEGIN")
+    owns_transaction = not reader.db.in_transaction
     try:
+        if owns_transaction:
+            reader.db.execute("BEGIN")
         current = reader.read(preview["id"])["memory"]
         if current != preview:
             raise database.VaultError("The bank wording changed after preview.")
@@ -258,8 +306,59 @@ def verify_selected_wording(
             "That bank note changed, was removed, or lost its source. No proposal was sent."
         ) from error
     finally:
-        reader.db.rollback()
+        if owns_transaction and reader.db.in_transaction:
+            reader.db.rollback()
     return current["text"], revision
+
+
+def propose_reviewed(
+    reader: BankReader,
+    selected: dict,
+    expected_revision: int,
+    client: HostedReply,
+    token: str,
+    idempotency_key: str,
+    *,
+    deadline: float | None = None,
+) -> dict:
+    """Serialize the final wording check and request send with Vault writers."""
+    if type(expected_revision) is not int or expected_revision < 0:
+        raise database.VaultError(
+            "Preview a specific review revision before sending a proposal."
+        )
+    db = reader.db
+    if db.in_transaction:
+        raise database.VaultError(
+            "Finish the current Vault operation before sending a proposal."
+        )
+    if db.execute("PRAGMA query_only").fetchone()[0]:
+        raise database.VaultError("Open a writable Vault to send this proposal.")
+    with client.proposal_transport(token, idempotency_key) as transfer:
+        previous_timeout = int(db.execute("PRAGMA busy_timeout").fetchone()[0])
+        db.execute(f"PRAGMA busy_timeout={LOCK_WAIT_MILLIS}")
+        try:
+            try:
+                db.execute("BEGIN IMMEDIATE")
+            except database.sql.OperationalError as error:
+                raise database.VaultError(
+                    "Could not reserve the Vault for the final check. Ensure it is writable and try again. No proposal was sent."
+                ) from error
+            wording, _ = verify_selected_wording(
+                reader, selected, expected_revision=expected_revision
+            )
+            if deadline is not None and time.monotonic() >= deadline:
+                raise database.VaultError(
+                    "Local reply authorization expired. Start a fresh reply."
+                )
+            transfer.send(wording)
+        finally:
+            try:
+                if db.in_transaction:
+                    db.rollback()
+            finally:
+                db.execute(f"PRAGMA busy_timeout={previous_timeout}")
+        # Waiting on the hosted receipt should never block edits in the Vault.
+        return transfer.receipt()
 
 
 def prepare_reply(
@@ -268,6 +367,7 @@ def prepare_reply(
     bank: str,
     client: HostedReply,
     *,
+    transfer_db,
     open_browser=None,
     read_line=input,
     read_secret=_read_secret,
@@ -327,8 +427,15 @@ def prepare_reply(
     ).strip()
     if action != "PROPOSE":
         return None
-    wording, _ = verify_selected_wording(reader, selected, expected_revision=revision)
-    receipt = client.propose(access_token, wording, secrets.token_urlsafe(18))
+    transfer_reader = BankReader(transfer_db, reader.account, reader.bank_id)
+    receipt = propose_reviewed(
+        transfer_reader,
+        selected,
+        revision,
+        client,
+        access_token,
+        secrets.token_urlsafe(18),
+    )
     write("The encrypted draft is awaiting your approval in SharedMind.")
     write(client.exchange.origin + "/approvals/")
     return receipt
@@ -344,14 +451,26 @@ def run_local_reply(args) -> int:
     )
     client = HostedReply(target, allow_loopback_test=args.allow_loopback_test)
     try:
-        with database.open_vault(
-            args.vault, _read_secret("Vault passphrase: "), readonly=True
-        ) as db:
+        with ExitStack() as vaults:
+            passphrase = _read_secret("Vault passphrase: ")
+            try:
+                path = args.vault.expanduser().resolve()
+                db = vaults.enter_context(
+                    database.open_vault(path, passphrase, readonly=True)
+                )
+                # Opening the read handle first also refuses any legacy schema before
+                # the ordinary writable handle can perform a schema migration.
+                transfer_db = vaults.enter_context(
+                    database.open_vault(path, passphrase)
+                )
+            finally:
+                passphrase = ""
             result = prepare_reply(
                 db,
                 args.account,
                 args.bank,
                 client,
+                transfer_db=transfer_db,
                 open_browser=None if args.no_open else webbrowser.open,
             )
     except KeyboardInterrupt:

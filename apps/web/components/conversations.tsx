@@ -284,7 +284,7 @@ export function ConversationDetail() {
     () => new URLSearchParams(window.location.search).get("id"),
     () => null,
   );
-  const detail = useResource<{ conversation: Conversation }>(
+  const detail = useResource<{ conversation: Conversation; localReply?: "start" | "manage" | null }>(
     id ? `/conversations/${encodeURIComponent(id)}` : null,
   );
   const [busy, setBusy] = useState(false);
@@ -362,12 +362,13 @@ export function ConversationDetail() {
                 Review proposed response
               </Link>
             )}
-            {c.direction === "incoming" && c.connectionId && !!c.messages?.length &&
-              ["queued", "event_delivered", "awaiting_response", "awaiting_approval", "failed"].includes(c.state) && (
-                <a className="text-link block mt-3" href={`/local-reply?exchange=${encodeURIComponent(c.id)}`}>
-                  Reply from a Vault on this computer
-                </a>
-              )}
+            {detail.data?.localReply && (
+              <a className="text-link block mt-3" href={`/local-reply?exchange=${encodeURIComponent(c.id)}`}>
+                {detail.data.localReply === "manage"
+                  ? "Manage local Vault draft"
+                  : "Reply from a Vault on this computer"}
+              </a>
+            )}
           </div>
           {[
             "queued",

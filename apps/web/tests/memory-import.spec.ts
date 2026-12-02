@@ -359,3 +359,45 @@ test("portable vault and hosted exports preserve stable owner references and dis
   const roundTrip = parseMemoryImport(JSON.stringify({ format: "sharedmind.memory-library.v1", memories: [exported] }), "json", "library.json");
   expect(roundTrip.candidates[0].source).toEqual(exported.source);
 });
+
+test("public notebook downloads only reviewed wording on device and drops it on close", async ({ page }) => {
+  const writes: string[] = [];
+  await page.route("**/api/**", async route => {
+    if (route.request().method() !== "GET") writes.push(route.request().url());
+    await route.fulfill({ json: { user: null } });
+  });
+  await page.goto("/vault/");
+  const outboundNotes: string[] = [];
+  page.on("request", request => {
+    const payload = request.postData() ?? "";
+    if (payload || new URL(request.url()).origin !== new URL(page.url()).origin)
+      outboundNotes.push(request.url());
+  });
+  await page.getByRole("button", { name: "Try in this browser" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("fictional-field-notebook.json");
+  await expect(dialog.getByRole("button", { name: "Download selected as JSON" })).toBeDisabled();
+  await expect(dialog).not.toContainText("Juniper Pier");
+  await dialog.getByLabel("Select excerpt 1:", { exact: false }).check();
+  await dialog.getByLabel("Memory title", { exact: true }).fill("Field kit");
+  await dialog.getByLabel("Memory text", { exact: true }).fill("Bring waterproof paper.");
+  await dialog.getByText("Original wording", { exact: true }).click();
+  await expect(dialog.locator("details[open]")).toContainText("For project Tideway");
+  await dialog.getByLabel("I reviewed the selected excerpts", { exact: false }).check();
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download 1 as JSON" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("sharedmind-selected-notes.json");
+  const stream = await file.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream!) chunks.push(chunk);
+  expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual({ memories: [{ title: "Field kit", text: "Bring waterproof paper." }] });
+  await expect(dialog.getByRole("status")).toHaveText("Prepared 1 selected note for download.");
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Try in this browser" }).click();
+  await expect(dialog.getByLabel("Memory text", { exact: true })).toHaveValue("For project Tideway, we decided to use waterproof paper.");
+  await expect(dialog.getByRole("button", { name: "Download selected as JSON" })).toBeDisabled();
+  expect(writes).toEqual([]);
+  expect(outboundNotes).toEqual([]);
+});

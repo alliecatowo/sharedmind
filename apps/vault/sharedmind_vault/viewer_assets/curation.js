@@ -77,7 +77,7 @@
     if (
       !record.active ||
       !record.visible ||
-      !["user", "assistant", "activity"].includes(record.speaker) ||
+      !["user", "assistant", "activity", "note"].includes(record.speaker) ||
       !record.body
     )
       return;

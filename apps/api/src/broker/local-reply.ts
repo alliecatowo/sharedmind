@@ -7,7 +7,7 @@ import { BrokerError, idempotencyKey, parse, uid, userText } from './contracts';
 import { invitationHash } from './crypto';
 import { requireRecord } from './db';
 import {
-  exchangeLocalReplyCode, issueLocalReplyCode, localReplyPeer, localReplySecret, readLocalReplyGrant, revokeLocalReplyGrant,
+  exchangeLocalReplyCode, issueLocalReplyCode, localReplyStatus, localReplySecret, readLocalReplyGrant, revokeLocalReplyGrant,
 } from './local-reply-grants';
 import { getConversation, submitResponse } from './messaging';
 
@@ -51,29 +51,35 @@ function revokeForm(exchange: string, subject: string) {
     <button name="decision" value="revoke">Revoke local access and discard its pending reply</button></form>`;
 }
 
-function copyableCommand(command: string) {
-  return `<pre id="vault-command">${escape(command)}</pre>
-    <button type="button" id="copy-vault-command" hidden>Copy command</button>
-    <span id="vault-copy-status" role="status"></span>
-    <script>(() => {
-    const command = document.getElementById('vault-command');
-    const copy = document.getElementById('copy-vault-command');
-    const status = document.getElementById('vault-copy-status');
-    copy.hidden = false;
-    copy.addEventListener('click', async () => {
+function copyable(id: string, value: string, button: string) {
+  return `<div><pre id="${id}">${escape(value)}</pre>
+    <button type="button" data-copy-target="${id}" hidden>${button}</button>
+    <span role="status"></span></div>`;
+}
+
+const enableCopyButtons = `<script>(() => {
+  document.querySelectorAll('[data-copy-target]').forEach(button => {
+    const text = document.getElementById(button.dataset.copyTarget);
+    const status = button.nextElementSibling;
+    button.hidden = false;
+    button.addEventListener('click', async () => {
       try {
-        await navigator.clipboard.writeText(command.textContent);
-        status.textContent = ' Command copied.';
+        await navigator.clipboard.writeText(text.textContent);
+        status.textContent = ' Copied.';
       } catch {
         const range = document.createRange();
-        range.selectNodeContents(command);
+        range.selectNodeContents(text);
         const selection = window.getSelection();
         selection?.removeAllRanges();
         selection?.addRange(range);
-        status.textContent = ' Command selected. Use your copy shortcut.';
+        status.textContent = ' Selected. Use your copy shortcut.';
       }
     });
-    })();</script>`;
+  });
+})();</script>`;
+
+function terminalCommand(exchangeUrl: string) {
+  return `(printf '%s' 'Vault bank name: ' && IFS= read -r sharedmind_reply_bank && printf '%s' 'Vault account label [personal]: ' && IFS= read -r sharedmind_reply_account && pnpm vault reply --account="\${sharedmind_reply_account:-personal}" --exchange='${exchangeUrl}' -- "$sharedmind_reply_bank")`;
 }
 
 async function signedGrant(c: LocalContext) {
@@ -105,10 +111,19 @@ export function createLocalReplyRoutes() {
     const session = await getSession(c);
     if (!session) return loginFor(c);
     const exchange = parse(uid, c.req.query('exchange'));
-    const peer = await localReplyPeer(c.env, session.id, exchange);
-    const back = `<p><a href="${escape(conversationUrl(c.env.ORIGIN, exchange))}">Back to this exchange</a></p>`;
+    const peer = requireRecord(await localReplyStatus(c.env, session.id, exchange), 'Open incoming exchange');
+    const exchangeUrl = conversationUrl(c.env.ORIGIN, exchange);
+    const back = `<p><a href="${escape(exchangeUrl)}">Back to this exchange</a></p>`;
     const participant = `<p>Signed in as <b>${escape(session.username)}</b>. Incoming request from
       <b>${escape(peer.display_name)} (@${escape(peer.handle)})</b>.</p>`;
+    const approvals = '<p><a href="/approvals/">Review pending approvals</a></p>';
+    if (peer.state === 'awaiting_approval') {
+      const draft = peer.pending_local
+        ? '<p>Your local Vault draft is awaiting approval. Open Approvals to review its wording, or discard the draft below.</p>'
+        : '<p>A response is already awaiting your approval. Open Approvals to review its wording.</p>';
+      const revoke = peer.pending_local ? revokeForm(exchange, session.id) : '';
+      return c.html(page('This exchange already has a draft', `${participant}${draft}${approvals}${revoke}${back}`));
+    }
     const challenge = c.req.query('challenge');
     const state = c.req.query('state');
     if (!peer.allowed) {
@@ -117,12 +132,17 @@ export function createLocalReplyRoutes() {
         ${revokeForm(exchange, session.id)}${back}`));
     }
     if (challenge === undefined && state === undefined) {
-      const command = `pnpm vault reply "Your bank" --account "personal" --exchange "${conversationUrl(c.env.ORIGIN, exchange)}"`;
       return c.html(page('Reply from your local Vault', `${participant}
-        <p>You need a Vault file and a reviewed bank on this computer. From your SharedMind checkout, replace “Your bank” and “personal” with your bank name and Vault account label.</p>
-        ${copyableCommand(command)}
-        <p>The Vault previews a note in your terminal before you can upload an encrypted draft. The other participant receives the reply after you approve its exact wording in SharedMind.</p>
-        <p><a href="/approvals/">Review pending approvals</a></p>${revokeForm(exchange, session.id)}${back}`));
+        <p>You need a Vault file and a reviewed bank on this computer.</p>
+        <h2>Open in the Mac Vault</h2>
+        <p>Open your Vault in review mode. Choose <b>Review and banks</b>, select an existing bank, then choose <b>Reply to a SharedMind exchange</b> and paste this link.</p>
+        ${copyable('vault-exchange-link', exchangeUrl, 'Copy exchange link')}
+        <details><summary>Use the terminal</summary>
+          <p>Run this command in zsh or bash from your SharedMind checkout. Enter the exact bank name and account label at the prompts.</p>
+          ${copyable('vault-command', terminalCommand(exchangeUrl), 'Copy command')}
+        </details>
+        <p>After you preview a note, you can send the draft to SharedMind over HTTPS. SharedMind encrypts it for storage. The other participant receives the wording after you approve it.</p>
+        ${approvals}${revokeForm(exchange, session.id)}${back}${enableCopyButtons}`));
     }
     const request = parse(pairing, { exchange, challenge, state });
     return c.html(page('Authorize one local Vault reply', `${participant}

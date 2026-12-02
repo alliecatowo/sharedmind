@@ -50,11 +50,15 @@
     $("review-grant-note").textContent = enabled
       ? `Editing ${state.account} · until ${new Date(review.expires).toLocaleTimeString()}`
       : "";
-    $("compile-conversation").disabled =
-      !enabled || review.busy || !state.selectedVersion;
-    $("compile-context").textContent = state.selectedVersion
-      ? `Source: ${state.selectedTitle || "Untitled conversation"}`
-      : "Choose a source conversation to compile more previews.";
+    const canCompile = Boolean(enabled && state.selectedVersion && state.selectedProvider !== "markdown");
+    $("compile-conversation").disabled = review.busy || !canCompile;
+    $("suggest-conversation").hidden = !state.appleBankAsk || !canCompile;
+    $("suggest-conversation").disabled = review.busy || !canCompile;
+    $("compile-context").textContent = state.selectedProvider === "markdown"
+      ? "Propose an exact passage from the source note."
+      : state.selectedVersion
+        ? `Source: ${state.selectedTitle || "Untitled conversation"}`
+        : "Choose a source conversation to compile more previews.";
     $("bank-create-button").disabled = !enabled || review.busy;
     $("bank-create-name").disabled = !enabled || review.busy;
     $("account").disabled = review.busy;
@@ -557,6 +561,17 @@
   );
   $("compile-conversation").addEventListener("click", () =>
     run(compileSelected),
+  );
+  $("suggest-conversation").addEventListener("click", () =>
+    run(() => editing(async () => {
+      status("Checking up to 15 source turns on this Mac…");
+      const result = await mutation("/api/review/suggest", { version: state.selectedVersion });
+      $("candidate-status").value = "pending";
+      review.candidate = null;
+      renderCandidate();
+      await loadCandidates(true);
+      status(`Checked ${result.inspected} source turns. Added ${result.proposed} pending passages. ${result.complete ? "Reached the end of this conversation." : "Choose Find passages again to continue."}`);
+    })),
   );
   $("find-conversation").addEventListener("click", () => showView("archive"));
   $("candidate-status").addEventListener("change", () => {

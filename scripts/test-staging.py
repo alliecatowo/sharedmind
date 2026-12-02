@@ -37,6 +37,14 @@ def check_schema_patterns(schema):
                 check_schema_patterns(child)
 
 
+def mcp_response_metadata(response):
+    mime = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+    ray = response.headers.get("CF-Ray", "").strip()
+    mime = mime if re.fullmatch(r"[a-z0-9_.+-]{1,48}/[a-z0-9_.+-]{1,48}", mime) else "unknown"
+    ray = ray if re.fullmatch(r"[0-9a-fA-F]{12,40}(?:-[A-Z0-9]{3,6})?", ray) else "unknown"
+    return f"HTTP {response.code}, content type {mime}, CF-Ray {ray}"
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -85,6 +93,16 @@ class Client:
             r = self.http.open(req, timeout=65)
         except HTTPError as e:
             r = e
+        if path == "/mcp":
+            serving = r.headers.get("X-SharedMind-Version")
+            previous = getattr(self, "mcp_version", None)
+            if not serving or (previous and serving != previous):
+                metadata = mcp_response_metadata(r)
+                r.close()
+                if not serving:
+                    raise RuntimeError(f"MCP response lacked the serving Worker version ({metadata}).")
+                raise RuntimeError(f"MCP serving Worker version changed ({metadata}).")
+            self.mcp_version = serving
         content = r.read().decode()
         if r.code not in expected:
             detail = (
@@ -276,19 +294,34 @@ def verify_vault(owner, peer, connection_id):
         assert set(entry) == {"recordId", "title", "text", "source", "updatedAt"}
         peer_export = peer.request("/api/memories/export")[1]
         assert mid not in {v["recordId"] for v in peer_export["memories"]}
+        preview = "/api/connections/" + connection_id + "/outgoing-memories/connection"
+        titles = owner.request(preview)[1]["disclosures"]
+        assert any(item["id"] == mid and item["title"] == body["title"] and "text" not in item for item in titles)
+        assert owner.request(preview + "/" + mid)[1]["disclosure"]["text"] == body["text"]
+        peer.request(preview + "/" + mid, expected=(404,))
+        assert owner.request(path + "/access-history")[1]["receipts"] == []
         assert owner.tool("get_my_memories", {"memoryId": mid})["memory"] == expected
         assert peer.tool("get_shared_memories", peer_args)["memory"] == expected
         assert peer.request("/api/connections/" + connection_id + "/shared-memories/" + mid)[1]["memory"] == expected
+        receipts = owner.request(path + "/access-history")[1]["receipts"]
+        assert sorted((r["scope"], r["channel"]) for r in receipts) == [
+            ("connection", "assistant"), ("connection", "website"), ("owner_assistant", "assistant")
+        ]
+        assert all(r["returnedAt"].endswith("Z") and marker not in json.dumps(r) for r in receipts)
+        peer.request(path + "/access-history", expected=(404,))
+        assert owner.request(preview + "/" + mid)[1]["disclosure"]["text"] == body["text"]
+        assert len(owner.request(path + "/access-history")[1]["receipts"]) == len(receipts)
         edited = owner.request(path, {
             "revision": granted["revision"], "title": body["title"], "text": "Revised privately.",
         }, method="PATCH")[1]["memory"]
         assert not edited["assistantAccess"] and not edited["sharedConnectionIds"]
+        owner.request(preview + "/" + mid, expected=(404,))
         denied(owner, "get_my_memories", {"memoryId": mid})
         denied(peer, "get_shared_memories", peer_args)
     finally:
         owner.request(path, method="DELETE")
     owner.request(path, expected=(404,))
-    print("Verified private import, idempotent save, exact grants, read protection after edit, and deletion.", flush=True)
+    print("Verified private import, owner preview without receipts, three scoped authorized return receipts, withdrawal on edit, and deletion.", flush=True)
 
 
 def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
@@ -337,7 +370,7 @@ def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
     print("Exchange-only attachment, exact read, owner export isolation, and revocation passed for the synthetic exchange.", flush=True)
 
 
-def main():
+def main(existing_exchange=False, check_memory_access=False):
     creds = json.loads(
         Path(
             os.getenv(
@@ -345,14 +378,20 @@ def main():
             )
         ).read_text()
     )
-    fixture = json.loads(
-        Path(
-            os.getenv("SHAREDMIND_RECEIVER_SECRETS", ROOT / ".sharedmind/receiver.json")
-        ).read_text()
-    )
     a, b = Client(), Client()
     a.login(creds["PROBE_CREDENTIAL_A"], "probe-alpha")
     b.login(creds["PROBE_CREDENTIAL_B"], "probe-beta")
+    try:
+        check_protocol(a, b, existing_exchange, check_memory_access)
+    finally:
+        for side in (a, b):
+            side.request("/api/auth/disconnect", {})
+            if getattr(side, "bearer", None):
+                side.assert_mcp_rejected()
+    print("Website disconnect checks passed.", flush=True)
+
+
+def check_protocol(a, b, existing_exchange, check_memory_access):
     _, client = a.request(
         "/oauth/register",
         {
@@ -389,6 +428,38 @@ def main():
     print(
         "Two independent probe sessions completed OAuth with S256. They discovered 18 tools and two events.",
         flush=True,
+    )
+    if existing_exchange and check_memory_access:
+        peer_id = b.tool("get_profile", {})["id"]
+        conn = next((c for c in a.request("/api/connections")[1]["connections"] if c["state"] == "active" and c["agentId"] == peer_id), None)
+        if not conn:
+            raise RuntimeError("The managed memory check requires an existing accepted probe connection.")
+        verify_vault(a, b, conn["id"])
+    if existing_exchange:
+        rows = a.tool("list_conversations", {})["conversations"]
+        previous = next((row for row in rows if row["direction"] == "outgoing" and row["state"] == "responded"), None)
+        if not previous:
+            raise RuntimeError("The probe pair needs a completed synthetic exchange for this read smoke.")
+        request = {"conversationId": previous["id"]}
+        notes = [host.tool("get_conversation", request)["conversation"]["messages"] for host in (a, b)]
+        assert any(m["kind"] == "response" and m["text"] for m in notes[0])
+        assert [(m["id"], m["text"]) for m in notes[0]] == [(m["id"], m["text"]) for m in notes[1]]
+        for host in (a, b):
+            host.tool("get_exchange_memories", request)
+        for host in (a, b):
+            headers, error = host.request("/local-reply?exchange=" + previous["id"], expected=(404,))
+            assert headers.get("X-SharedMind-Version") == host.mcp_version
+            assert error["error"]["code"] == "not_found"
+            _, error = host.request("/local-reply/exchange", expected=(401,))
+            assert error["error"]["code"] == "local_grant_required"
+        assert a.mcp_version == b.mcp_version
+        print("Verified that the deployed local-reply routes reject a finished exchange and require their own grant.", flush=True)
+        print("Verified the existing released exchange from both owners and its scoped attachment listing on Worker " + a.mcp_version, flush=True)
+        return
+    fixture = json.loads(
+        Path(
+            os.getenv("SHAREDMIND_RECEIVER_SECRETS", ROOT / ".sharedmind/receiver.json")
+        ).read_text()
     )
     conns = a.request("/api/connections")[1]["connections"]
     peer = b.tool("get_profile", {})
@@ -519,14 +590,18 @@ def main():
         b.request(
             "/api/connections/" + conn["id"] + "/policy", old_policy, method="PATCH"
         )
-    try:
-        verify_revocation(a, b)
-    finally:
-        for side in (a, b):
-            side.request("/api/auth/disconnect", {})
-            side.assert_mcp_rejected()
-    print("Subscription cleanup and website disconnect checks passed.", flush=True)
+    verify_revocation(a, b)
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--existing-exchange", action="store_true",
+                        help="Inspect an already released staging exchange with both dedicated probes. Skips sending and subscription changes.")
+    parser.add_argument("--check-memory-access", action="store_true",
+                        help="With --existing-exchange, create and delete one fictional private note to verify current grants, receipts and owner previews.")
+    args = parser.parse_args()
+    if args.check_memory_access and not args.existing_exchange:
+        parser.error("--check-memory-access is the optional note check for --existing-exchange")
+    main(args.existing_exchange, args.check_memory_access)

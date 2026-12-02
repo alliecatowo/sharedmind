@@ -21,6 +21,7 @@ from sqlcipher3 import dbapi2 as sql
 
 from .database import BLOCK, SnapshotReader, VaultError, open_vault, write_transaction
 from .ingest import import_seekable
+from .markdown_source import MAX_NOTE_BYTES
 from .provider_sources import PROVIDERS
 from .viewer import SESSION_SECONDS, _Handler
 
@@ -68,7 +69,7 @@ class Upload:
             raise StopImport("Import cancelled. This file was not saved.")
         if time.monotonic() >= self.deadline:
             raise StopImport(
-                "The local import took too long. Try again or use the CLI for a large export."
+                "The local import reached its time limit. Try again or use the CLI for a large export."
             )
 
     def progress_interrupt(self) -> int:
@@ -88,11 +89,13 @@ class Upload:
         }
 
 
-def _filename(name) -> str:
+def _filename(name, provider=None) -> str:
     if (
         not isinstance(name, str)
         or not 1 <= len(name) <= 255
-        or not name.casefold().endswith((".json", ".zip"))
+        or not name.casefold().endswith(
+            (".md", ".zip") if provider == "markdown" else (".json", ".zip")
+        )
         or "/" in name
         or "\\" in name
         or name in (".", "..")
@@ -102,7 +105,8 @@ def _filename(name) -> str:
         )
     ):
         raise RequestProblem(
-            400, "Select a ZIP or JSON export with a regular filename."
+            400,
+            "Select the chosen source's ZIP, JSON, or Markdown file with a regular filename.",
         )
     return name
 
@@ -211,7 +215,7 @@ class ImportServer(ThreadingHTTPServer):
                 raise RequestProblem(
                     400, "Confirm only the selected file names and sizes."
                 )
-            name = _filename(item["name"])
+            name = _filename(item["name"], provider)
             size = item["size"]
             if type(size) is not int or not 1 <= size <= MAX_BYTES:
                 raise RequestProblem(
@@ -377,6 +381,7 @@ class ImportHandler(_Handler):
                         "account": self.server.account,
                         "maxBytes": MAX_BYTES,
                         "maxFiles": MAX_FILES,
+                        "markdownMaxNoteBytes": MAX_NOTE_BYTES,
                     },
                 )
             elif path.startswith("/api/status/"):

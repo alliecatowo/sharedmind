@@ -72,9 +72,15 @@ def search(
         "system",
         "developer",
         "activity",
+        "note",
     ):
         raise VaultError("Choose a supported message role.")
-    if provider is not None and provider not in ("chatgpt", "claude", "gemini"):
+    if provider is not None and provider not in (
+        "chatgpt",
+        "claude",
+        "gemini",
+        "markdown",
+    ):
         raise VaultError("Choose a supported source provider.")
 
     prefix, version_table, initial_binds = "", "latest_versions", []

@@ -62,6 +62,8 @@ def main():
             "--locked",
             "--project",
             VAULT,
+            "--extra",
+            "mcp",
             "--with",
             "pyinstaller==6.22.3",
             "python",
@@ -79,6 +81,10 @@ def main():
             build,
             "--collect-data",
             "sharedmind_vault",
+            "--collect-data",
+            "jsonschema_specifications",
+            "--recursive-copy-metadata",
+            "mcp",
             "--collect-submodules",
             "ijson.backends",
             "--exclude-module",
@@ -95,6 +101,8 @@ def main():
             "--locked",
             "--project",
             VAULT,
+            "--extra",
+            "mcp",
             "--with",
             "pyinstaller==6.22.3",
             "python",
@@ -111,6 +119,27 @@ def main():
             "-o",
             mac / "SharedMindVault",
         )
+        helpers = contents / "Helpers"
+        helpers.mkdir()
+        for name in ("select_memory", "propose_memory"):
+            helper = helpers / name
+            run(
+                "xcrun",
+                "swiftc",
+                "-O",
+                "-parse-as-library",
+                VAULT / "sharedmind_vault" / "native" / (name + ".swift"),
+                "-o",
+                helper,
+            )
+            run(
+                "/usr/bin/codesign",
+                "--force",
+                "--sign",
+                "-",
+                "--timestamp=none",
+                helper,
+            )
         iconset = build / "Vault.iconset"
         iconset.mkdir()
         image = ROOT / "apps" / "web" / "public" / "sharedmind.png"

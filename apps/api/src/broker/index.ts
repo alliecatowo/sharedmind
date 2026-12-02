@@ -13,6 +13,7 @@ import {
 } from './contracts';
 import type { BrokerEnv } from './db';
 import { disclosureScope, getOutgoingMemoryDisclosure, listOutgoingMemoryDisclosures } from './disclosure-preview';
+import { localReplyAction } from './local-reply-grants';
 import {
   cancelConversation, decideApproval, getConversation, getMessage, listApprovals, listConversations, listInbox, sendRequest,
   sendSetupTest, submitResponse,
@@ -236,9 +237,13 @@ export function createBrokerRoutes() {
   }));
   app.get('/inbox', async (c) => c.json({ inbox: await listInbox(c.env, c.get('userId')) }));
   app.get('/conversations', async (c) => c.json({ conversations: await listConversations(c.env, c.get('userId')) }));
-  app.get('/conversations/:id', async (c) => c.json({
-    conversation: await getConversation(c.env, c.get('userId'), parse(uid, c.req.param('id'))),
-  }));
+  app.get('/conversations/:id', async (c) => {
+    const id = parse(uid, c.req.param('id'));
+    const userId = c.get('userId');
+    const conversation = await getConversation(c.env, userId, id);
+    const localReply = conversation.direction === 'incoming' ? await localReplyAction(c.env, userId, id) : null;
+    return c.json({ conversation, localReply });
+  });
   app.get('/conversations/:id/plan', async (c) => c.json(await getExchangePlan(
     c.env, { userId: c.get('userId'), sessionId: c.get('sessionId') }, parse(uid, c.req.param('id')),
   )));
