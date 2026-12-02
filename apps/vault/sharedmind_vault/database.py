@@ -13,23 +13,39 @@ from sqlcipher3 import dbapi2 as sql
 
 BLOCK = 1024 * 1024
 APPLICATION_ID = 0x534D5641
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
-_SCHEMA = """
+_SNAPSHOTS = """
 CREATE TABLE snapshots (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, digest TEXT NOT NULL, filename TEXT NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, provider TEXT NOT NULL DEFAULT 'chatgpt', digest TEXT NOT NULL, filename TEXT NOT NULL,
   byte_size INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  report TEXT NOT NULL DEFAULT '{}', UNIQUE(account,digest)
+  report TEXT NOT NULL DEFAULT '{}', UNIQUE(account,provider,digest)
 );
+"""
+_VERSIONS = """
+CREATE TABLE versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, provider TEXT NOT NULL DEFAULT 'chatgpt', conversation TEXT NOT NULL, digest TEXT NOT NULL,
+  title TEXT NOT NULL, updated_at TEXT, current_node TEXT,
+  UNIQUE(account,provider,conversation,digest)
+);
+"""
+_LATEST = """
+CREATE VIEW latest_versions AS
+SELECT account,provider,conversation,version FROM (
+ SELECT v.account,v.provider,v.conversation,a.version,row_number() OVER (
+  PARTITION BY v.account,v.provider,v.conversation ORDER BY a.snapshot DESC,a.member DESC,a.ordinal DESC
+ ) AS recency FROM appearances a JOIN versions v ON v.id=a.version
+) WHERE recency=1;
+"""
+
+_SCHEMA = (
+    _SNAPSHOTS
+    + _VERSIONS
+    + """
 CREATE TABLE source_blocks (
   snapshot INTEGER NOT NULL REFERENCES snapshots ON DELETE CASCADE,
   ordinal INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(snapshot,ordinal)
 ) WITHOUT ROWID;
-CREATE TABLE versions (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, conversation TEXT NOT NULL, digest TEXT NOT NULL,
-  title TEXT NOT NULL, updated_at TEXT, current_node TEXT,
-  UNIQUE(account,conversation,digest)
-);
 CREATE TABLE appearances (
   snapshot INTEGER NOT NULL REFERENCES snapshots ON DELETE CASCADE, member TEXT NOT NULL,
   ordinal INTEGER NOT NULL, version INTEGER NOT NULL REFERENCES versions,
@@ -62,13 +78,9 @@ CREATE TABLE proposals (
   FOREIGN KEY(version,rules) REFERENCES compilations(version,rules) ON DELETE CASCADE
 );
 CREATE INDEX proposals_for_review ON proposals(version,rules,review);
-CREATE VIEW latest_versions AS
-SELECT account,conversation,version FROM (
- SELECT v.account,v.conversation,a.version,row_number() OVER (
-  PARTITION BY v.account,v.conversation ORDER BY a.snapshot DESC,a.member DESC,a.ordinal DESC
- ) AS recency FROM appearances a JOIN versions v ON v.id=a.version
-) WHERE recency=1;
 """
+    + _LATEST
+)
 
 
 class VaultError(Exception):
@@ -124,11 +136,16 @@ def open_vault(path: Path, passphrase: str, *, create=False, readonly=False):
                 + BANK_SCHEMA
                 + f"\nPRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
             )
-        elif (
-            app != APPLICATION_ID
-            or db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION
-        ):
-            raise VaultError("This file is not a supported SharedMind local vault.")
+        else:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if app != APPLICATION_ID or version not in (1, SCHEMA_VERSION):
+                raise VaultError("This file is not a supported SharedMind local vault.")
+            if version == 1:
+                if readonly:
+                    raise VaultError(
+                        "Open this earlier vault with the snapshots command to upgrade it, then retry."
+                    )
+                _upgrade_provider_tables(db)
         initialized = True
         yield db
     finally:
@@ -148,6 +165,80 @@ def write_transaction(db):
         raise
     else:
         db.commit()
+
+
+def _upgrade_provider_tables(db):
+    """Upgrade the original single-provider metadata without rewriting encrypted source blocks."""
+    from sqlite3 import complete_statement
+
+    from .banks import BANK_SCHEMA
+
+    db.execute("PRAGMA foreign_keys=OFF")
+    db.execute("PRAGMA legacy_alter_table=ON")
+    try:
+        with write_transaction(db):
+            if db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+                return
+            triggers = [
+                row[0]
+                for row in db.execute(
+                    "SELECT sql FROM sqlite_schema WHERE type='trigger' AND tbl_name IN ('snapshots','versions')"
+                )
+            ]
+            db.execute("DROP VIEW latest_versions")
+            for table, ddl, columns in (
+                (
+                    "snapshots",
+                    _SNAPSHOTS,
+                    "id,account,digest,filename,byte_size,imported_at,report",
+                ),
+                (
+                    "versions",
+                    _VERSIONS,
+                    "id,account,conversation,digest,title,updated_at,current_node",
+                ),
+            ):
+                old_high = db.execute(
+                    "SELECT seq FROM sqlite_sequence WHERE name=?", (table,)
+                ).fetchone()
+                db.execute(
+                    ddl.replace(
+                        "CREATE TABLE " + table, "CREATE TABLE next_" + table, 1
+                    )
+                )
+                db.execute(
+                    f"INSERT INTO next_{table} ({columns}) SELECT {columns} FROM {table}"
+                )
+                db.execute(f"DROP TABLE {table}")
+                db.execute(f"ALTER TABLE next_{table} RENAME TO {table}")
+                if old_high is not None:
+                    db.execute(
+                        "UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name=?",
+                        (old_high[0], table),
+                    )
+            db.execute(_LATEST)
+            if db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='memory_banks'"
+            ).fetchone():
+                for trigger in triggers:
+                    db.execute(trigger)
+            else:
+                statement = ""
+                for line in BANK_SCHEMA.splitlines(keepends=True):
+                    statement += line
+                    if complete_statement(statement):
+                        db.execute(statement)
+                        statement = ""
+                for trigger in triggers:
+                    db.execute(trigger)
+            if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise VaultError(
+                    "Could not upgrade the vault because a source reference is inconsistent."
+                )
+            db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    finally:
+        db.execute("PRAGMA legacy_alter_table=OFF")
+        db.execute("PRAGMA foreign_keys=ON")
 
 
 class SnapshotReader(io.RawIOBase):

@@ -80,6 +80,7 @@ export function parseMemoryImport(
     speaker: string,
     reference: string,
     at?: unknown,
+    portableLabel?: string,
   ) => {
     const value = text
       .replace(/\r\n?/g, "\n")
@@ -118,8 +119,8 @@ export function parseMemoryImport(
         speaker,
         source: {
           kind: "import",
-          label,
-          reference: clean(`${reference};part:${part}`, 200),
+          label: portableLabel ?? label,
+          reference: portableLabel && part === 1 ? reference : clean(`${reference};part:${part}`, 200),
           ...(date(at) ? { capturedAt: date(at) } : {}),
         },
       });
@@ -290,19 +291,27 @@ export function parseMemoryImport(
         "Gemini support reads only plain title/time entries marked Gemini Apps, Gemini, or Bard. It does not reconstruct conversations, HTML, media, or response bodies. Entries may include activity labels; edit before saving.",
       );
     } else {
+      const envelope = object(data).format;
+      const fromVault = envelope === "sharedmind.reviewed-memories.v1" || envelope === "sharedmind.memory-bank.v1";
+      const fromLibrary = envelope === "sharedmind.memory-library.v1";
       for (const [i, raw] of list.entries()) {
         const entry = object(raw);
         if (typeof entry.title !== "string" || typeof entry.text !== "string")
           throw new Error(
             `JSON entry ${i + 1} must have string title and text fields.`,
           );
-        add(
-          entry.title,
-          entry.text,
-          "Unspecified",
-          `entry:${i + 1}`,
-          entry.capturedAt,
-        );
+        if (fromVault && /^evidence_[a-f0-9]{64}$/.test(str(entry.candidateId))) {
+          add(entry.title, entry.text, "Reviewed memory", str(entry.candidateId), entry.reviewedAt, "SharedMind local vault");
+        } else if (fromLibrary && /^[0-9a-f-]{36}$/i.test(str(entry.recordId))) {
+          const source = object(entry.source);
+          const singleLine = (value: unknown, max: number) =>
+            typeof value === "string" && value.length <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) ? value.trim() : "";
+          const label = source.kind === "import" && singleLine(source.label, 120);
+          const reference = label && singleLine(source.reference, 200);
+          add(entry.title, entry.text, "Saved memory", reference || `note:${entry.recordId}`, source.capturedAt, label || "SharedMind memory library");
+        } else {
+          add(entry.title, entry.text, "Unspecified", `entry:${i + 1}`, entry.capturedAt);
+        }
       }
     }
   }

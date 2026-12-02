@@ -7,6 +7,7 @@ from pathlib import Path
 from sqlcipher3 import dbapi2 as sql
 
 from .database import (
+    SCHEMA_VERSION,
     VaultError,
     encode,
     export_snapshot,
@@ -40,6 +41,10 @@ def arguments():
         help="Read one passphrase line from standard input for automation.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+    demo = sub.add_parser(
+        "demo", help="Open a temporary example with two fictional conversations."
+    )
+    demo.add_argument("--no-open", action="store_true")
     sub.add_parser("init", help="Create a new encrypted vault.")
     imp = sub.add_parser(
         "import",
@@ -50,6 +55,14 @@ def arguments():
         "--account",
         default="personal",
         help="Private label to distinguish source accounts.",
+    )
+    imp.add_argument(
+        "--provider", choices=("chatgpt", "claude", "gemini"), default="chatgpt"
+    )
+    imp.add_argument(
+        "--allow-multi-product",
+        action="store_true",
+        help="Capture every byte of a mixed Google Takeout ZIP locally, including other products.",
     )
     imp.add_argument("--index-mib", type=int, default=DEFAULT_INDEX_BYTES // (1024**2))
     sub.add_parser("snapshots", help="List saved files and coverage reports.")
@@ -72,7 +85,13 @@ def arguments():
     q = sub.add_parser(
         "show", help="Retrieve the original mapping node and snapshot location."
     )
-    q.add_argument("ref")
+    q.add_argument(
+        "ref",
+        help="A local source ref or an evidence ID from a reviewed memory export.",
+    )
+    q.add_argument(
+        "--account", default="personal", help="Account label for an evidence ID."
+    )
     q = sub.add_parser("export", help="Recover the exact original file to a new path.")
     q.add_argument("snapshot", type=int)
     q.add_argument("output", type=Path)
@@ -104,6 +123,11 @@ def arguments():
     )
     q.add_argument("--account", default="personal")
     q = sub.add_parser("browse", help="Open a session-only, local source viewer.")
+    q.add_argument(
+        "--review",
+        action="store_true",
+        help="Enable account-confirmed local review actions in this session.",
+    )
     q.add_argument(
         "--no-open",
         action="store_true",
@@ -161,11 +185,18 @@ def execute(db, args):
 
         return execute_bank(db, args)
     if command == "init":
-        return {"vault": str(args.vault), "schema": 1}
+        return {"vault": str(args.vault), "schema": SCHEMA_VERSION}
     if command == "import":
         if args.file.is_file() and args.vault.samefile(args.file):
             raise VaultError("Choose an export file as the source.")
-        return import_file(db, args.file, args.account, args.index_mib * 1024**2)
+        return import_file(
+            db,
+            args.file,
+            args.account,
+            args.index_mib * 1024**2,
+            provider=args.provider,
+            allow_multi_product=args.allow_multi_product,
+        )
     if command == "snapshots":
         return list_snapshots(db)
     if command == "conversations":
@@ -182,6 +213,10 @@ def execute(db, args):
             args.include_hidden,
         )
     if command == "show":
+        if args.ref.startswith("evidence_"):
+            from .review import candidate_evidence
+
+            return candidate_evidence(db, args.account, args.ref)
         return read_evidence(db, args.ref)
     if command == "export":
         export_snapshot(db, args.snapshot, args.output)
@@ -208,6 +243,7 @@ def execute(db, args):
                 info["filename"],
                 info["account"],
                 args.index_mib * 1024**2,
+                provider=info["provider"],
             )
             db.execute(
                 "UPDATE snapshots SET report=? WHERE id=?",
@@ -256,6 +292,19 @@ def main(argv=None):
     args = arguments().parse_args(argv)
     args.vault = args.vault.expanduser()
     try:
+        if args.command == "demo":
+            from .demo import run_demo
+
+            run_demo(open_browser=not args.no_open)
+            return 0
+        if args.command == "bank" and args.bank_command in (
+            "serve",
+            "connect",
+            "attach",
+        ):
+            from .bank_mcp import run_bank_mcp
+
+            return run_bank_mcp(args)
         if args.passphrase_stdin:
             secret = sys.stdin.readline().rstrip("\r\n")
         elif sys.stdin.isatty():
@@ -266,14 +315,14 @@ def main(argv=None):
             raise VaultError(
                 "Use a terminal for the passphrase, or provide it via --passphrase-stdin."
             )
-        with open_vault(args.vault, secret, create=args.command == "init") as db:
-            if args.command != "browse":
-                print(json.dumps(execute(db, args), ensure_ascii=False, indent=2))
-                return 0
-        from .viewer import serve
+        if args.command == "browse":
+            from .viewer import serve
 
-        serve(args.vault, secret, open_browser=not args.no_open)
-        return 0
+            serve(args.vault, secret, open_browser=not args.no_open, review=args.review)
+            return 0
+        with open_vault(args.vault, secret, create=args.command == "init") as db:
+            print(json.dumps(execute(db, args), ensure_ascii=False, indent=2))
+            return 0
     except (VaultError, OSError, sql.Error, ValueError) as e:
         print(f"Vault error: {e}", file=sys.stderr)
         return 1

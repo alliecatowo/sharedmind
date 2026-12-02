@@ -544,7 +544,7 @@ function FormatHelp({ format }: { format: ImportFormat }) {
             }
           </code>
           , or an object with a memories array. Optional capturedAt must be an
-          ISO timestamp. Other fields are ignored.
+          ISO timestamp. SharedMind vault, bank and library exports retain their memory references. Every selection is saved privately.
         </p>
       )}
       {format === "csv" && (

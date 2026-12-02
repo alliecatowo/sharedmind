@@ -2,11 +2,12 @@
 
 import json
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 
 from .compiler import RULES_VERSION, CompileMessage, compile_messages
 from .database import VaultError, encode, new_output, write_transaction
-from .query import conversation_nodes, evidence_ref
+from .query import conversation_nodes, evidence_ref, read_evidence
 
 
 def compile_version(db, account, version):
@@ -53,6 +54,36 @@ def compile_and_store(db, account, version):
             ),
         )
     return outcome
+
+
+def candidate_evidence(db, account, candidate_id):
+    row = db.execute(
+        "SELECT p.kind,p.quote,p.source,p.review,p.rules FROM proposals p JOIN versions v ON v.id=p.version "
+        "WHERE p.id=? AND v.account=?",
+        (candidate_id, account),
+    ).fetchone()
+    if row is None:
+        raise VaultError("Candidate not found in this account.")
+    source = json.loads(row["source"])
+    evidence = read_evidence(db, source["ref"])
+    message = evidence["body"]
+    excerpt = message[source["start"] : source["end"]]
+    if (
+        excerpt != row["quote"]
+        or sha256(excerpt.encode()).hexdigest() != source["quote_sha256"]
+        or sha256(message.encode()).hexdigest() != source["message_sha256"]
+    ):
+        raise VaultError("The stored quote no longer matches its source fingerprint.")
+    return {
+        "id": candidate_id,
+        "kind": row["kind"],
+        "quote": excerpt,
+        "review": row["review"],
+        "rules": row["rules"],
+        "source": source,
+        "evidence": evidence,
+        "verified": True,
+    }
 
 
 def compile_account(db, account, force=False):
@@ -131,8 +162,8 @@ def decide(db, account, candidate_id, decision, title=None, text=None):
 def export_reviewed(db, account, output: Path):
     rows = db.execute(
         """
-        SELECT p.id,p.kind,p.quote,p.source,p.edited_title,p.edited_text,p.reviewed_at,v.title
-        FROM proposals p JOIN latest_versions l ON l.version=p.version JOIN versions v ON v.id=l.version
+        SELECT p.id,p.kind,p.quote,p.source,p.edited_title,p.edited_text,p.reviewed_at
+        FROM proposals p JOIN latest_versions l ON l.version=p.version
         WHERE l.account=? AND p.rules=? AND p.review='kept' ORDER BY p.version,p.rowid
     """,
         (account, RULES_VERSION),
@@ -143,7 +174,7 @@ def export_reviewed(db, account, output: Path):
         for r in rows:
             item = {
                 "title": r["edited_title"]
-                or (r["kind"].replace("_", " ").title() + " · " + r["title"])[:100],
+                or r["kind"].replace("_", " ").title(),
                 "text": r["edited_text"] or r["quote"],
                 "candidateId": r["id"],
                 "source": json.loads(r["source"]),

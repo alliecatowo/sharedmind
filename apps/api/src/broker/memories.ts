@@ -46,7 +46,7 @@ const ownerColumns = `m.id, m.ciphertext, m.revision, m.created_at, m.updated_at
   WHERE s.memory_id = m.id AND m.owner_user_id IN (k.user_a_id, k.user_b_id)
 ) AS shared_ids`;
 
-async function readContent(env: MemoryEnv, row: SharedMemoryRow): Promise<Content> {
+async function readContent(env: MemoryEnv, row: Pick<SharedMemoryRow, 'id' | 'ciphertext'>): Promise<Content> {
   return content.parse(JSON.parse(await decrypt(env.CONTENT_KEY, 'memory:' + row.id, row.ciphertext)));
 }
 
@@ -70,6 +70,17 @@ export async function listMemories(env: MemoryEnv, userId: string) {
     ORDER BY m.created_at DESC, m.id
   `).bind(userId).all<MemoryRow>();
   return Promise.all(results.map(async row => ownerSummary(row, await readContent(env, row))));
+}
+
+export async function exportMemoryLibrary(env: MemoryEnv, userId: string) {
+  const { results } = await env.DB.prepare(`
+    SELECT id,ciphertext,updated_at FROM memories WHERE owner_user_id=? AND retention_at>unixepoch()
+    ORDER BY created_at,id
+  `).bind(userId).all<{ id: string; ciphertext: string; updated_at: number }>();
+  const memories = await Promise.all(results.map(async row => ({
+    ...(await readContent(env, row)), recordId: row.id, updatedAt: date(row.updated_at),
+  })));
+  return { format: 'sharedmind.memory-library.v1', memories };
 }
 
 export async function getMemory(env: MemoryEnv, userId: string, id: string) {

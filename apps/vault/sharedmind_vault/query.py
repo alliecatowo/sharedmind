@@ -16,7 +16,7 @@ def list_snapshots(db):
     return [
         {**dict(row), "report": json.loads(row["report"])}
         for row in db.execute(
-            "SELECT id,account,digest AS sha256,filename,byte_size,imported_at,report FROM snapshots ORDER BY id DESC"
+            "SELECT id,account,provider,digest AS sha256,filename,byte_size,imported_at,report FROM snapshots ORDER BY id DESC"
         )
     ]
 
@@ -27,7 +27,7 @@ def list_conversations(db, account, limit=20, offset=0):
     return [
         dict(r)
         for r in db.execute(
-            "SELECT v.id AS version,v.conversation,v.title,v.updated_at,v.current_node,v.digest "
+            "SELECT v.id AS version,v.provider,v.conversation,v.title,v.updated_at,v.current_node,v.digest "
             "FROM latest_versions l JOIN versions v ON l.version=v.id WHERE l.account=? "
             "ORDER BY v.updated_at IS NULL,v.updated_at DESC,v.conversation LIMIT ? OFFSET ?",
             (account, limit, offset),
@@ -46,7 +46,7 @@ def search(
     fts = " AND ".join('"' + word + '"' for word in terms)
     result = db.execute(
         """
-        SELECT v.title,v.conversation,v.id AS version,v.digest,n.node,n.speaker AS role,
+        SELECT v.title,v.provider,v.conversation,v.id AS version,v.digest,n.node,n.speaker AS role,
                n.active,n.visible,n.created_at,snippet(body_index,0,'[',']','…',22) AS excerpt
         FROM body_index JOIN nodes n ON n.id=body_index.rowid
         JOIN versions v ON v.id=n.version JOIN latest_versions latest ON latest.version=v.id
@@ -73,7 +73,7 @@ def read_evidence(db, ref):
         )
     account, digest, node = unquote(parts[1]), parts[2], unquote(parts[3])
     row = db.execute(
-        "SELECT v.id AS version,v.conversation,v.title,n.* FROM nodes n JOIN versions v ON v.id=n.version "
+        "SELECT v.id AS version,v.provider,v.conversation,v.title,n.* FROM nodes n JOIN versions v ON v.id=n.version "
         "WHERE v.account=? AND v.digest=? AND n.node=?",
         (account, digest, node),
     ).fetchone()
@@ -97,7 +97,7 @@ def read_evidence(db, ref):
 
 def conversation_nodes(db, account, version):
     v = db.execute(
-        "SELECT id,account,conversation,digest,title,current_node FROM versions WHERE id=? AND account=?",
+        "SELECT id,account,provider,conversation,digest,title,current_node FROM versions WHERE id=? AND account=?",
         (version, account),
     ).fetchone()
     if v is None:
