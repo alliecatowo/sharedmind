@@ -286,7 +286,7 @@ const legal = {
       ],
       [
         "Your memory library",
-        "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. If you grant access, your connected assistant or the specific people you select can retrieve the title and text. Source details remain visible only to you. Editing resets sharing so you can review the new wording.",
+        "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. You can grant access to your connected assistant or to specific people, or attach an exact version to one exchange. The other participant and their connected assistant can read its title and text in that exchange. Source details remain visible only to you. Editing the wording clears grants and attachments.",
       ],
       [
         "Your local archive",

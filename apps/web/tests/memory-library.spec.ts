@@ -185,7 +185,7 @@ test("owner grants one reader, edits back to private, and confirms deletion", as
   await expect(peer.getByText("No memories shared with you")).toBeVisible();
 
   await row.click();
-  await expect(dialog.getByText("Private to you")).toBeVisible();
+  await expect(dialog.getByText("Private in library")).toBeVisible();
   await dialog.getByRole("button", { name: "Manage access" }).click();
   const assistant = dialog.getByRole("checkbox", { name: /My connected assistant/ });
   const chosenReader = dialog.getByRole("checkbox", { name: /Synthetic Peer/ });
@@ -220,11 +220,11 @@ test("owner grants one reader, edits back to private, and confirms deletion", as
   await shared.getByRole("button", { name: "Close", exact: true }).click();
 
   await dialog.getByRole("button", { name: "Edit", exact: true }).click();
-  await expect(dialog.getByText(/Editing returns this memory to private/)).toBeVisible();
+  await expect(dialog.getByText(/Changing the wording withdraws existing shares and exchange attachments/)).toBeVisible();
   await dialog.getByLabel("Memory", { exact: true }).fill(editedText);
   await save.click();
   await expect(dialog.getByText(editedText, { exact: true })).toBeVisible();
-  await expect(dialog.getByText("Private to you")).toBeVisible();
+  await expect(dialog.getByText("Private in library")).toBeVisible();
   expect(changes[2]).toEqual({
     method: "PATCH",
     body: { title, text: editedText, revision: "shared-revision" },

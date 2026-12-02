@@ -291,6 +291,52 @@ def verify_vault(owner, peer, connection_id):
     print("Verified private import, idempotent save, exact grants, read protection after edit, and deletion.", flush=True)
 
 
+def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
+    wording = "Synthetic exchange keepsake " + uuid.uuid4().hex
+    memory = owner.request("/api/memories", {
+        "title": "Synthetic exchange note",
+        "text": wording,
+        "source": {"kind": "manual"},
+    })[1]["memory"]
+    note_path = "/api/memories/" + memory["id"]
+    path = "/api/conversations/" + conversation_id + "/memory-attachments"
+    payload = {
+        "memoryId": memory["id"],
+        "revision": memory["revision"],
+        "idempotencyKey": uuid.uuid4().hex,
+    }
+    try:
+        attachment_id = owner.request(path, payload)[1]["attachmentId"]
+        retry = owner.request(path, payload)[1]
+        assert retry == {"attachmentId": attachment_id, "deduplicated": True}
+        args = {"conversationId": conversation_id, "attachmentId": attachment_id}
+        expected = {"id": attachment_id, "title": memory["title"], "text": wording}
+        assert peer.request(path + "/" + attachment_id)[1]["attachment"] == expected
+        assert peer.tool("get_exchange_memories", args)["attachment"] == expected
+        assert memory["id"] not in {
+            row["id"] for row in peer.tool("get_shared_memories", {"connectionId": connection_id})["memories"]
+        }
+        assert memory["id"] not in {row["id"] for row in owner.tool("get_my_memories", {})["memories"]}
+        headers, export = owner.request("/api/memories/export")
+        assert "attachment" in headers["Content-Disposition"]
+        assert export["format"] == "sharedmind.memory-library.v1"
+        assert next(row for row in export["memories"] if row["recordId"] == memory["id"]) == {
+            "recordId": memory["id"], "title": memory["title"], "text": wording,
+            "source": memory["source"], "updatedAt": memory["updatedAt"],
+        }
+        assert memory["id"] not in {
+            row["recordId"] for row in peer.request("/api/memories/export")[1]["memories"]
+        }
+        owner.request(path + "/" + attachment_id, method="DELETE")
+        peer.request(path + "/" + attachment_id, expected=(404,))
+        owner.request(path, payload, expected=(409,))
+        result = peer.rpc("tools/call", {"name": "get_exchange_memories", "arguments": args})
+        assert result.get("isError") and wording not in json.dumps(result)
+    finally:
+        owner.request(note_path, method="DELETE")
+    print("Exchange-only attachment, exact read, owner export isolation, and revocation passed for the synthetic exchange.", flush=True)
+
+
 def main():
     creds = json.loads(
         Path(
@@ -329,8 +375,8 @@ def main():
         )
         assert "events" in init["capabilities"]
         catalog = host.rpc("tools/list")["tools"]
-        assert len(catalog) == 17
-        assert {"search", "fetch", "get_my_memories", "get_shared_memories"}.issubset({tool["name"] for tool in catalog})
+        assert len(catalog) == 18
+        assert {"search", "fetch", "get_my_memories", "get_shared_memories", "get_exchange_memories"}.issubset({tool["name"] for tool in catalog})
         for tool in catalog:
             check_schema_patterns(tool["inputSchema"])
             check_schema_patterns(tool["outputSchema"])
@@ -341,7 +387,7 @@ def main():
             assert policy[0]["scopes"] == [scope]
         assert len(host.rpc("events/list")["events"]) == 2
     print(
-        "Two independent probe sessions completed OAuth with S256. They discovered 17 tools and two events.",
+        "Two independent probe sessions completed OAuth with S256. They discovered 18 tools and two events.",
         flush=True,
     )
     conns = a.request("/api/connections")[1]["connections"]
@@ -466,6 +512,7 @@ def main():
             f"Signed request acknowledged in {t1}s; human approval, signed response, and retrieval completed in {round(time.monotonic() - started, 1)}s total. No native ChatGPT execution in this test.",
             flush=True,
         )
+        verify_exchange_attachment(a, b, receipt["conversationId"], conn["id"])
     finally:
         for side, params in subscriptions:
             side.rpc("events/unsubscribe", params)

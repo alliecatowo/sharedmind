@@ -87,8 +87,8 @@ function MemoryForm({ memory, onSaved, onCancel }: EditProps) {
         />
       </div>
       <p className="text-sm text-muted-foreground">
-        {memory?.sharedConnectionIds.length || memory?.assistantAccess
-          ? "Editing returns this memory to private. You can share the new wording after saving."
+        {memory
+          ? "Changing the wording withdraws existing shares and exchange attachments. After saving, you can review the new wording and grant access again."
           : "Only you can see this memory until you grant access to your assistant or a connection."}
       </p>
       {error && <ErrorBox message={error} />}
@@ -313,7 +313,7 @@ export function MemoryDetail({
                         : " connections")
                     : m.assistantAccess
                       ? "Available to your assistant"
-                      : "Private to you"}
+                      : "Private in library"}
                   {m.assistantAccess && m.sharedConnectionIds.length > 0 && (
                     <small>Also available to your assistant</small>
                   )}
