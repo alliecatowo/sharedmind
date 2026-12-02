@@ -1,0 +1,16 @@
+node_modules/
+.pnpm-store/
+.next/
+out/
+coverage/
+.wrangler/
+.dev.vars*
+.env*
+!.env.example
+!.dev.vars.example
+.DS_Store
+playwright-report/
+test-results/
+dist/
+*.tsbuildinfo
+.sharedmind/

@@ -1,0 +1,2 @@
+# Generate your own local key with openssl rand -base64 32
+CONTENT_KEY=

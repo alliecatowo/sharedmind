@@ -1,0 +1,14 @@
+{
+  "name": "sharedmind",
+  "private": true,
+  "packageManager": "pnpm@12.18.0",
+  "engines": {"node": ">=24"},
+  "scripts": {
+    "build": "pnpm --filter ./apps/web build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm -r --if-present lint",
+    "test": "pnpm -r --if-present test",
+    "dev": "pnpm build && pnpm --filter ./apps/api dev",
+    "plugin": "python3 scripts/package-plugin.py"
+  }
+}
