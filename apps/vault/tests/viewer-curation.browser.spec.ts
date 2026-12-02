@@ -7,7 +7,7 @@ import AxeBuilder from "../../web/node_modules/@axe-core/playwright";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 
-async function launch(page: Page, editing: boolean, reconciliation = false) {
+async function launch(page: Page, editing: boolean, reconciliation = false, showAppleMethods = false) {
   const root = resolve(__dirname, "..");
   const child = spawn(
     join(root, ".venv", "bin", "python"),
@@ -41,6 +41,12 @@ async function launch(page: Page, editing: boolean, reconciliation = false) {
   page.on("request", (request) => {
     if (new URL(request.url()).origin !== origin) external.push(request.url());
   });
+  if (showAppleMethods) {
+    await page.route("**/api/capabilities", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), appleBankAsk: true } });
+    });
+  }
   await page.goto(url);
   await expect(page.getByRole("status")).toContainText("Local vault ready");
   await page
@@ -51,6 +57,58 @@ async function launch(page: Page, editing: boolean, reconciliation = false) {
   );
   return { child, origin, errors, external };
 }
+
+test("semantic bank lookup identifies its method, explains abstention and opens reviewed evidence", async ({ page }) => {
+  const { child, origin, errors, external } = await launch(page, false, false, true);
+  let allowResponse = () => {};
+  const firstResponse = new Promise<void>((resolve) => { allowResponse = resolve; });
+  try {
+    const lookup = await page.request.post(origin + "/api/bank-ask", {
+      headers: { Origin: origin },
+      data: { account: "Review account", name: "Large bank", question: "green tea", engine: "lookup" },
+    });
+    expect(lookup.ok()).toBe(true);
+    const [selected] = (await lookup.json()).memories;
+    let count = 0;
+    await page.route("**/api/bank-ask", async (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({
+        account: "Review account", name: "Large bank", engine: "apple-semantic",
+      });
+      const first = ++count === 1;
+      if (first) await firstResponse;
+      await route.fulfill({ json: {
+        status: first ? "no_semantic_candidates" : "selected",
+        engine: "apple-semantic", memories: first ? [] : [selected],
+      } });
+    });
+    await page.getByRole("button", { name: "Review and banks", exact: true }).click();
+    await page.getByLabel("Inspect a named bank", { exact: true }).selectOption("Large bank");
+    const method = page.getByLabel("Local method", { exact: true });
+    const question = page.getByLabel("Question for this bank", { exact: true });
+    const submit = page.getByRole("button", { name: "Ask this bank", exact: true });
+    const status = page.locator("#bank-ask-status");
+    await expect(method).toHaveValue("lookup");
+    await expect(method).toContainText("English paraphrase matching (Apple Intelligence)");
+    await method.selectOption("apple-semantic");
+    await question.fill("How should the exhibit be presented?");
+    await submit.click();
+    await expect(status).toContainText("Matching English paraphrases inside Large bank");
+    await expect(submit).toBeDisabled();
+    allowResponse();
+    await expect(status).toContainText("found no options in this bank");
+    await expect(submit).toBeEnabled();
+    await question.fill("What warm drink do I like?");
+    await submit.click();
+    await expect(status).toContainText("Check that it answers your question");
+    await page.getByRole("button", { name: "Inspect reviewed source", exact: true }).click();
+    await expect(page.locator("#candidate-detail")).toContainText("I prefer green tea.");
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    allowResponse();
+    child.kill("SIGINT");
+  }
+});
 
 test("import comparison previews both versions and requires explicit local review before carrying wording", async ({ page }) => {
   const { child, errors, external } = await launch(page, true, true);
@@ -343,7 +401,7 @@ test("curation preserves Unicode source offsets and speaker, fences stale edits,
       .getByRole("button", { name: "Ask this bank", exact: true })
       .click();
     await expect(page.locator("#bank-ask-status")).toContainText(
-      "matching saved wordings",
+      "matching saved notes",
     );
     await expect(
       page.locator("#bank-answer .history-wording").first(),

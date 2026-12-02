@@ -29,8 +29,12 @@ func unitLength(_ vector: [Double]) -> Double { sqrt(vector.reduce(0) { $0 + $1 
         for page in requests {
             guard page.question.count <= 800, page.entries.count <= 64,
                   page.entries.allSatisfy({ $0.count <= 4200 }) else { exit(2) }
-            guard let model, let query = model.vector(for: page.question) else {
+            guard let model else {
                 answers.append(Ranking(available: false, revision: 0, similarities: []))
+                continue
+            }
+            guard let query = model.vector(for: page.question) else {
+                answers.append(Ranking(available: true, revision: model.revision, similarities: page.entries.map { _ in nil }))
                 continue
             }
             let queryLength = unitLength(query)

@@ -10,28 +10,35 @@ from .database import VaultError
 _MAX_ENTRIES = 1500
 _MAX_CHARACTERS = 3_000_000
 _PAGE_CHARS = 64_000  # Stays below the 1 MiB input cap even for non-BMP JSON escapes.
+_PAGE_SIZE = 64
 
 
 def _pages(reader):
-    page = []
-    size = total = count = 0
-    with closing(reader._rows()) as rows:
-        for row in rows:
-            # Check the existing bank grant fingerprint before text enters a model packet.
-            reader._checked_summary(row)
-            entry = row["title"] + ". " + row["text"]
-            total += len(entry)
-            count += 1
-            if count > _MAX_ENTRIES or total > _MAX_CHARACTERS:
-                raise VaultError(
-                    "Semantic lookup supports up to 1,500 entries and 3 million characters per bank. Choose a smaller bank or use keyword lookup."
-                )
-            if page and (len(page) == 64 or size + len(entry) > _PAGE_CHARS):
-                yield page
-                page, size = [], 0
-            page.append((row["candidate"], row["wording_sha256"], entry))
-            size += len(entry)
-    if page:
+    after = ""
+    total = count = 0
+    while True:
+        page = []
+        size = 0
+        with closing(
+            reader._rows("AND e.candidate>?", (after,), limit=_PAGE_SIZE)
+        ) as rows:
+            for row in rows:
+                entry = row["title"] + ". " + row["text"]
+                if page and size + len(entry) > _PAGE_CHARS:
+                    break
+                reader._checked_summary(row)
+                total += len(entry)
+                count += 1
+                if count > _MAX_ENTRIES or total > _MAX_CHARACTERS:
+                    raise VaultError(
+                        "Semantic lookup supports up to 1,500 entries and 3 million characters per bank. Choose a smaller bank or use keyword lookup."
+                    )
+                after = row["candidate"]
+                page.append((after, row["wording_sha256"], entry))
+                size += len(entry)
+        if not page:
+            return
+        # Release the SQL read before inference so the owner can still edit the bank.
         yield page
 
 
