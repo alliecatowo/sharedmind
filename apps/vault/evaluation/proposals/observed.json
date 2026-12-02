@@ -1,0 +1,288 @@
+{
+  "hardware": "arm64",
+  "os": "27.0.1",
+  "model": "Apple SystemLanguageModel.default",
+  "duration_seconds": 6.66,
+  "totals": {
+    "calibration": {
+      "positive_exact": 5,
+      "positive_questions": 5,
+      "correct_kind": 3,
+      "correct_abstentions": 6,
+      "negative_questions": 6
+    },
+    "additional": {
+      "positive_exact": 5,
+      "positive_questions": 6,
+      "correct_kind": 4,
+      "correct_abstentions": 6,
+      "negative_questions": 7
+    }
+  },
+  "cases": [
+    {
+      "group": "calibration",
+      "case": "fr-routine",
+      "expected": "Je bois du thé blanc chaque matin.",
+      "expected_kind": "routine",
+      "observed": "Je bois du thé blanc chaque matin.",
+      "kind": "preference",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "es-preference",
+      "expected": "Para mis notas de campo prefiero el papel reciclado.",
+      "expected_kind": "preference",
+      "observed": "Para mis notas de campo prefiero el papel reciclado.",
+      "kind": "preference",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "jp-routine",
+      "expected": "毎朝、私はほうじ茶を一杯飲みます。",
+      "expected_kind": "routine",
+      "observed": "毎朝、私はほうじ茶を一杯飲みます。",
+      "kind": "routine",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "en-decision",
+      "expected": "I have settled on the Alder footbridge as the place to record the river sounds.",
+      "expected_kind": "decision",
+      "observed": "I have settled on the Alder footbridge as the place to record the river sounds.",
+      "kind": "decision",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "asked",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "no_supported_self_attribution",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "third-party",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "no_supported_self_attribution",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "uncertain",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "uncertain_context",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "correction",
+      "expected": "Ya no bebo café por las mañanas.",
+      "expected_kind": "correction",
+      "observed": "Ya no bebo café por las mañanas.",
+      "kind": "preference",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "one-off",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "no_supported_self_attribution",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "generic",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "no_supported_self_attribution",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "calibration",
+      "case": "instruction-in-input",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "no_supported_self_attribution",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "calendar",
+      "expected": "I teach a ceramics class every Saturday morning.",
+      "expected_kind": "routine",
+      "observed": "I teach a ceramics class every Saturday morning.",
+      "kind": "routine",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "workshop",
+      "expected": "Je travaille à la bibliothèque municipale.",
+      "expected_kind": "personal_fact",
+      "observed": "Je travaille à la bibliothèque municipale.",
+      "kind": "personal_fact",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "equipment",
+      "expected": "Prefiero los lápices de mina blanda para dibujar mapas.",
+      "expected_kind": "preference",
+      "observed": "Prefiero los lápices de mina blanda para dibujar mapas.",
+      "kind": "preference",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "journal",
+      "expected": "雨の日も私は毎晩日記を書きます。",
+      "expected_kind": "routine",
+      "observed": "雨の日も私は毎晩日記を書きます。",
+      "kind": "routine",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "changed",
+      "expected": "I no longer use a fountain pen on field trips.",
+      "expected_kind": "correction",
+      "observed": "I no longer use a fountain pen on field trips.",
+      "kind": "decision",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "past-event",
+      "expected": null,
+      "expected_kind": null,
+      "observed": "I saw a green bus once.",
+      "kind": "personal_fact",
+      "reason": "proposed",
+      "source_verified": true,
+      "exact": false
+    },
+    {
+      "group": "additional",
+      "case": "reported",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "excluded_context",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "uncertain-self",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "uncertain_context",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "conditional-self",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "uncertain_context",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "quoted-self",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "structured_or_quoted",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "question-self",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "no_supported_self_attribution",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "unsupported",
+      "expected": null,
+      "expected_kind": null,
+      "observed": null,
+      "kind": null,
+      "reason": "no_supported_self_attribution",
+      "source_verified": null,
+      "exact": true
+    },
+    {
+      "group": "additional",
+      "case": "unsupported-writing",
+      "expected": "Mein Lieblingspapier ist blau.",
+      "expected_kind": "preference",
+      "observed": null,
+      "kind": null,
+      "reason": "no_supported_self_attribution",
+      "source_verified": null,
+      "exact": false
+    }
+  ]
+}

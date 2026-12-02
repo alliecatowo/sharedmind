@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from .chatgpt import _attachments
 
-PROVIDERS = ("chatgpt", "claude", "gemini")
+PROVIDERS = ("chatgpt", "claude", "gemini", "markdown")
 _GEMINI_LABELS = {"gemini apps", "gemini", "bard"}
 _PARENT_FIELDS = ("parent_uuid", "parent_message_uuid", "parent_message_id", "parent")
 _LEAF_FIELDS = ("current_leaf_message_uuid", "current_node")

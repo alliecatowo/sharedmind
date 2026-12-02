@@ -2,9 +2,13 @@
 
 Keep the original export on your computer, find the turn behind a memory, and choose the wording an assistant can read. This is a separate desktop tool in the private SharedMind repository. The hosted memory library works with an ordinary account in the browser.
 
+## Try a notebook in your browser
+
+Open the [vault guide](https://sharedmind.alliecatowo.workers.dev/vault/) and choose **Try in this browser**. Review a fictional conversation, select a passage, edit it alongside the original, and download the selected titles and text as JSON. **Choose another file** accepts supported small exports on this device. Closing the dialog clears its state. The downloadable notes can be imported as neutral JSON into the hosted library.
+
 ## Open the Mac app
 
-Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.2.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
+Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.3.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
 
 ## Try the fictional notebook
 
@@ -29,9 +33,24 @@ pnpm vault browse --review
 
 Choose a strong passphrase in the terminal. The default file is `~/.sharedmind-vault/personal.smvault`. To choose another file, insert `--vault /path/to/file.smvault` **before** the command. Each label separates a source account inside this owner-unlocked file. Anyone who unlocks the whole vault can read every label. Use a different encrypted file and passphrase for a separate owner.
 
-SQLCipher protects the original file, index, candidate ledger and banks together. The source export you downloaded and any JSON or ZIP you later export have their original plaintext format. Keep the passphrase and a backup of the closed encrypted vault. The app has no recovery key. For scripted runs, the explicit `--passphrase-stdin` option reads a line from standard input. Supply that line from a secret store. Avoid putting a personal passphrase in a command, environment file, or assistant configuration.
+SQLCipher protects the original file, index, candidate ledger and banks together. The source export you downloaded and any JSON or ZIP you later export have their original plaintext format. Keep the passphrase for each backup. The app has no recovery key. For scripted runs, the explicit `--passphrase-stdin` option reads a line from standard input. Supply that line from a secret store. Avoid putting a personal passphrase in a command, environment file, or assistant configuration.
 
 A tool or third party that receives released wording can retain a copy. On this Mac or another device with the private repository, `pnpm vault --help` lists every operation. After dependencies are installed, `uv run --offline --frozen --project apps/vault sharedmind-vault …` runs from the local cache.
+
+### Verify and back up a Vault
+
+```sh
+pnpm vault verify
+pnpm vault verify --deep
+pnpm vault backup /existing/private/folder/notebook-backup.smvault --new-passphrase
+pnpm vault --vault /existing/private/folder/notebook-backup.smvault verify --deep
+```
+
+`verify` checks SQLCipher page authentication, SQLite structure and foreign keys, required schema and search document records, source block layout, and review and bank records. `--deep` also streams every captured original, including empty files, and compares byte counts and SHA-256. It checks evidence offsets and fingerprints against indexed turns, bank wording hashes, and on-device suggestion receipt references and totals. The JSON report gives counts and fixed issue codes. A failed check exits with status 1. Verification opens the Vault read-only and never repairs the file. [SQLCipher integrity documentation](https://www.zetetic.net/sqlcipher/sqlcipher-api/#cipher_integrity_check)
+
+`backup` takes a consistent snapshot of the live Vault and deeply verifies a separately encrypted copy before publishing it as one owner-only file. Choose a new filename in an existing directory on a filesystem that supports hard links. If a writer keeps the database busy, retry once writes settle. The copy includes the originals, indexes, review history and banks. Subsequent edits or deletions in either file are independent. Open a backup directly with `--vault PATH` and its passphrase. Both recovery commands also support older Vault schemas without upgrading the source. [SQLite Online Backup API](https://www.sqlite.org/backup.html)
+
+With `--new-passphrase`, the terminal prompts twice for the backup passphrase. Without that option, the same passphrase opens both files. Automation can opt into `backup PATH --new-passphrase-stdin`. Supply the new passphrase and its confirmation on two lines, following the source passphrase line if you also used the global `--passphrase-stdin` option. Supply them through a private pipe from a secret store.
 
 ## What an import captures
 
@@ -106,3 +125,11 @@ pnpm vault search "blue bridge" --match phrase --provider chatgpt --at-snapshot 
 Dates select the original turn’s UTC calendar date. A date range excludes turns without a usable timestamp. An optional snapshot selects which retained conversation versions were known at the time of that import. Hidden and alternate controls still apply. Use `--match any` for a ranked union of words, `phrase` for adjacent tokens, or the default `all` for messages containing every term.
 
 Run `pnpm vault coverage` to see how many retained input bytes, current source nodes and compiled turns belong to the selected account. It also reports reasons for skipped turns, proposal decisions and distinct banked memories. `pnpm vault coverage --reason no_supported_pattern` locates visible text the rules skipped. Use `--reason uncompiled` to locate new versions. Hidden and alternate turns have references, with their excerpts omitted from the coverage list.
+
+## Find additional passages with the on-device model
+
+On a supported Mac, choose one current conversation from `pnpm vault conversations`, then run `pnpm vault suggest 1 --account personal` with its version number. This reads up to 15 turns and shows the source reference and outcome for each. Repeat to continue from the saved position. Use `--limit 30` for a larger batch or `--report` to inspect previous decisions without running the model. Add `--offset 10` to read the next ten saved batches.
+
+The model sees only bounded visible, active user messages with supported first-person wording. Each message starts a new on-device session. It can select one exact sentence, label it, or abstain. The vault verifies the source range and fingerprints, then adds the suggestion to the pending review list. Keeping, editing and granting the note to a bank are separate owner actions. The label is a suggestion and can be wrong. Run the ordinary English compiler for its recognized patterns. You can manually select passages in any language.
+
+The current admission rules recognize some English, French, Spanish and Japanese forms. Long, quoted, ambiguous and unsupported cases appear in the coverage report. Read the [fictional model trial](evaluation/proposals/README.md) for exact recall, false proposals and examples.

@@ -46,6 +46,8 @@ app.use("*", async (c, next) => {
   if (new URL(c.req.url).origin !== c.env.ORIGIN)
     return c.text("Unrecognized host.", 421);
   await next();
+  if (c.env.CF_VERSION_METADATA?.id)
+    c.header("X-SharedMind-Version", c.env.CF_VERSION_METADATA.id);
   c.header("X-Content-Type-Options", "nosniff");
   const consentPage = c.req.path === "/authorize";
   const loginForm =

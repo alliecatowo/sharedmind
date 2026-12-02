@@ -6,6 +6,7 @@ export interface Env {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   ASSETS: Fetcher;
+  CF_VERSION_METADATA?: { id: string };
   CALLBACK_TRANSPORT?: DurableObjectNamespace;
   CALLBACK_TRANSPORT_TOKEN?: string;
   ORIGIN: string;

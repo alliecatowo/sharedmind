@@ -1,0 +1,82 @@
+[
+  {
+    "id": "tideway-field-notes",
+    "title": "The Tideway field notebook",
+    "current_node": "recording-location",
+    "mapping": {
+      "paper": {
+        "id": "paper",
+        "parent": null,
+        "children": [
+          "reply"
+        ],
+        "message": {
+          "id": "paper",
+          "author": {
+            "role": "user"
+          },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "For project Tideway, we decided to use waterproof paper."
+            ]
+          }
+        }
+      },
+      "reply": {
+        "id": "reply",
+        "parent": "paper",
+        "children": [
+          "recording-location",
+          "alternate-location"
+        ],
+        "message": {
+          "id": "reply",
+          "author": {
+            "role": "assistant"
+          },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "I’ll put waterproof paper on the packing list."
+            ]
+          }
+        }
+      },
+      "recording-location": {
+        "id": "recording-location",
+        "parent": "reply",
+        "children": [],
+        "message": {
+          "id": "recording-location",
+          "author": {
+            "role": "user"
+          },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "The first sound recording was taken at the Alder Street footbridge."
+            ]
+          }
+        }
+      },
+      "alternate-location": {
+        "id": "alternate-location",
+        "parent": "reply",
+        "children": [],
+        "message": {
+          "id": "alternate-location",
+          "author": {
+            "role": "user"
+          },
+          "content": {
+            "content_type": "text",
+            "parts": [
+              "An alternate draft called the location Juniper Pier."
+            ]
+          }
+        }
+      }
+    }
+  }
+]

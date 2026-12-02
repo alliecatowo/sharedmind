@@ -1,6 +1,6 @@
 # SharedMind Vault for Mac
 
-The native launcher opens the local encrypted vault in your browser. Its app bundle includes the Python runtime, SQLCipher, archive readers, and local web assets. The packaged app opens and imports without a separate Python, Node or uv installation. The optional Apple on-device model needs the Swift tools and an available system model.
+The native launcher opens the local encrypted vault in your browser. Its app bundle includes the Python runtime, SQLCipher, archive readers, and local web assets. The packaged app opens and imports without a separate Python, Node or uv installation. The installed app includes both on-device model adapters. Using them requires an available Apple Intelligence system model. Source installs also need the Swift command-line tools.
 
 From a trusted repository checkout, build and open the app with:
 
@@ -9,5 +9,7 @@ pnpm vault:desktop
 ```
 
 Building requires an Apple Silicon Mac, Xcode command-line tools, Python 3.12 or newer and uv. The default build lands in `dist/desktop/SharedMind Vault.app` within the checkout. Choose **Try the demo**, **Create vault**, or **Open vault**. For imports, set the source account label and select your files in the local picker. The passphrase goes to the bundled process through a private pipe. It is held in memory for the current operation. **End local session** closes the decrypted workspace. Closing the native app also ends its engine.
+
+To check a file, choose **Open vault** and select **Verify a vault** in the workspace picker. Leave **Check original bytes and evidence** selected for a deep check. To make an encrypted copy, select **Back up a vault** and choose a new filename. The copy uses the Vault’s passphrase unless you choose and confirm a new one. Both operations show their results in the launcher. The final backup name appears only after verification finishes. **Cancel** discards a backup that is still in progress. Open a completed copy directly with **Open vault** and the passphrase chosen for that copy.
 
 The private prerelease uses a local ad-hoc signature. It has no Apple Developer ID or Apple notarization. Use the locally built app if your Mac requires a trusted development checkout. The command-line package remains available on supported Python platforms. Source distribution notices are inside the bundle’s Resources/ThirdPartyNotices folder.
