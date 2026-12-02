@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local vault · SharedMind</title>
+    <link rel="stylesheet" href="/viewer.css" />
+    <script src="/viewer.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path
+            d="M17 9a8 8 0 1 0 0 14M15 9a8 8 0 1 1 0 14M10 16h12"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          /></svg
+        ><span>SharedMind <span class="brand-sub">Local vault</span></span>
+      </div>
+      <div class="header-actions">
+        <span class="pill">On this device</span
+        ><button id="theme" type="button" class="quiet">Change theme</button>
+      </div>
+    </header>
+    <main>
+      <section class="intro">
+        <p class="eyebrow">YOUR SOURCE ARCHIVE</p>
+        <h1>A record you can return to.</h1>
+        <p>
+          Search your local conversation index and inspect the original turn and
+          branch. This viewer is read-only. Nothing is sent to SharedMind or an
+          AI provider.
+        </p>
+      </section>
+      <p id="status" role="status" class="status">Opening local vault…</p>
+      <div id="workspace" hidden>
+        <section class="controls" aria-label="Local archive controls">
+          <div class="account-field">
+            <label for="account">Account label</label
+            ><select id="account"></select>
+          </div>
+          <form id="search-form">
+            <label for="query">Search conversation text</label>
+            <div class="search-row">
+              <input
+                id="query"
+                type="search"
+                maxlength="1024"
+                placeholder="Try a phrase or a few words"
+                autocomplete="off"
+              /><button type="submit">Search locally</button>
+            </div>
+          </form>
+          <div class="scope">
+            <label
+              ><input id="alternates" type="checkbox" /> Include alternate
+              branches</label
+            ><label
+              ><input id="hidden-turns" type="checkbox" /> Include hidden /
+              system turns</label
+            >
+          </div>
+          <p class="fineprint">
+            Search uses the latest indexed conversation version. Older versions
+            remain available through their source references. Media,
+            attachments, and unsupported content stay in the encrypted original
+            archive; they are not all searchable.
+          </p>
+        </section>
+        <details class="snapshots">
+          <summary>Snapshot coverage <span id="snapshot-count"></span></summary>
+          <div id="snapshots" class="snapshot-grid"></div>
+        </details>
+        <div class="browser-grid">
+          <section class="panel archive-panel" aria-labelledby="list-title">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">EXPLORE</p>
+                <h2 id="list-title">Recent conversations</h2>
+              </div>
+              <button type="button" id="recent" class="quiet">Recent</button>
+            </div>
+            <p id="list-note" class="fineprint"></p>
+            <div id="results" class="results"></div>
+            <div id="paging" class="paging">
+              <button type="button" id="previous" class="quiet">Newer</button
+              ><button type="button" id="next" class="quiet">Earlier</button>
+            </div>
+          </section>
+          <section
+            class="panel evidence-panel"
+            aria-labelledby="evidence-title"
+          >
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">SOURCE EVIDENCE</p>
+                <h2 id="evidence-title">Select a turn</h2>
+              </div>
+            </div>
+            <div id="evidence">
+              <div class="empty">
+                <span class="empty-mark" aria-hidden="true">↔</span>
+                <h3>Every excerpt has a source.</h3>
+                <p>
+                  Open a conversation or search result to inspect its exact
+                  wording, branch, and original mapping node.
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+      <footer>
+        Encrypted archive · Local search · Owner access only
+        <span>Close the terminal process to lock this viewer.</span>
+      </footer>
+    </main>
+  </body>
+</html>
