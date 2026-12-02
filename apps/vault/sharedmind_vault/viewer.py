@@ -15,6 +15,8 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import reconcile
+
 SESSION_SECONDS = 3600
 REVIEW_SECONDS = 900
 _CSP = (
@@ -64,6 +66,7 @@ class _VaultServer(HTTPServer):
             "/viewer.css": ("viewer.css", "text/css; charset=utf-8"),
             "/review.js": ("review.js", "text/javascript; charset=utf-8"),
             "/curation.js": ("curation.js", "text/javascript; charset=utf-8"),
+            "/changes.js": ("changes.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
         }
 
@@ -296,6 +299,26 @@ class _Handler(BaseHTTPRequestHandler):
                         self.server.db, account, version
                     )
                 }
+            elif parsed.path == "/api/changes":
+                payload = reconcile.version_changes(
+                    self.server.db,
+                    account,
+                    int(params.get("version", [""])[0]),
+                    offset=int(params.get("offset", ["0"])[0]),
+                    review_offset=int(params.get("review_offset", ["0"])[0]),
+                    include_alternates=params.get("alternates", ["0"])[0] == "1",
+                    include_hidden=params.get("hidden", ["0"])[0] == "1",
+                )
+            elif parsed.path == "/api/carry-forward":
+                candidate = params.get("candidate", [""])[0]
+                if not re.fullmatch(r"evidence_[a-f0-9]{64}", candidate):
+                    raise ValueError("Invalid candidate")
+                payload = reconcile.carry_forward(
+                    self.server.db,
+                    account,
+                    int(params.get("version", [""])[0]),
+                    candidate,
+                )
             elif parsed.path == "/api/evidence":
                 ref = params.get("ref", [""])[0]
                 if len(ref) > 4096:
@@ -425,6 +448,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/review/decide",
             "/api/review/select-excerpt",
             "/api/review/correct",
+            "/api/review/carry-forward",
             "/api/banks/create",
             "/api/banks/add",
             "/api/banks/remove",
@@ -614,6 +638,24 @@ class _Handler(BaseHTTPRequestHandler):
                     replacement_revision=body["replacement_revision"],
                     effective_on=body.get("effective_on"),
                 )
+            elif path == "/api/review/carry-forward":
+                if (
+                    set(body) != {"account", "version", "candidate", "confirmation"}
+                    or type(body.get("version")) is not int
+                    or not isinstance(body.get("candidate"), str)
+                    or not re.fullmatch(r"evidence_[a-f0-9]{64}", body["candidate"])
+                    or not isinstance(body.get("confirmation"), str)
+                ):
+                    raise ValueError(
+                        "Choose the reviewed candidate and confirm the exact preview"
+                    )
+                payload = reconcile.carry_forward(
+                    self.server.db,
+                    account,
+                    body["version"],
+                    body["candidate"],
+                    confirmation=body["confirmation"],
+                )
             elif path == "/api/banks/create":
                 if set(body) != {"account", "name"} or not isinstance(
                     body.get("name"), str
@@ -676,6 +718,8 @@ class _Handler(BaseHTTPRequestHandler):
             stale = isinstance(exc, self.server.vault_error) and message in (
                 "This review changed. Reload it before saving.",
                 "The reviewed wording changed. Reload it before adding it to a bank.",
+                "The source version or review changed. Preview again before confirming.",
+                "Choose a current version in this account and preview again.",
             )
             self._json(
                 409 if stale else 400,

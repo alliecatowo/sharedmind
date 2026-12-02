@@ -7,11 +7,12 @@ import AxeBuilder from "../../web/node_modules/@axe-core/playwright";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 
-async function launch(page: Page, editing: boolean) {
+async function launch(page: Page, editing: boolean, reconciliation = false) {
   const root = resolve(__dirname, "..");
   const child = spawn(
     join(root, ".venv", "bin", "python"),
-    ["tests/launch_review_viewer.py", ...(editing ? ["--review"] : [])],
+    ["tests/launch_review_viewer.py", ...(editing ? ["--review"] : []),
+      ...(reconciliation ? ["--reconciliation"] : [])],
     { cwd: root, env: { ...process.env, PYTHONPATH: root } },
   );
   const url = await new Promise<string>((resolve, reject) => {
@@ -46,10 +47,42 @@ async function launch(page: Page, editing: boolean) {
     .getByLabel("Account label", { exact: true })
     .selectOption("Review account");
   await expect(page.locator("#results")).toContainText(
-    "Multilingual exact source",
+    reconciliation ? "Synthetic reconciliation notebook" : "Multilingual exact source",
   );
   return { child, origin, errors, external };
 }
+
+test("import comparison previews both versions and requires explicit local review before carrying wording", async ({ page }) => {
+  const { child, errors, external } = await launch(page, true, true);
+  try {
+    await page.getByRole("button", { name: /Synthetic reconciliation notebook/ }).click();
+    const compare = page.getByRole("button", { name: "Compare imports", exact: true });
+    const preview = page.getByRole("button", { name: /Preview owner excerpt/ });
+    const confirm = page.getByRole("button", { name: "Carry reviewed wording forward" });
+    await compare.click();
+    await expect(page.locator("#evidence")).toContainText("1 added · 1 changed · 0 removed");
+    await preview.click();
+    await expect(page.locator("#evidence")).toContainText("Jasmine tea is my preference.");
+    await expect(confirm).toHaveCount(0);
+    await page.getByRole("button", { name: "Enable editing in Review and banks" }).click();
+    await page.getByRole("button", { name: "Enable editing for Review account" }).click();
+    await expect(page.getByRole("status")).toContainText("Local review enabled");
+    await page.getByRole("button", { name: "Source archive", exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Earlier evidence" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Current turn at the same offsets" })).toBeVisible();
+    const report = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(report.violations).toEqual([]);
+    await confirm.click();
+    await expect(page.locator("#evidence")).toContainText("Saved as a kept review in this version.");
+    await page.getByRole("button", { name: "Open the kept review" }).click();
+    await expect(page.getByLabel("Reviewed memory wording", { exact: true })).toHaveValue("Jasmine tea is my preference.");
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    child.kill("SIGINT");
+  }
+});
 async function source(page: Page) {
   await page
     .getByRole("button", { name: "Source archive", exact: true })

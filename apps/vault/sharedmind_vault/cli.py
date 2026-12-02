@@ -24,6 +24,7 @@ from .query import (
     read_evidence,
     search,
 )
+from .reconcile import carry_forward, version_changes
 from .recovery import backup_vault, verify_vault
 
 
@@ -105,6 +106,28 @@ def arguments():
     )
     c.add_argument("version", type=int)
     c.add_argument("--account", default="personal")
+    c = sub.add_parser(
+        "changes", help="Compare a current version with the previous captured version."
+    )
+    c.add_argument("version", type=int)
+    c.add_argument("--account", default="personal")
+    c.add_argument("--limit", type=int, default=30)
+    c.add_argument("--offset", type=int, default=0)
+    c.add_argument("--review-offset", type=int, default=0)
+    c.add_argument("--include-alternates", action="store_true")
+    c.add_argument("--include-hidden", action="store_true")
+    c = sub.add_parser(
+        "carry-forward",
+        help="Preview or explicitly carry a kept review to unchanged source evidence.",
+    )
+    c.add_argument("version", type=int, help="Current conversation version.")
+    c.add_argument(
+        "candidate", help="Kept candidate ID from the immediately previous version."
+    )
+    c.add_argument("--account", default="personal")
+    c.add_argument(
+        "--confirm", help="Confirm with the value from a fresh carry-forward preview."
+    )
     q = sub.add_parser("search", help="Search visible messages on active branches.")
     q.add_argument("query")
     q.add_argument("--account", default="personal")
@@ -310,6 +333,21 @@ def execute(db, args):
         return list_conversations(db, args.account, args.limit, args.offset)
     if command == "conversation":
         return conversation_nodes(db, args.account, args.version)
+    if command == "changes":
+        return version_changes(
+            db,
+            args.account,
+            args.version,
+            limit=args.limit,
+            offset=args.offset,
+            review_offset=args.review_offset,
+            include_alternates=args.include_alternates,
+            include_hidden=args.include_hidden,
+        )
+    if command == "carry-forward":
+        return carry_forward(
+            db, args.account, args.version, args.candidate, confirmation=args.confirm
+        )
     if command == "search":
         return search(
             db,
@@ -487,9 +525,13 @@ def main(argv=None):
                 report = backup_vault(db, args.output, backup_secret)
             print(json.dumps({"created": True, "verification": report}, indent=2))
             return 0
-        bank_lookup = args.command == "bank" and args.bank_command == "ask"
+        readonly = (
+            args.command == "changes"
+            or (args.command == "carry-forward" and args.confirm is None)
+            or (args.command == "bank" and args.bank_command == "ask")
+        )
         with open_vault(
-            args.vault, secret, create=args.command == "init", readonly=bank_lookup
+            args.vault, secret, create=args.command == "init", readonly=readonly
         ) as db:
             print(json.dumps(execute(db, args), ensure_ascii=False, indent=2))
             return 0

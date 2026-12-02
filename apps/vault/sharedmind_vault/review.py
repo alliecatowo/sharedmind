@@ -203,29 +203,27 @@ def select_excerpt(db, account, ref, start, end, *, quote_sha256=None):
             "message_sha256": sha256(body.encode()).hexdigest(),
             "quote_sha256": fingerprint,
         }
-        candidate = (
-            "evidence_"
-            + sha256(encode([OWNER_EXCERPT_VERSION, source]).encode()).hexdigest()
-        )
-        db.execute(
-            "INSERT INTO compilations(version,rules,outcome) VALUES(?,?,?) ON CONFLICT(version,rules) DO NOTHING",
-            (
-                evidence["version"],
-                OWNER_EXCERPT_VERSION,
-                encode({"method": "owner_selection"}),
-            ),
-        )
-        added = db.execute(
-            """INSERT INTO proposals(id,version,rules,kind,quote,source)
-            VALUES(?,?,?,'owner_excerpt',?,?) ON CONFLICT(id) DO NOTHING RETURNING id""",
-            (
-                candidate,
-                evidence["version"],
-                OWNER_EXCERPT_VERSION,
-                quote,
-                encode(source),
-            ),
-        ).fetchone()
+        return _store_owner_excerpt(db, evidence["version"], source, quote)
+
+
+def _owner_excerpt_id(source):
+    return (
+        "evidence_"
+        + sha256(encode([OWNER_EXCERPT_VERSION, source]).encode()).hexdigest()
+    )
+
+
+def _store_owner_excerpt(db, version, source, quote):
+    candidate = _owner_excerpt_id(source)
+    db.execute(
+        "INSERT INTO compilations(version,rules,outcome) VALUES(?,?,?) ON CONFLICT(version,rules) DO NOTHING",
+        (version, OWNER_EXCERPT_VERSION, encode({"method": "owner_selection"})),
+    )
+    added = db.execute(
+        """INSERT INTO proposals(id,version,rules,kind,quote,source)
+        VALUES(?,?,?,'owner_excerpt',?,?) ON CONFLICT(id) DO NOTHING RETURNING id""",
+        (candidate, version, OWNER_EXCERPT_VERSION, quote, encode(source)),
+    ).fetchone()
     return {"id": candidate, "added": added is not None, "source": source}
 
 

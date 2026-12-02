@@ -74,6 +74,18 @@ _REVIEW_CHECKS = {
         WHERE CASE WHEN h.candidate IS NULL THEN p.review!='pending' OR p.reviewed_at IS NOT NULL
         ELSE p.review!=h.decision OR p.edited_title IS NOT h.title OR p.reviewed_at IS NULL OR
              h.wording IS NOT CASE WHEN p.review='kept' THEN COALESCE(p.edited_text,p.quote) END END""",
+    "carry_forward_receipt": """SELECT COUNT(*) FROM review_history h
+        JOIN proposals c ON c.id=h.candidate JOIN versions v ON v.id=c.version
+        LEFT JOIN proposals p ON p.id=h.related LEFT JOIN versions prior ON prior.id=p.version
+        WHERE h.event='carry_forward' AND (h.revision!=1 OR h.decision!='kept' OR (
+            h.related IS NOT NULL AND (prior.id IS NULL OR prior.id=v.id OR prior.account!=v.account
+                OR prior.provider!=v.provider OR prior.conversation!=v.conversation OR p.quote!=c.quote
+                OR CASE WHEN json_valid(p.source) AND json_valid(c.source) THEN
+                    json_extract(p.source,'$.message_id') IS NOT json_extract(c.source,'$.message_id')
+                    OR json_extract(p.source,'$.start') IS NOT json_extract(c.source,'$.start')
+                    OR json_extract(p.source,'$.end') IS NOT json_extract(c.source,'$.end')
+                    OR json_extract(p.source,'$.message_sha256') IS NOT json_extract(c.source,'$.message_sha256')
+                    ELSE 1 END)))""",
 }
 
 

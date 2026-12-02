@@ -73,6 +73,18 @@ pnpm vault export 1 ./recovered-export.zip
 
 Snapshot and version numbers above are examples. Commands report the numbers from your vault. Search uses terms from visible turns on the active branch. Include hidden/system turns with `--include-hidden`. Use the returned `smvault:v1/…` ref with `pnpm vault show 'REF'` to open the stored node and its original file location. Restoring a snapshot verifies its SHA-256 and requires a new destination. Reindex a retained snapshot with `pnpm vault reindex 1 --index-mib 4096`. Forget one snapshot with `pnpm vault forget 1 --confirm-snapshot 1`. This removes local records that no surviving snapshot references. Copied files and backups have independent lifetimes.
 
+### Compare imports and re-review wording
+
+Open a current conversation in the local viewer and select **Compare imports**. The report compares it with the most recently captured distinct version from the same source account and provider. It counts added, removed, and changed turns, and marks text, speaker, and branch changes separately. The archive’s visibility filters control which excerpts appear.
+
+```sh
+pnpm vault changes CURRENT_VERSION
+pnpm vault carry-forward CURRENT_VERSION PRIOR_CANDIDATE_ID
+pnpm vault carry-forward CURRENT_VERSION PRIOR_CANDIDATE_ID --confirm PREVIEW_VALUE
+```
+
+Choose an earlier kept review to preview its original quote, the corresponding passage in the new import, and the wording you would carry forward. Confirmation requires an unchanged source turn, speaker, visible active branch, and ancestry. A mismatch calls for a fresh review. A successful confirmation saves a linked kept review in the new version, and adding it to a bank is a separate action. Confirmation values are specific to the previewed versions and review. If either changes, open a fresh preview.
+
 ## Review, correct and release
 
 `pnpm vault browse` opens a read-only source browser on a random loopback port. `browse --review` additionally allows local decisions after you select and confirm an account. The one-time link opens a local session. Keep it private and stop the foreground process when finished.
