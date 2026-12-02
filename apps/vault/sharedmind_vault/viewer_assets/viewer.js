@@ -369,7 +369,7 @@ function renderConversation(returnToRef) {
       const open = element("button", "Inspect turn", "reader-action");
       open.type = "button";
       open.dataset.turn = row.ref;
-      open.setAttribute("aria-label", "Inspect " + (row.role || "structural") + " · " + row.node);
+      open.setAttribute("aria-label", "Inspect turn · " + (row.role || "structural") + " · " + row.node);
       open.addEventListener("click", () => run(() => evidence(row.ref)));
       item.append(meta, passage, open);
       turns.append(item);

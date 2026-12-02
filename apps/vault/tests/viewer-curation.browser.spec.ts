@@ -237,7 +237,7 @@ async function source(page: Page) {
     .click();
   await page.getByRole("button", { name: "Recent", exact: true }).click();
   await page.getByRole("button", { name: /Multilingual exact source/ }).click();
-  await page.getByRole("button", { name: "Inspect assistant · visible", exact: true }).click();
+  await page.getByRole("button", { name: "Inspect turn · assistant · visible", exact: true }).click();
   await page.getByText("Propose an exact passage", { exact: true }).click();
   const field = page.getByLabel("Select text in this original turn", {
     exact: true,
