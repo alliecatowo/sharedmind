@@ -13,7 +13,7 @@ test("the homepage links to a guide separating the browser notebook from the pri
   await expect(page.getByRole("dialog")).toContainText("fictional-field-notebook.json");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(notebook).toBeFocused();
-  await expect(page.getByText("The download requires access to the private SharedMind repository.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Download the Mac ZIP from the SharedMind release on GitHub.", { exact: false })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open installed Mac demo" })).toHaveAttribute("href", "sharedmind-vault://demo");
   await expect(page.getByRole("link", { name: "Mac alpha release on GitHub" })).toHaveAttribute("href", /github\.com\/alliecatowo\/sharedmind\/releases\/tag\/vault-/);
   await page.getByRole("button", { name: "Copy demo command" }).click();
