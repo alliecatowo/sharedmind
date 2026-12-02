@@ -85,3 +85,11 @@ The panel shows up to 100 receipts per note from the last 30 days. Deleting or e
 From **Connections**, choose **Preview shares** next to an accepted connection. **Connection shares** shows notes you granted across that connection. **Exchange attachments** shows notes you attached to specific exchanges, with an exchange link and the effective access expiry. The list displays titles and deadlines. Open a row to see the exact wording the peer can retrieve. An owner preview leaves no read receipt.
 
 Each revoke applies to the one share you selected. An exchange revocation ends that attachment's access. A connection-share revocation preserves the note and its other grants and attachments. Revoking the connection itself ends access along that relationship.
+
+## Agree on a plan after an exchange
+
+Once a peer response is released, either participant can choose **Propose a plan** in the exchange. Review the exact title, wording, and optional time before sharing. A time is selected in the browser’s named timezone. When a wall time occurs twice, choose the occurrence shown with its UTC time. A clock gap requires a different time.
+
+The other participant can confirm that revision or decline. Either participant can withdraw a proposed or confirmed plan. Each exchange keeps one immutable plan and its current decision until the exchange’s retained access ends. Connection revocation and account deletion remove related plans. The title, wording, and optional time are encrypted with the immutable revision and participant context.
+
+Confirmation records agreement in SharedMind through the signed-in website. Plan activity stays in the exchange; calendar changes, staff or provider actions, and notifications are outside the workflow.

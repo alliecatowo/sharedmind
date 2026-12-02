@@ -28,6 +28,7 @@ import {
   listMemoryExchangeAccess, listWebsiteExchangeAttachments, readExchangeAttachment, readExchangeMemories, revokeExchangeMemory,
 } from './exchange-memories';
 import { type AssistantReadProof, getMemoryReadReceipts } from './memory-access';
+import { decideExchangePlan, getExchangePlan, planActionInput, proposalInput, proposeExchangePlan } from './plans';
 
 export { deleteBrokerAccount } from './account';
 export { maintainBroker } from './messaging';
@@ -238,6 +239,17 @@ export function createBrokerRoutes() {
   app.get('/conversations/:id', async (c) => c.json({
     conversation: await getConversation(c.env, c.get('userId'), parse(uid, c.req.param('id'))),
   }));
+  app.get('/conversations/:id/plan', async (c) => c.json(await getExchangePlan(
+    c.env, { userId: c.get('userId'), sessionId: c.get('sessionId') }, parse(uid, c.req.param('id')),
+  )));
+  app.post('/conversations/:id/plan', async (c) => c.json(await proposeExchangePlan(
+    c.env, { userId: c.get('userId'), sessionId: c.get('sessionId') }, parse(uid, c.req.param('id')),
+    parse(proposalInput, await c.req.json()),
+  )));
+  app.post('/conversations/:id/plan/action', async (c) => c.json(await decideExchangePlan(
+    c.env, { userId: c.get('userId'), sessionId: c.get('sessionId') }, parse(uid, c.req.param('id')),
+    parse(planActionInput, await c.req.json()),
+  )));
   app.get('/conversations/:id/memory-attachments', async (c) => c.json({
     attachments: await listWebsiteExchangeAttachments(c.env, c.get('userId'), parse(uid, c.req.param('id'))),
   }));

@@ -30,6 +30,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ExchangeAttachments } from "@/components/exchange-attachments";
+import { ExchangePlan } from "@/components/exchange-plan";
 import {
   AppShell,
   PageHeading,
@@ -287,7 +288,7 @@ export function ConversationDetail() {
     id ? `/conversations/${encodeURIComponent(id)}` : null,
   );
   const [busy, setBusy] = useState(false);
-  const [attachmentRefresh, setAttachmentRefresh] = useState(0);
+  const [detailRefresh, setDetailRefresh] = useState(0);
   const c = detail.data?.conversation;
   return (
     <AppShell active="Conversations">
@@ -307,7 +308,7 @@ export function ConversationDetail() {
             size="sm"
             onClick={() => {
               void detail.reload();
-              setAttachmentRefresh((version) => version + 1);
+              setDetailRefresh((version) => version + 1);
             }}
           >
             <RefreshCw />
@@ -346,8 +347,11 @@ export function ConversationDetail() {
           {c.connectionId && !!c.messages?.length && [
             "queued", "event_delivered", "awaiting_response", "awaiting_approval", "failed", "responded",
           ].includes(c.state) && (
-            <ExchangeAttachments key={`${c.id}:${attachmentRefresh}`} conversation={c} />
+            <ExchangeAttachments key={`${c.id}:${detailRefresh}`} conversation={c} />
           )}
+          {c.connectionId && c.state === "responded" && c.messages?.some(message => message.kind === "response") ? (
+            <ExchangePlan key={`${c.id}:${detailRefresh}`} conversation={c} />
+          ) : null}
           <div className="notice mt-6">
             <p>
               Event delivery confirms receipt. A submitted response confirms
