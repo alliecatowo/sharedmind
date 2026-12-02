@@ -269,6 +269,13 @@ def verify_vault(owner, peer, connection_id):
             "revision": created["revision"], "connectionIds": [connection_id], "assistantAccess": True,
         }, method="PUT")[1]["memory"]
         expected = {"id": mid, "title": body["title"], "text": body["text"]}
+        exported = owner.request("/api/memories/export")[1]
+        assert exported["format"] == "sharedmind.memory-library.v1"
+        [entry] = [v for v in exported["memories"] if v["recordId"] == mid]
+        assert entry["text"] == body["text"] and entry["source"] == body["source"]
+        assert set(entry) == {"recordId", "title", "text", "source", "updatedAt"}
+        peer_export = peer.request("/api/memories/export")[1]
+        assert mid not in {v["recordId"] for v in peer_export["memories"]}
         assert owner.tool("get_my_memories", {"memoryId": mid})["memory"] == expected
         assert peer.tool("get_shared_memories", peer_args)["memory"] == expected
         assert peer.request("/api/connections/" + connection_id + "/shared-memories/" + mid)[1]["memory"] == expected
@@ -281,6 +288,7 @@ def verify_vault(owner, peer, connection_id):
     finally:
         owner.request(path, method="DELETE")
     owner.request(path, expected=(404,))
+    print("Verified private import, idempotent save, exact grants, read protection after edit, and deletion.", flush=True)
 
 
 def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
@@ -309,6 +317,16 @@ def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
             row["id"] for row in peer.tool("get_shared_memories", {"connectionId": connection_id})["memories"]
         }
         assert memory["id"] not in {row["id"] for row in owner.tool("get_my_memories", {})["memories"]}
+        headers, export = owner.request("/api/memories/export")
+        assert "attachment" in headers["Content-Disposition"]
+        assert export["format"] == "sharedmind.memory-library.v1"
+        assert next(row for row in export["memories"] if row["recordId"] == memory["id"]) == {
+            "recordId": memory["id"], "title": memory["title"], "text": wording,
+            "source": memory["source"], "updatedAt": memory["updatedAt"],
+        }
+        assert memory["id"] not in {
+            row["recordId"] for row in peer.request("/api/memories/export")[1]["memories"]
+        }
         owner.request(path + "/" + attachment_id, method="DELETE")
         peer.request(path + "/" + attachment_id, expected=(404,))
         owner.request(path, payload, expected=(409,))
@@ -316,8 +334,7 @@ def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
         assert result.get("isError") and wording not in json.dumps(result)
     finally:
         owner.request(note_path, method="DELETE")
-    print("Exchange-only attachment, exact read, and revocation passed for the synthetic exchange.", flush=True)
-    print("Verified private import, idempotent save, exact grants, read protection after edit, and deletion.", flush=True)
+    print("Exchange-only attachment, exact read, owner export isolation, and revocation passed for the synthetic exchange.", flush=True)
 
 
 def main():

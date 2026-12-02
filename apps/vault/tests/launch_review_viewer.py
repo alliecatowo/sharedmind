@@ -1,0 +1,76 @@
+"""Disposable multi-account review/bank fixture, containing no real history."""
+
+import argparse
+import json
+import tempfile
+from pathlib import Path
+
+from sharedmind_vault import banks, review
+from sharedmind_vault.database import open_vault
+from sharedmind_vault.ingest import import_file
+from sharedmind_vault.query import list_conversations
+from sharedmind_vault.viewer import serve
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--review", action="store_true")
+args = parser.parse_args()
+
+with tempfile.TemporaryDirectory(prefix="sharedmind-review-test-") as directory:
+    root = Path(directory)
+    path = root / "synthetic.smvault"
+    with open_vault(path, "synthetic review fixture only", create=True) as db:
+        for account, count in (("Review account", 126), ("Other account", 1)):
+            mapping = {}
+            for index in range(count):
+                node = f"turn-{index}"
+                mapping[node] = {
+                    "id": node,
+                    "parent": f"turn-{index - 1}" if index else None,
+                    "children": [f"turn-{index + 1}"] if index + 1 < count else [],
+                    "message": {
+                        "id": f"message-{index}",
+                        "author": {"role": "user"},
+                        "create_time": 1796148000 + index,
+                        "content": {
+                            "content_type": "text",
+                            "parts": [
+                                f"For topic {index}, I prefer green tea."
+                                if account == "Review account"
+                                else "I prefer espresso in the other account."
+                            ],
+                        },
+                    },
+                }
+            source = root / f"{account}.json"
+            source.write_text(
+                json.dumps(
+                    [
+                        {
+                            "id": "synthetic-review-source",
+                            "title": "Review source conversation"
+                            if account == "Review account"
+                            else "Other account private source",
+                            "current_node": f"turn-{count - 1}",
+                            "mapping": mapping,
+                        }
+                    ]
+                )
+            )
+            import_file(db, source, account)
+            version = list_conversations(db, account)[0]["version"]
+            outcome = review.compile_and_store(db, account, version)
+            if len(outcome["candidates"]) != count:
+                raise RuntimeError("Synthetic review fixture coverage changed.")
+        banks.create_bank(db, "Review account", "Everyday")
+        banks.create_bank(db, "Review account", "Large bank")
+        for item in review.candidates(db, "Review account", limit=200)[:61]:
+            review.decide(
+                db,
+                "Review account",
+                item["id"],
+                "kept",
+                "Seeded preference",
+                item["quote"],
+            )
+            banks.add_to_bank(db, "Review account", "Large bank", item["id"])
+    serve(path, "synthetic review fixture only", open_browser=False, review=args.review)

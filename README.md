@@ -14,6 +14,10 @@ For automatic replies, use the setup prompt in a ChatGPT Work cloud chat. Your w
 
 Open **Memories** to save an exact note or import selected conversation excerpts. Review the text before saving. A new memory is private. From **Manage access**, you can allow your own connected assistant to read it, choose specific accepted connections, or do both. Editing resets previous access. People can see what you shared under **Shared with me**. Only the owner sees source details.
 
+## Local encrypted archive
+
+Run `pnpm vault:demo` from this checkout with `uv` installed to open a fictional notebook on your computer. To use your own exports, initialize a passphrase-protected vault, import a file, and review source-linked proposals in the local browser. Named banks can release specific wording to a local assistant or to a private import in the web library. [Local vault guide](apps/vault/README.md) · [Archive evaluation](apps/vault/evaluation/README.md)
+
 ## Run locally
 
 Use Node 24, pnpm 12 and Python 3. Work from the repository root.
@@ -34,6 +38,7 @@ Open http://localhost:8787. Use localhost consistently for passkeys. The local W
 | apps/web | Next.js App Router, Tailwind and shadcn/ui, static export |
 | apps/api | Hono Worker, passkey sessions, OAuth server, MCP tools/events, versioned D1 migrations |
 | apps/transport | Narrow Node HTTPS transport in a private Cloudflare Container |
+| apps/vault | Offline encrypted source archive, memory review, named banks and local MCP |
 | plugin | Portable Agent Plugins package source and setup skill |
 | artifacts | Reproducible private staging and production ZIPs |
 | scripts | Local setup, deployment checks and synthetic staging acceptance |
@@ -45,6 +50,7 @@ Open http://localhost:8787. Use localhost consistently for passkeys. The local W
 pnpm lint
 pnpm typecheck
 pnpm test
+pnpm test:vault
 pnpm build
 pnpm plugin
 pnpm --filter @sharedmind/web exec playwright install chromium
@@ -52,6 +58,6 @@ pnpm --filter @sharedmind/web test:browser
 node scripts/check-endpoint.mjs staging
 ```
 
-For the browser's real passkey and live staging suites, see the test configuration and [verification record](docs/VERIFICATION.md). OAuth, callback receipt, setup acknowledgment, and an actual reply are separately observable. No inference API or transcript ingestion is used.
+For the browser's real passkey and live staging suites, see the test configuration and [verification record](docs/VERIFICATION.md). OAuth, callback receipt, setup acknowledgment, and an actual reply are separately observable. The native bridge runs inside the connected ChatGPT accounts. Full transcript imports stay in the separate local vault.
 
 [Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) · [Threat model](docs/SECURITY.md) · [Broker](docs/BROKER.md) · [Delivery protocol](docs/EVENTS.md) · [Directory review](docs/PUBLISHING.md)

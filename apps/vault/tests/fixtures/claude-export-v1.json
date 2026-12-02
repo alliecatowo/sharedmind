@@ -1,0 +1,43 @@
+[
+  {
+    "uuid": "synthetic-linear",
+    "name": "Synthetic Claude conversation",
+    "updated_at": "2025-05-14T13:00:00.123456+02:00",
+    "chat_messages": [
+      {
+        "uuid": "synthetic-human",
+        "sender": "human",
+        "created_at": "2025-05-14T12:00:00+02:00",
+        "text": "For tea, I prefer jasmine.",
+        "content": [
+          {"type": "text", "text": "For tea, I prefer jasmine."},
+          {"type": "image", "source": {"local": "unindexedsyntheticimage"}}
+        ],
+        "attachments": [{"id": "file-SYNTH123", "name": "notes.txt"}]
+      },
+      {
+        "uuid": "synthetic-assistant",
+        "sender": "assistant",
+        "created_at": "2025-05-14T12:00:04+02:00",
+        "content": [
+          {"type": "thinking", "thinking": "unindexedsyntheticthought"},
+          {"type": "text", "text": "Recorded for the rehearsal ledger."}
+        ]
+      },
+      {
+        "uuid": "synthetic-internal",
+        "sender": "system",
+        "text": "For tea, I prefer internalpacket."
+      }
+    ]
+  },
+  {
+    "uuid": "synthetic-fork",
+    "name": "Unresolved synthetic fork",
+    "chat_messages": [
+      {"uuid": "fork-root", "sender": "assistant", "parent_uuid": null, "text": "Two branches are present."},
+      {"uuid": "fork-left", "sender": "human", "parent_uuid": "fork-root", "text": "For tea, I prefer forkedoolong."},
+      {"uuid": "fork-right", "sender": "human", "parent_uuid": "fork-root", "text": "For tea, I prefer forkedmint."}
+    ]
+  }
+]

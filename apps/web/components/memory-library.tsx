@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   BookOpen,
   ChevronRight,
+  Download,
   FileInput,
   FilePenLine,
   FolderLock,
@@ -209,6 +210,14 @@ function LibraryContents() {
         description="Keep the things you want your assistants to know. Choose the exact wording and who can read it."
         action={
           <div className="flex flex-wrap gap-2">
+            {items.length > 0 && (
+              <Button asChild variant="outline">
+                <a href="/api/memories/export" download="sharedmind-memories.json">
+                  <Download />
+                  Export my memories
+                </a>
+              </Button>
+            )}
             <MemoryImport onSaved={saved} />
             <Button onClick={() => setCreating(true)}>
               <Plus />
@@ -217,6 +226,10 @@ function LibraryContents() {
           </div>
         }
       />
+      <p className="mb-5 text-sm text-muted-foreground">
+        For complete conversation archives and source-linked review on your computer, open the{" "}
+        <Link className="text-link" href="/vault/">local vault guide</Link>.
+      </p>
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList aria-label="Memory libraries">
           <TabsTrigger value="mine">

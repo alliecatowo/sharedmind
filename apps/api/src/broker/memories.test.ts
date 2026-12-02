@@ -431,3 +431,54 @@ it('backfills the wording revision of an existing note during migration', () => 
     legacy.close();
   }
 });
+
+it('downloads only live, owner-authored records with provenance and no grants', async () => {
+  const app = testApp();
+  await createMemory(env, 'bob', { ...imported, title: 'Other library', text: 'other-owner' });
+  const { memory } = await createMemory(env, 'alice', imported);
+  await replaceMemoryShares(env, 'alice', memory.id, { revision: memory.revision, connectionIds: [connectionId], assistantAccess: true });
+  const { memory: expired } = await createMemory(env, 'alice', { ...imported, title: 'Expired note' });
+  db.prepare('UPDATE memories SET retention_at = 1 WHERE id = ?').run(expired.id);
+  expect((await http(app, '', '/memories/export')).status).toBe(401);
+  const result = await http(app, 'alice', '/memories/export');
+  expect(result.status).toBe(200);
+  expect(result.headers.get('Cache-Control')).toBe('no-store');
+  expect(result.headers.get('Content-Disposition')).toContain('attachment');
+  expect(await result.json()).toEqual({ format: 'sharedmind.memory-library.v1', memories: [
+    { ...imported, recordId: memory.id, updatedAt: expect.any(String) },
+  ] });
+});
+
+it('keeps hosted exports owner-only and grant-free after an exchange attachment', async () => {
+  const app = testApp();
+  const conversationId = await exchange('export-after-attachment');
+  const base = exchangePath(conversationId);
+  const { memory } = await createMemory(env, 'alice', imported);
+  const { memory: peerNote } = await createMemory(env, 'bob', {
+    title: 'Peer note', text: 'Synthetic private peer wording.', source: { kind: 'manual' },
+  });
+  const before = await (await http(app, 'alice', '/memories/export')).json();
+  const attachmentId = await attachNote(app, base, memory);
+  expect(await (await http(app, 'bob', base + '/' + attachmentId)).json())
+    .toEqual({ attachment: { id: attachmentId, title: memory.title, text: memory.text } });
+  const ownerExport = await http(app, 'alice', '/memories/export');
+  expect(ownerExport.headers.get('Cache-Control')).toBe('no-store');
+  expect(await ownerExport.json()).toEqual(before);
+  expect(before).toEqual({
+    format: 'sharedmind.memory-library.v1',
+    memories: [{ ...imported, recordId: memory.id, updatedAt: memory.updatedAt }],
+  });
+  expect(await (await http(app, 'bob', '/memories/export')).json()).toEqual({
+    format: 'sharedmind.memory-library.v1',
+    memories: [{
+      title: peerNote.title, text: peerNote.text, source: peerNote.source,
+      recordId: peerNote.id, updatedAt: peerNote.updatedAt,
+    }],
+  });
+  const independentlyGranted = await replaceMemoryShares(env, 'alice', memory.id, {
+    assistantAccess: true, connectionIds: [connectionId], revision: memory.revision,
+  });
+  expect((await http(app, 'alice', base + '/' + attachmentId, 'DELETE')).status).toBe(200);
+  expect(await getMemory(env, 'alice', memory.id)).toEqual(independentlyGranted);
+  expect(await (await http(app, 'alice', '/memories/export')).json()).toEqual(before);
+});

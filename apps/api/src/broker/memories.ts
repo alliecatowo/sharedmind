@@ -72,6 +72,17 @@ export async function listMemories(env: MemoryEnv, userId: string) {
   return Promise.all(results.map(async row => ownerSummary(row, await readMemoryContent(env, row))));
 }
 
+export async function exportMemoryLibrary(env: MemoryEnv, userId: string) {
+  const { results } = await env.DB.prepare(`
+    SELECT id,ciphertext,updated_at FROM memories WHERE owner_user_id=? AND retention_at>unixepoch()
+    ORDER BY created_at,id
+  `).bind(userId).all<{ id: string; ciphertext: string; updated_at: number }>();
+  const memories = await Promise.all(results.map(async row => ({
+    ...(await readMemoryContent(env, row)), recordId: row.id, updatedAt: date(row.updated_at),
+  })));
+  return { format: 'sharedmind.memory-library.v1', memories };
+}
+
 export async function getMemory(env: MemoryEnv, userId: string, id: string) {
   const row = await ownerRow(env, userId, id);
   const data = await readMemoryContent(env, row);

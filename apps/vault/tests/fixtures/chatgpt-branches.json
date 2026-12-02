@@ -1,0 +1,14 @@
+{
+  "id": "synthetic-conversation",
+  "title": "Unicode 🌿 and every branch",
+  "update_time": 1796148000.25,
+  "current_node": "active",
+  "mapping": {
+    "root": {"id": "root", "parent": null, "children": ["system"], "message": null},
+    "system": {"id": "system", "parent": "root", "children": ["user"], "message": {"id": "m-system", "author": {"role": "system"}, "create_time": 1796148000, "content": {"content_type": "text", "parts": ["System context must remain locally archived."]}, "metadata": {"is_visually_hidden_from_conversation": true}}},
+    "user": {"id": "user", "parent": "system", "children": ["alternate", "tool"], "message": {"id": "m-user", "author": {"role": "user"}, "create_time": 1796148001, "content": {"content_type": "multimodal_text", "parts": ["I enjoy cooking lentils. 🌿", {"content_type": "image_asset_pointer", "asset_pointer": "file-service://synthetic-image"}]}, "metadata": {"attachments": [{"id": "synthetic-file", "name": "synthetic.txt"}, {"file_id": "synthetic-file"}, {"name": "missing-provider-reference.txt"}]}}},
+    "alternate": {"id": "alternate", "parent": "user", "children": [], "message": {"id": "m-alt", "author": {"role": "assistant"}, "create_time": 1796148002, "content": {"content_type": "text", "parts": ["Alternate answer must be indexed too."]}}},
+    "tool": {"id": "tool", "parent": "user", "children": ["active"], "message": {"id": "m-tool", "author": {"role": "tool", "name": "synthetic_tool"}, "create_time": 1796148003, "content": {"content_type": "code", "text": "Read-only synthetic tool result."}, "metadata": {"is_visually_hidden_from_conversation": true}}},
+    "active": {"id": "active", "parent": "tool", "children": [], "message": {"id": "m-active", "author": {"role": "assistant"}, "create_time": 1796148004, "content": {"content_type": "text", "parts": ["First part.", {"text": "Structured text part."}, "Last part."]}}}
+  }
+}

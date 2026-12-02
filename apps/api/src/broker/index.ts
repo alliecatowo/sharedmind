@@ -19,7 +19,7 @@ import {
 
 import { fetchConversation, fetchInput, fetchOutput, searchConversations, searchInput, searchOutput } from './retrieval';
 import {
-  createMemory, createMemoryInput, deleteMemory, getMemory, listMemories, memorySharesInput, myMemoriesInput,
+  createMemory, createMemoryInput, deleteMemory, exportMemoryLibrary, getMemory, listMemories, memorySharesInput, myMemoriesInput,
   readMyMemories, readSharedMemories, replaceMemoryShares, sharedMemoriesInput, sharedMemoriesOutput, updateMemory, updateMemoryInput,
 } from './memories';
 import {
@@ -175,6 +175,10 @@ export function createBrokerRoutes() {
   }));
   app.get('/invitations', async (c) => c.json({ invitations: await listInvitations(c.env, c.get('userId')) }));
   app.get('/memories', async (c) => c.json({ memories: await listMemories(c.env, c.get('userId')) }));
+  app.get('/memories/export', async (c) => {
+    c.header('Content-Disposition', 'attachment; filename="sharedmind-memories.json"');
+    return c.json(await exportMemoryLibrary(c.env, c.get('userId')));
+  });
   app.get('/memories/:id', async (c) => c.json({ memory: await getMemory(c.env, c.get('userId'), parse(uid, c.req.param('id'))) }));
   app.post('/memories', async (c) => {
     const result = await createMemory(c.env, c.get('userId'), parse(createMemoryInput, await c.req.json()));
