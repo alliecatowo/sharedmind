@@ -30,7 +30,6 @@ CREATE TABLE auth_chatgpt_session (
   issuer TEXT NOT NULL,
   client_id TEXT NOT NULL,
   subject_hash TEXT NOT NULL,
-  sid_hash TEXT,
   FOREIGN KEY (issuer, client_id, subject_hash)
     REFERENCES auth_chatgpt_identity(issuer, client_id, subject_hash) ON DELETE CASCADE
 );

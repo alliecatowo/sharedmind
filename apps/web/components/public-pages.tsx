@@ -174,7 +174,7 @@ const legal = {
     sections: [
       [
         "What the service stores",
-        "SharedMind stores account identifiers, passkey public credentials, profile information, accepted connections, disclosure settings, invitations, message and response content, approval decisions, event subscription details, delivery attempts, and limited security metadata. It does not collect your ChatGPT password or a copy of your complete ChatGPT memory. If you choose ChatGPT website sign-in when available, SharedMind uses your verified ChatGPT account identifier to recognize your account and keeps hashed identity and session references. SharedMind discards the ChatGPT tokens, name, email address, and profile picture after sign-in.",
+        "SharedMind stores account identifiers, passkey public credentials, profile information, accepted connections, disclosure settings, invitations, message and response content, approval decisions, event subscription details, delivery attempts, and limited security metadata. It does not collect your ChatGPT password or a copy of your complete ChatGPT memory. If you choose ChatGPT website sign-in when available, SharedMind keeps a hash of your verified ChatGPT account identifier and records which SharedMind browser sessions opened with it. SharedMind discards the ChatGPT tokens, name, email address, and profile picture after sign-in.",
       ],
       [
         "Your memory library",

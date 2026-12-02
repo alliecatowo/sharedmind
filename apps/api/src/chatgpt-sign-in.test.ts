@@ -141,7 +141,8 @@ describe("optional ChatGPT website sign-in", () => {
     expect(createHash("sha256").update(exchanged.form.get("code_verifier")!).digest("base64url")).toBe(registration.params.searchParams.get("code_challenge"));
     expect(exchanged.authorization).toBeNull();
     expect(db.prepare("SELECT subject_hash, user_id FROM auth_chatgpt_identity").get()).toEqual({ subject_hash: hash(String(payload.sub)), user_id: owner?.id });
-    expect(db.prepare("SELECT sid_hash FROM auth_chatgpt_session").get()).toEqual({ sid_hash: hash(String(payload.sid)) });
+    expect(db.prepare("SELECT issuer,client_id,subject_hash FROM auth_chatgpt_session").get())
+      .toEqual({ issuer, client_id: audience, subject_hash: hash(String(payload.sub)) });
     expect((await registration.callback()).headers.get("location")).toContain("chatgpt=retry");
     expect(tokenRequests).toHaveLength(1);
     payload.email = "changed@example.invalid";

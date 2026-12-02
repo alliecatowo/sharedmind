@@ -114,12 +114,10 @@ async function exchange(code: string, flow: Flow, client: NonNullable<ReturnType
   const aud = typeof payload.aud === "string" ? [payload.aud] : payload.aud;
   if (payload.nonce !== flow.nonce || !payload.sub || payload.sub.length > 512 ||
     (aud?.length !== 1 && payload.azp !== client.clientId) ||
-    (payload.azp !== undefined && payload.azp !== client.clientId) ||
-    (payload.sid !== undefined && (typeof payload.sid !== "string" || !payload.sid || payload.sid.length > 512))) {
+    (payload.azp !== undefined && payload.azp !== client.clientId)) {
     throw new Error("ChatGPT identity claims did not match");
   }
-  return { issuer, clientId: client.clientId, subjectHash: await hash(payload.sub),
-    sidHash: typeof payload.sid === "string" ? await hash(payload.sid) : null };
+  return { issuer, clientId: client.clientId, subjectHash: await hash(payload.sub) };
 }
 
 async function createAccount(env: Env, username: string, identity: Identity) {

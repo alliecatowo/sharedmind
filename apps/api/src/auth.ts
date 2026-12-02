@@ -52,7 +52,7 @@ async function requireSession(c: C) {
     });
   return session;
 }
-export type ChatGptSessionIdentity = { issuer: string; clientId: string; subjectHash: string; sidHash: string | null };
+export type ChatGptSessionIdentity = { issuer: string; clientId: string; subjectHash: string };
 
 export async function issueSession(c: C, userId: string, identity?: ChatGptSessionIdentity) {
   const secret = token();
@@ -65,8 +65,8 @@ export async function issueSession(c: C, userId: string, identity?: ChatGptSessi
         SELECT ?1,?2,?3,?4 WHERE EXISTS (SELECT 1 FROM auth_chatgpt_identity
           WHERE user_id=?2 AND issuer=?5 AND client_id=?6 AND subject_hash=?7)`)
         .bind(...credentials, ...proof),
-      c.env.DB.prepare(`INSERT INTO auth_chatgpt_session(session_id,issuer,client_id,subject_hash,sid_hash)
-        SELECT ?,?,?,?,? WHERE changes()=1`).bind(id, ...proof, identity.sidHash),
+      c.env.DB.prepare(`INSERT INTO auth_chatgpt_session(session_id,issuer,client_id,subject_hash)
+        SELECT ?,?,?,? WHERE changes()=1`).bind(id, ...proof),
     ]);
     if (!saved?.meta.changes) throw new HTTPException(401, { message: "This ChatGPT sign-in was removed." });
   } else {
