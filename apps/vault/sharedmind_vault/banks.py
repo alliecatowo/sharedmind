@@ -195,14 +195,17 @@ def _wording_digest(title: str, text: str) -> str:
     return sha256(database.encode([title, text]).encode("utf-8")).hexdigest()
 
 
-def add_to_bank(db, account: str, name: str, candidate: str) -> dict:
+def add_to_bank(
+    db, account: str, name: str, candidate: str, *, expected_revision=None
+) -> dict:
     account, name = _account_label(account), _bank_name(name)
     candidate = _require_candidate_id(candidate)
     with database.write_transaction(db):
         bank = _get_bank(db, account, name)
         reviewed = db.execute(
             """
-            SELECT p.kind,p.edited_title,COALESCE(p.edited_text,p.quote) AS text,p.source
+            SELECT p.kind,p.edited_title,COALESCE(p.edited_text,p.quote) AS text,p.source,
+                COALESCE((SELECT MAX(revision) FROM review_history WHERE candidate=p.id),0) AS revision
             FROM proposals p JOIN latest_versions l ON l.version=p.version
             WHERE p.id=? AND l.account=? AND p.rules IN (?,?) AND p.review='kept'
                 AND NOT EXISTS (
@@ -214,6 +217,13 @@ def add_to_bank(db, account: str, name: str, candidate: str) -> dict:
         if reviewed is None:
             raise database.VaultError(
                 "Keep this candidate in the current review before adding it."
+            )
+        if expected_revision is not None and (
+            type(expected_revision) is not int
+            or expected_revision != reviewed["revision"]
+        ):
+            raise database.VaultError(
+                "The reviewed wording changed. Reload it before adding it to a bank."
             )
         title = reviewed["edited_title"] or reviewed["kind"].replace("_", " ").title()
         text = reviewed["text"]

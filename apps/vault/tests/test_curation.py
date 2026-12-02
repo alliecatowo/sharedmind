@@ -93,6 +93,8 @@ class OwnerCuration(unittest.TestCase):
         with self.assertRaises(VaultError):
             decide(self.db, "owner", candidate, "dismissed", expected_revision=0)
         self.assertEqual(review_history(self.db, "owner", candidate)[0]["revision"], 1)
+        with self.assertRaisesRegex(VaultError, "wording changed"):
+            add_to_bank(self.db, "owner", "Planning", candidate, expected_revision=0)
         add_to_bank(self.db, "owner", "Planning", candidate)
         self.assertEqual(
             self.reader.read(candidate)["memory"]["text"], "Cross the blue bridge."
