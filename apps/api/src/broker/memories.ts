@@ -46,7 +46,7 @@ const ownerColumns = `m.id, m.ciphertext, m.revision, m.created_at, m.updated_at
   WHERE s.memory_id = m.id AND m.owner_user_id IN (k.user_a_id, k.user_b_id)
 ) AS shared_ids`;
 
-async function readContent(env: MemoryEnv, row: SharedMemoryRow): Promise<Content> {
+export async function readMemoryContent(env: MemoryEnv, row: Pick<SharedMemoryRow, 'id' | 'ciphertext'>): Promise<Content> {
   return content.parse(JSON.parse(await decrypt(env.CONTENT_KEY, 'memory:' + row.id, row.ciphertext)));
 }
 
@@ -69,12 +69,12 @@ export async function listMemories(env: MemoryEnv, userId: string) {
     SELECT ${ownerColumns} FROM memories m WHERE m.owner_user_id = ? AND m.retention_at > unixepoch()
     ORDER BY m.created_at DESC, m.id
   `).bind(userId).all<MemoryRow>();
-  return Promise.all(results.map(async row => ownerSummary(row, await readContent(env, row))));
+  return Promise.all(results.map(async row => ownerSummary(row, await readMemoryContent(env, row))));
 }
 
 export async function getMemory(env: MemoryEnv, userId: string, id: string) {
   const row = await ownerRow(env, userId, id);
-  const data = await readContent(env, row);
+  const data = await readMemoryContent(env, row);
   return { ...ownerSummary(row, data), text: data.text };
 }
 
@@ -91,8 +91,8 @@ export async function createMemory(env: BrokerEnv, userId: string, input: z.outp
   const [, , , , lookup, quota] = await env.DB.batch<{ id: string; request_fingerprint?: string }>([
     env.DB.prepare('DELETE FROM memories WHERE owner_user_id = ? AND retention_at <= unixepoch()').bind(userId),
     env.DB.prepare(`
-      INSERT INTO memories (id, owner_user_id, ciphertext, revision, import_fingerprint, created_at, updated_at, retention_at)
-      SELECT ?2, a.user_id, ?3, ?4, ?5, unixepoch(), unixepoch(), unixepoch() + a.retention_days * 86400
+      INSERT INTO memories (id, owner_user_id, ciphertext, revision, content_revision, import_fingerprint, created_at, updated_at, retention_at)
+      SELECT ?2, a.user_id, ?3, ?4, ?4, ?5, unixepoch(), unixepoch(), unixepoch() + a.retention_days * 86400
       FROM agents a WHERE a.user_id = ?1
         AND (SELECT COUNT(*) FROM memories WHERE owner_user_id = ?1) < ?7
         AND (?6 IS NULL OR ((SELECT COUNT(*) FROM memory_save_requests WHERE owner_user_id = ?1) < ?8
@@ -141,7 +141,7 @@ function assertRevision(row: { revision: string }, revision: string) {
 export async function updateMemory(env: BrokerEnv, userId: string, id: string, input: z.output<typeof updateMemoryInput>) {
   const row = await ownerRow(env, userId, id);
   assertRevision(row, input.revision);
-  const previous = await readContent(env, row);
+  const previous = await readMemoryContent(env, row);
   if (previous.title === input.title && previous.text === input.text) {
     const current = await getMemory(env, userId, id);
     assertRevision(current, input.revision);
@@ -151,7 +151,7 @@ export async function updateMemory(env: BrokerEnv, userId: string, id: string, i
   const revision = crypto.randomUUID();
   const [write] = await env.DB.batch([
     env.DB.prepare(`
-      UPDATE memories SET ciphertext = ?1, revision = ?2, updated_at = unixepoch(), assistant_access = 0
+      UPDATE memories SET ciphertext = ?1, revision = ?2, content_revision = ?2, updated_at = unixepoch(), assistant_access = 0
       WHERE id = ?3 AND owner_user_id = ?4 AND revision = ?5 AND retention_at > unixepoch()
     `).bind(ciphertext, revision, id, userId, input.revision),
     audit(env, userId, 'memory.updated', id, seconds()),
@@ -167,7 +167,7 @@ export async function replaceMemoryShares(env: BrokerEnv, userId: string, id: st
   const row = await ownerRow(env, userId, id);
   assertRevision(row, input.revision);
   if (input.connectionIds.length || input.assistantAccess) {
-    const { title, text } = await readContent(env, row);
+    const { title, text } = await readMemoryContent(env, row);
     assertShareable(title + '\n' + text);
   }
   const revision = crypto.randomUUID();
@@ -219,7 +219,7 @@ async function readGrantedMemories(
       await statement('m.id, m.ciphertext, m.revision', 'AND m.id = ?', memoryId).first<SharedMemoryRow>(),
       'Shared memory',
     );
-    const { title, text } = await readContent(env, row);
+    const { title, text } = await readMemoryContent(env, row);
     requireRecord(
       await statement('m.id', 'AND m.id = ? AND m.revision = ?', memoryId, row.revision).first(),
       'Shared memory',
@@ -230,7 +230,7 @@ async function readGrantedMemories(
   const { results } = await statement(
     'm.id, m.ciphertext, m.revision', 'ORDER BY m.created_at DESC, m.id',
   ).all<SharedMemoryRow>();
-  const summaries = await Promise.all(results.map(async row => ({ id: row.id, revision: row.revision, title: (await readContent(env, row)).title })));
+  const summaries = await Promise.all(results.map(async row => ({ id: row.id, revision: row.revision, title: (await readMemoryContent(env, row)).title })));
   const [current, currentConnection] = await env.DB.batch<{ id: string; revision: string }>([
     statement('m.id, m.revision'), ...(connection ? [connection] : []),
   ]);

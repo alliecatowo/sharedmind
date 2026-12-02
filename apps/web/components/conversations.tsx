@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ExchangeAttachments } from "@/components/exchange-attachments";
 import {
   AppShell,
   PageHeading,
@@ -286,6 +287,7 @@ export function ConversationDetail() {
     id ? `/conversations/${encodeURIComponent(id)}` : null,
   );
   const [busy, setBusy] = useState(false);
+  const [attachmentRefresh, setAttachmentRefresh] = useState(0);
   const c = detail.data?.conversation;
   return (
     <AppShell active="Conversations">
@@ -303,7 +305,10 @@ export function ConversationDetail() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void detail.reload()}
+            onClick={() => {
+              void detail.reload();
+              setAttachmentRefresh((version) => version + 1);
+            }}
           >
             <RefreshCw />
             Refresh status
@@ -337,6 +342,11 @@ export function ConversationDetail() {
               title="No message content available."
               description="Refresh to retrieve the authorized messages for this exchange."
             />
+          )}
+          {c.connectionId && !!c.messages?.length && [
+            "queued", "event_delivered", "awaiting_response", "awaiting_approval", "failed", "responded",
+          ].includes(c.state) && (
+            <ExchangeAttachments key={`${c.id}:${attachmentRefresh}`} conversation={c} />
           )}
           <div className="notice mt-6">
             <p>
