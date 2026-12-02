@@ -402,7 +402,10 @@ def main(argv=None):
 
             serve(args.vault, secret, open_browser=not args.no_open, review=args.review)
             return 0
-        with open_vault(args.vault, secret, create=args.command == "init") as db:
+        bank_lookup = args.command == "bank" and args.bank_command == "ask"
+        with open_vault(
+            args.vault, secret, create=args.command == "init", readonly=bank_lookup
+        ) as db:
             print(json.dumps(execute(db, args), ensure_ascii=False, indent=2))
             return 0
     except (VaultError, OSError, sql.Error, ValueError) as e:

@@ -50,3 +50,13 @@ Copy the socket path printed by the terminal. In a local host that accepts a sub
 Reload the host so it launches the subprocess within five minutes. The random socket sits in a directory accessible only to your OS user. The first connection consumes the socket. The desktop subprocess forwards MCP traffic across it and receives no passphrase. Another launch or a switch of bank requires a fresh foreground `bank connect` and its new path. Stop the foreground process to end access.
 
 The socket is for a host running on the same machine as the vault, under the same OS account and with permission to reach the socket path. [Official MCP Python SDK local host setup](https://py.sdk.modelcontextprotocol.io/get-started/real-host/)
+
+## Ask a question on your Mac
+
+```sh
+pnpm vault bank ask Fieldwork "What paper should I use for the Tideway notebook?" --account Demo --engine apple
+```
+
+Use your own account and bank names in a persistent vault. The default `--engine lookup` ranks notes within the chosen bank by the words in a question. On a compatible Mac, `--engine apple` sends only that shortlist of titles and approved wording to a fresh on-device Apple Foundation Models session. The model picks one entry number or abstains. SharedMind verifies the selected note’s current bank access, approved wording and original evidence before displaying it. The returned ID opens the original passage with `show`. Matching a source verifies the quotation. The owner still decides whether it supports the conclusion.
+
+The Apple route uses the system model already available on the device, requires Apple Intelligence and Swift command-line tools, and compiles the small included selector in a temporary directory. It makes no API calls to an inference provider. The nearest-name or keyword match can still be wrong. [Apple’s on-device model documentation](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)

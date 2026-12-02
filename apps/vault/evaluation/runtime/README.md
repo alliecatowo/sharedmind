@@ -85,3 +85,14 @@ uv run --offline --locked python evaluation/runtime/run.py --verify-blinded eval
 ```
 
 [Recorded response](observed-cloud-answers.json) · [Packet checksum and result](observed-cloud-summary.json)
+
+## Apple on-device selection
+
+On an Apple M5 Pro running macOS 27.0.1, the bundled selector used `SystemLanguageModel.default` and a fresh session for each question with supplied evidence. Empty controls returned zero without calling inference. Each session could choose only a numbered note or abstain. The host mapped that number back to exact wording and ran the same source verifier. It verified **5/5** answerable cases and abstained for **7/7** scoped unknowns and **5/5** empty controls. The 17-request run took 5.79 seconds after compilation. This measures selection from preassembled fictional shortlists. The live bank command also has to retrieve its shortlist from the user's words.
+
+```sh
+uv run --offline --locked python evaluation/runtime/apple_trial.py > /tmp/sharedmind-apple-answers.json
+uv run --offline --locked python evaluation/runtime/run.py --verify-blinded /tmp/sharedmind-apple-answers.json --strict
+```
+
+[Recorded Apple selections mapped to exact wording](observed-apple-answers.json) · [Apple’s on-device Foundation Models API](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)

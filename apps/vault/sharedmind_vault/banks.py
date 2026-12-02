@@ -319,6 +319,10 @@ def register_arguments(subparsers) -> None:
     for command, help_text in (
         ("create", "Create a new empty bank."),
         ("list", "List memory banks in one account."),
+        (
+            "ask",
+            "Find approved bank wording for a question with optional on-device selection.",
+        ),
         ("add", "Add one exact, currently kept candidate to a bank."),
         ("remove", "Remove one candidate from a bank."),
         ("show", "Read one bank's current contents."),
@@ -328,6 +332,12 @@ def register_arguments(subparsers) -> None:
         action.add_argument("--account", default="personal")
         if command != "list":
             action.add_argument("name")
+        if command == "ask":
+            action.add_argument("question")
+            action.add_argument(
+                "--engine", choices=("lookup", "apple"), default="lookup"
+            )
+            action.add_argument("--limit", type=int, default=5)
         if command in ("add", "remove"):
             action.add_argument("candidate")
         if command == "export":
@@ -339,6 +349,12 @@ def register_arguments(subparsers) -> None:
 
 def execute_bank(db, args):
     match args.bank_command:
+        case "ask":
+            from .bank_answers import ask_bank
+
+            return ask_bank(
+                db, args.account, args.name, args.question, args.engine, args.limit
+            )
         case "create":
             return create_bank(db, args.account, args.name)
         case "list":
