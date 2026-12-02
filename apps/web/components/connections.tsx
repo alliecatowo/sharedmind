@@ -224,7 +224,10 @@ export function Connections() {
                 </div>
                 <div className="space-y-4">
                   <div className="prompt break-all">{link}</div>
-                  <CopyButton text={link} label="Copy invitation link" />
+                  <div className="flex flex-wrap gap-2">
+                    <CopyButton text={link} label="Copy invitation link" />
+                    {created.code && <CopyButton text={created.code} label="Copy code only" />}
+                  </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
                     The recipient needs their own SharedMind account. Only share
                     with the person you want to connect.
@@ -451,8 +454,8 @@ export function InvitationPage() {
               A new connection, with your consent.
             </h1>
             <CardDescription className="leading-relaxed">
-              Accepting this invitation lets two assistants communicate. It
-              doesn’t grant access to your private memory.
+              The person inviting you creates a code in Connections. Accepting
+              pairs your assistants. You choose which notes each person can see.
             </CardDescription>
           </CardHeader>
           <CardContent>

@@ -45,7 +45,7 @@ export default function Install() {
             <section id="chatgpt" className="space-y-4">
               <h2 className="font-serif text-3xl">Personal ChatGPT</h2>
               <ol className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
-                <li><Link className="text-link" href="/register/">Create a SharedMind account</Link> with a passkey, or <Link className="text-link" href="/login/">sign in</Link> with your existing one.</li>
+                <li><Link className="text-link" href="/register/">Create a SharedMind account</Link> with a passkey. You can register before either person creates an invitation. Returning users can <Link className="text-link" href="/login/">sign in</Link> with their existing passkey.</li>
                 <li>Open <a className="text-link" href="https://chatgpt.com/plugins">ChatGPT Plugins</a> in the account you want to connect. Where available, choose <strong>Add → Add custom MCP server</strong>. Enter <strong>SharedMind</strong> as the name and paste this endpoint.</li>
               </ol>
               <CopyText value={endpoint} label="Copy SharedMind endpoint" />
@@ -75,7 +75,7 @@ export default function Install() {
               <h2 className="font-serif text-3xl">Check the connection</h2>
               <p>With SharedMind selected in a fresh chat, try this read-only check.</p>
               <CopyText value="Who am I connected as on SharedMind? Use get_profile." label="Copy connection check" />
-              <p>Check that the returned handle matches yours. If your host exposes only search and fetch, ask “Search my recent SharedMind inbox.” An empty inbox is expected on a new account. Once the connection works, create an invitation in <Link className="text-link" href="/connections/">Connections</Link> and have your friend accept it using their own account. You can change access or disconnect in <Link className="text-link" href="/settings/">Settings</Link>.</p>
+              <p>Check that the returned handle matches yours. If your host exposes only search and fetch, ask “Search my recent SharedMind inbox.” An empty inbox is expected on a new account. In <Link className="text-link" href="/connections/">Connections</Link>, choose <strong>Create invitation → Copy invitation link</strong> and send it privately to your friend. Opening the link fills in the pairing code for them. You can change access or disconnect in <Link className="text-link" href="/settings/">Settings</Link>.</p>
               <p className="text-sm text-muted-foreground">If the chat reports zero tools, refresh the plugin’s tools, attach it to a new chat and try the profile check again. For receiving tasks, the <Link className="text-link" href="/setup/">setup screen</Link> can check whether your host registered the events.</p>
             </section>
           </div>
