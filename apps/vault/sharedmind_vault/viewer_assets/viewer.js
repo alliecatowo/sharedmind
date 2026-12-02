@@ -11,6 +11,7 @@ const state = {
   selectedProvider: null,
   reviewMode: false,
 };
+let archiveRequest = 0;
 const evidenceRequests = new Map();
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -119,8 +120,28 @@ function resultButton(row, title, text, callback) {
   });
   return button;
 }
+function searchOption(value, label) {
+  const option = element("option", label);
+  option.value = value;
+  return option;
+}
+function resetSearchFilters() {
+  $("search-match").value = "all";
+  for (const field of ["role", "provider", "snapshot", "from", "through"])
+    $("search-" + field).value = "";
+  $("search-through").min = "";
+  $("search-from").max = "";
+}
 function renderSnapshots() {
   const snapshots = state.snapshots.filter((s) => s.account === state.account);
+  const names = { chatgpt: "ChatGPT", claude: "Claude", "claude-code": "Claude Code",
+    gemini: "Gemini", markdown: "Markdown" };
+  const providers = [...new Set(snapshots.map((item) => item.provider))].sort();
+  $("search-provider").replaceChildren(searchOption("", "All providers"),
+    ...providers.map((provider) => searchOption(provider, names[provider] || provider)));
+  $("search-snapshot").replaceChildren(searchOption("", "Latest indexed versions"),
+    ...snapshots.map((item) => searchOption(String(item.id),
+      "#" + item.id + " · " + item.filename + " · " + friendlyDate(item.imported_at))));
   $("snapshot-count").textContent = `${snapshots.length} in this account`;
   $("snapshots").replaceChildren(
     ...snapshots.map((snapshot) => {
@@ -160,6 +181,7 @@ function renderSnapshots() {
   );
 }
 async function recent(reset = false) {
+  const sequence = ++archiveRequest;
   const account = state.account;
   if (reset) state.offset = 0;
   state.mode = "recent";
@@ -171,7 +193,7 @@ async function recent(reset = false) {
       offset: String(state.offset),
     }),
   );
-  if (account !== state.account) return;
+  if (account !== state.account || sequence !== archiveRequest) return;
   $("list-title").textContent = "Recent sources";
   $("list-note").textContent =
     `Latest indexed source versions · ${state.offset + 1}–${state.offset + conversations.length}`;
@@ -199,17 +221,30 @@ async function recent(reset = false) {
   status("Local vault ready. Search and browsing stay on this device.");
 }
 async function search() {
+  const sequence = ++archiveRequest;
+  const filters = { match: $("search-match").value };
+  for (const [field, param] of [["from", "from_date"], ["through", "through_date"],
+    ["role", "role"], ["provider", "provider"], ["snapshot", "at_snapshot"]]) {
+    const value = $("search-" + field).value;
+    if (value) filters[param] = value;
+  }
   const account = state.account;
   state.mode = "search";
   state.conversation = null;
   $("paging").hidden = true;
-  const { results } = await request(
-    query("/api/search", { ...scope(), q: $("query").value }),
-  );
-  if (account !== state.account) return;
+  let results;
+  try {
+    ({ results } = await request(query("/api/search", { ...scope(), ...filters, q: $("query").value })));
+  } catch (error) {
+    if (sequence !== archiveRequest || account !== state.account) return;
+    empty("Change the search or filters and try again.");
+    $("list-note").textContent = "";
+    throw error;
+  }
+  if (account !== state.account || sequence !== archiveRequest) return;
   $("list-title").textContent = "Search results";
   $("list-note").textContent =
-    `${results.length} matches shown · up to 50 · latest versions`;
+    `${results.length} matches shown · up to 50 · ${filters.at_snapshot ? "as of import #" + filters.at_snapshot : "latest versions"}`;
   $("results").replaceChildren(
     ...results.map((row) =>
       resultButton(row, row.title, row.excerpt, () =>
@@ -221,9 +256,10 @@ async function search() {
     empty(
       "No matching indexed text in this scope. Try fewer words, include alternate or hidden turns, or check snapshot coverage.",
     );
-  status("Search complete. Results are source text, not inferred memories.");
+  status("Search complete. Select a result to inspect its original turn.");
 }
 async function openConversation(version) {
+  const sequence = ++archiveRequest;
   const account = state.account;
   const { conversation } = await request(
     query("/api/conversation", {
@@ -231,7 +267,7 @@ async function openConversation(version) {
       version: String(version),
     }),
   );
-  if (account !== state.account) return;
+  if (account !== state.account || sequence !== archiveRequest) return;
   state.conversation = conversation;
   state.selectedVersion = version;
   state.selectedTitle = conversation.title;
@@ -271,7 +307,9 @@ function renderConversation() {
     );
   const compare = element("button", "Compare imports", "quiet");
   compare.type = "button";
-  compare.addEventListener("click", () => run(() => window.localChanges.open()));
+  compare.addEventListener("click", () =>
+    run(() => window.localChanges.open()),
+  );
   $("results").prepend(compare);
 }
 async function evidence(ref, target = "evidence") {
@@ -436,6 +474,7 @@ async function initialize() {
   state.appleBankAsk = capabilities.appleBankAsk;
   state.demoInterview = capabilities.demoInterview;
   state.appleImageText = capabilities.appleImageText;
+  state.localBankConnections = capabilities.localBankConnections;
   state.snapshots = snapshots;
   const accounts = [...new Set(snapshots.map((row) => row.account))];
   $("account").replaceChildren(
@@ -462,8 +501,17 @@ $("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
   run(search);
 });
+$("search-from").addEventListener("input", () => { $("search-through").min = $("search-from").value; });
+$("search-through").addEventListener("input", () => { $("search-from").max = $("search-through").value; });
+$("reset-search-filters").addEventListener("click", () => {
+  resetSearchFilters();
+  if ($("query").value.trim()) run(search);
+});
 $("account").addEventListener("change", () => {
+  ++archiveRequest;
   state.account = $("account").value;
+  $("query").value = "";
+  resetSearchFilters();
   state.conversation = null;
   state.selectedVersion = null;
   state.selectedTitle = "";

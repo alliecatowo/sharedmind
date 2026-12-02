@@ -13,6 +13,7 @@
     <script src="/interview.js" defer></script>
     <script src="/changes.js" defer></script>
     <script src="/attachments.js" defer></script>
+    <script src="/bank-connect.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -80,6 +81,33 @@
                 autocomplete="off"
               /><button type="submit">Search locally</button>
             </div>
+            <details class="search-filters" id="search-filters">
+              <summary>Search filters</summary>
+              <div class="filter-fields">
+                <label>Match words<select id="search-match">
+                  <option value="all">All words</option>
+                  <option value="phrase">Exact phrase</option>
+                  <option value="any">Any word</option>
+                </select></label>
+                <label>Source provider<select id="search-provider"></select></label>
+                <label>Turn role<select id="search-role">
+                  <option value="">All roles</option>
+                  <option value="user">User</option>
+                  <option value="assistant">Assistant</option>
+                  <option value="note">Note</option>
+                  <option value="activity">Activity</option>
+                  <option value="tool">Tool</option>
+                  <option value="system">System</option>
+                  <option value="developer">Developer</option>
+                </select></label>
+                <label>Archive as of import<select id="search-snapshot"></select></label>
+                <label>Message date from (UTC)<input type="date" id="search-from" /></label>
+                <label>Message date through (UTC)<input type="date" id="search-through" /></label>
+              </div>
+              <p class="fineprint">Dates refer to the recorded message. Choose an earlier import to search the versions captured by that point.</p>
+              <button type="submit">Apply filters</button>
+              <button type="button" id="reset-search-filters" class="quiet">Clear filters</button>
+            </details>
           </form>
           <div class="scope" id="archive-scope">
             <label
@@ -91,10 +119,8 @@
             >
           </div>
           <p class="fineprint" id="archive-scope-note">
-            Search uses the latest indexed conversation version. Older versions
-            remain available through their source references. Media,
-            attachments, and unsupported content stay in the encrypted original
-            archive; they are not all searchable.
+            Search the indexed text from your imports. Use Search filters to find
+            an earlier version, a date range or a particular speaker.
           </p>
         </section>
         <div id="archive-view">
@@ -473,6 +499,36 @@
             <p id="bank-note" class="fineprint bank-note">
               Choose a bank to inspect its currently kept entries.
             </p>
+            <section
+              id="bank-connect"
+              class="bank-connect"
+              hidden
+              aria-labelledby="bank-connect-title"
+            >
+              <h3 id="bank-connect-title">
+                Connect this bank to a local assistant
+              </h3>
+              <p class="fineprint">
+                The local reader exposes only this bank’s currently approved
+                wording. Claude Code or Gemini CLI may send wording it retrieves
+                to its external model. Their permissions still apply. No archive
+                search or other bank is exposed.
+              </p>
+              <form id="bank-connect-form" class="bank-connect-controls">
+                <div>
+                  <label for="bank-connect-client">Local client</label
+                  ><select id="bank-connect-client">
+                    <option value="claude">Claude Code</option>
+                    <option value="gemini">Gemini CLI</option>
+                  </select>
+                </div>
+                <button id="bank-connect-start" type="submit" disabled>
+                  Open one-use connection
+                </button>
+              </form>
+              <p id="bank-connect-note" class="fineprint"></p>
+              <div id="bank-connect-state"></div>
+            </section>
             <section
               id="bank-ask"
               class="bank-ask"

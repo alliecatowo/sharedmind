@@ -229,6 +229,8 @@ class ViewerTests(unittest.TestCase):
         for path in (
             "/api/conversations?limit=10000",
             "/api/conversation?version=-1",
+            "/api/search?at_snapshot=-1",
+            "/api/search?at_snapshot=123456789123456789123456789",
             "/api/search?q=" + "x" * 1025,
             "/api/snapshots?x=1&x=2",
             "/api/snapshots?" + "&".join(f"p{i}=x" for i in range(20)),

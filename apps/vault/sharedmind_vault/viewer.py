@@ -8,6 +8,7 @@ import secrets
 import sys
 import time
 import webbrowser
+from contextlib import ExitStack
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -40,6 +41,7 @@ class _VaultServer(HTTPServer):
         answer_api=None,
         apple_available=False,
         ocr_api=None,
+        bank_connections=None,
         vault_error=(),
     ):
         self.db = db
@@ -49,6 +51,7 @@ class _VaultServer(HTTPServer):
         self.coverage_api = coverage_api
         self.answer_api, self.apple_available = answer_api, apple_available
         self.ocr_api = ocr_api
+        self.bank_connections = bank_connections
         self.review_api, self.bank_api, self.vault_error = (
             review_api,
             bank_api,
@@ -78,6 +81,7 @@ class _VaultServer(HTTPServer):
             "/reply.js": ("reply.js", "text/javascript; charset=utf-8"),
             "/changes.js": ("changes.js", "text/javascript; charset=utf-8"),
             "/attachments.js": ("attachments.js", "text/javascript; charset=utf-8"),
+            "/bank-connect.js": ("bank-connect.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
         }
 
@@ -210,6 +214,16 @@ class _Handler(BaseHTTPRequestHandler):
                     "appleImageText": bool(
                         self.server.ocr_api and self.server.ocr_api.available()
                     ),
+                    "localBankConnections": self.server.bank_connections is not None,
+                }
+            elif parsed.path == "/api/bank-link":
+                name = params.get("name", [""])[0]
+                if not account or not isinstance(name, str) or not 1 <= len(name) <= 80:
+                    raise ValueError("Choose one named bank")
+                payload = {
+                    "connection": self.server.bank_connections.status(account, name)
+                    if self.server.bank_connections
+                    else None
                 }
             elif parsed.path in ("/api/attachments", "/api/attachment-image"):
                 if not self.server.ocr_api or not account:
@@ -317,6 +331,16 @@ class _Handler(BaseHTTPRequestHandler):
                 query = params.get("q", [""])[0]
                 if len(query) > 1024:
                     raise ValueError("Query too long")
+                options = {
+                    key: params[key][0]
+                    for key in ("from_date", "through_date", "match", "provider", "role")
+                    if key in params
+                }
+                if "at_snapshot" in params:
+                    snapshot = int(params["at_snapshot"][0])
+                    if not 1 <= snapshot <= 2**63 - 1:
+                        raise ValueError("Invalid snapshot")
+                    options["at_snapshot"] = snapshot
                 payload = {
                     "results": queries.search(
                         self.server.db,
@@ -325,6 +349,7 @@ class _Handler(BaseHTTPRequestHandler):
                         limit=50,
                         include_alternates=params.get("alternates", ["0"])[0] == "1",
                         include_hidden=params.get("hidden", ["0"])[0] == "1",
+                        **options,
                     )
                 }
             elif parsed.path == "/api/conversation":
@@ -390,6 +415,9 @@ class _Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/interview":
             self._interview()
+            return
+        if path == "/api/bank-link/revoke":
+            self._revoke_bank_link()
             return
         if path == "/api/attachment-ocr":
             self._attachment_ocr()
@@ -580,6 +608,37 @@ class _Handler(BaseHTTPRequestHandler):
             )
             self._json(400, {"error": message})
 
+    def _revoke_bank_link(self):
+        # Ending disclosure must remain possible after the editing grant expires.
+        if not self._authenticated():
+            return
+        try:
+            body = self._body(4096)
+            if (
+                urlsplit(self.path).query
+                or not self.server.bank_connections
+                or set(body) != {"account", "name", "id"}
+                or any(
+                    not isinstance(body[key], str) or not 1 <= len(body[key]) <= 100
+                    for key in body
+                )
+            ):
+                raise ValueError("Choose one bank connection")
+            self._json(
+                200,
+                {
+                    "connection": self.server.bank_connections.revoke(
+                        body["account"], body["name"], body["id"]
+                    )
+                },
+            )
+        except (ValueError, TypeError, UnicodeError):
+            self._json(
+                400, {"error": "Choose the current account, bank and connection."}
+            )
+        except Exception:  # noqa: BLE001 - this boundary exposes no socket/SQL diagnostics.
+            self._json(400, {"error": "Could not revoke that local bank connection."})
+
     def _review_post(self, path):
         if not self.server.review_mode:
             self._json(405, {"error": "This viewer is read-only."})
@@ -599,6 +658,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/banks/create",
             "/api/banks/add",
             "/api/banks/remove",
+            "/api/bank-link/start",
         }
         if path not in allowed:
             self._json(405, {"error": "Unknown local review operation."})
@@ -622,6 +682,10 @@ class _Handler(BaseHTTPRequestHandler):
                 ):
                     raise ValueError("Confirm selected account")
                 self.server.reply.clear()
+                if self.server.bank_connections and self.server.review_account:
+                    self.server.bank_connections.revoke_account(
+                        self.server.review_account
+                    )
                 self.server.review_account = account
                 self.server.review_token = secrets.token_urlsafe(32)
                 self.server.review_activated_at = time.monotonic()
@@ -654,6 +718,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/review/lock":
                 self.server.reply.clear()
+                if self.server.bank_connections:
+                    self.server.bank_connections.revoke_account(account)
                 self.server.review_token = None
                 self.server.review_account = None
                 self.server.review_activated_at = None
@@ -667,6 +733,26 @@ class _Handler(BaseHTTPRequestHandler):
                         self.server.activated_at + SESSION_SECONDS,
                     ),
                 )
+            elif path == "/api/bank-link/start":
+                if (
+                    not self.server.bank_connections
+                    or set(body) != {"account", "name", "client"}
+                    or not isinstance(body.get("name"), str)
+                    or not 1 <= len(body["name"]) <= 80
+                    or body.get("client") not in ("claude", "gemini")
+                ):
+                    raise ValueError("Choose one named bank and local client")
+                payload = {
+                    "connection": self.server.bank_connections.start(
+                        account,
+                        body["name"],
+                        body["client"],
+                        deadline=min(
+                            self.server.review_activated_at + REVIEW_SECONDS,
+                            self.server.activated_at + SESSION_SECONDS,
+                        ),
+                    )
+                }
             elif path == "/api/review/compile":
                 if (
                     set(body) != {"account", "version"}
@@ -898,7 +984,19 @@ def serve(
     from . import review as review_api
     from .database import VaultError, open_vault
 
-    with open_vault(Path(db_path), passphrase, readonly=not review) as db:
+    with (
+        open_vault(Path(db_path), passphrase, readonly=not review) as db,
+        ExitStack() as lifecycle,
+    ):
+        from .bank_connections import BankConnections, supported
+
+        connections = (
+            BankConnections(Path(db_path), passphrase)
+            if review and supported()
+            else None
+        )
+        if connections:
+            lifecycle.callback(connections.close)
         passphrase = ""
         if not review:
             db.execute("PRAGMA query_only=ON")
@@ -913,8 +1011,10 @@ def serve(
             answer_api=bank_answers,
             apple_available=sys.platform == "darwin",
             ocr_api=ocr,
+            bank_connections=connections,
             vault_error=VaultError,
         )
+        lifecycle.callback(server.server_close)
         link = f"{server.origin}/#{server.bootstrap}"
         opened = False
         if open_browser:
@@ -933,5 +1033,3 @@ def serve(
             server.serve_forever(poll_interval=0.25)
         except KeyboardInterrupt:
             pass
-        finally:
-            server.server_close()

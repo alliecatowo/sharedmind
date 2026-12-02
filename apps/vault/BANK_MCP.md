@@ -28,6 +28,8 @@ When the host starts the subprocess, its controlling terminal prompts for the va
 
 ## Connect a desktop host without a terminal
 
+The Mac's **Review memories → Review and banks** workspace can open an explicit one-use connection for the selected bank and show project-scoped Claude Code or Gemini CLI commands, expiry and revocation. This browser-granted route has a hard five-minute lifetime even while connected. It never changes client configuration automatically. [Mac bank connection steps](NATIVE_MCP.md#connect-from-the-mac-workspace)
+
 Unlock the chosen bank in your own terminal first. Leave this command running.
 
 ```sh
