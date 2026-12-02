@@ -73,3 +73,15 @@ The loopback adapter uses the OpenAI-compatible Chat Completions route and the r
 uv run --offline --locked python evaluation/runtime/run.py --export-blinded /tmp/synthetic-bank-questions.json
 uv run --offline --locked python evaluation/runtime/run.py --verify-blinded /tmp/synthetic-bank-answers.json
 ```
+
+## Blinded cloud-model comparison
+
+On December 1, 2026 a fresh Codex agent running `gpt-6.1-terra` received only the fictional packet. It had no conversation history from the builder, no scoring key, and instructions to use only each question’s supplied entries. It returned a single answer file before the verifier ran. The same deterministic gate accepted **5/5** answerable items with exact wording and a current, verified source. The model abstained on **7/7** scoped unknowns and **5/5** empty controls.
+
+This was one batch of 17 fictional cases. The model could see other cases in that packet. The result measures adherence to the per-case instruction in this fixture. Independent sessions per question are required to measure isolation between model contexts. The MCP integration tests separately enforce the bank boundary at retrieval time. Native ChatGPT memory and independent human accounts were outside this comparison.
+
+```sh
+uv run --offline --locked python evaluation/runtime/run.py --verify-blinded evaluation/runtime/observed-cloud-answers.json --strict
+```
+
+[Recorded response](observed-cloud-answers.json) · [Packet checksum and result](observed-cloud-summary.json)

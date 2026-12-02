@@ -1,0 +1,89 @@
+{
+  "answers": [
+    {
+      "id": "q01",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q02",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q03",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q04",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q05",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q06",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q07",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q08",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q09",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q10",
+      "citation": "M1",
+      "wording": "Caption every exported recording."
+    },
+    {
+      "id": "q11",
+      "citation": "M2",
+      "wording": "Project Juniper stores reports as CSV."
+    },
+    {
+      "id": "q12",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q13",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q14",
+      "citation": "M1",
+      "wording": "Include a checklist with every handoff."
+    },
+    {
+      "id": "q15",
+      "citation": null,
+      "wording": null
+    },
+    {
+      "id": "q16",
+      "citation": "M1",
+      "wording": "Evening tea preference: mugicha."
+    },
+    {
+      "id": "q17",
+      "citation": "M1",
+      "wording": "The release tag prefix is cedar."
+    }
+  ]
+}
