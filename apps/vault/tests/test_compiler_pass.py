@@ -7,8 +7,6 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
-from sqlcipher3 import dbapi2 as sql
-
 from sharedmind_vault import compiler_pass
 from sharedmind_vault.compiler import MODEL_EXCERPT_VERSION
 from sharedmind_vault.database import VaultError, forget_snapshot, open_vault
@@ -17,6 +15,7 @@ from sharedmind_vault.ingest import import_file
 from sharedmind_vault.query import list_conversations
 from sharedmind_vault.recovery import verify_vault
 from sharedmind_vault.review import candidate_evidence, compile_and_store
+from sqlcipher3 import dbapi2 as sql
 
 _OWNER = "Synthetic pass owner"
 _OTHER = "Synthetic other owner"

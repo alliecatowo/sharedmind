@@ -6,10 +6,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+const packaged = Boolean(process.env.SHAREDMIND_COMPILER_PACKAGED_ENGINE);
+
 async function launch(page: Page, fixture: string) {
   const root = resolve(__dirname, "..");
   const child = spawn(join(root, ".venv", "bin", "python"),
     ["tests/launch_compiler_pass.py", fixture], { cwd: root });
+  if (packaged) child.stdin.end("synthetic compiler pass only\n");
   try {
     const url = await new Promise<string>((success, reject) => {
       const timer = setTimeout(() => reject(new Error("Synthetic compiler viewer timed out")), 10000);
@@ -112,7 +115,9 @@ test("an owner previews a selected pass, pauses, restarts and safely resumes it"
     await panel.getByRole("button", { name: "Resume saved pass" }).click();
     await expect(panel.getByRole("heading", { name: "Pass complete" })).toBeVisible();
     await expect(panel.locator("#compiler-pass-count")).toContainText("8 of 8 turns checked");
-    await expect(panel.getByRole("list", { name: "Pass results" })).toContainText("Pending suggestions · 8");
+    const results = panel.getByRole("list", { name: "Pass results" });
+    await expect(results).toContainText(packaged ? /Pending suggestions · [1-8]\b/ : "Pending suggestions · 8");
+    if (packaged) console.log("Packaged synthetic pass outcomes", await results.innerText());
     await expect(page.locator("#candidates")).not.toContainText("Outside the selected journals");
     await expect(page.locator("#candidates")).not.toContainText("Other account’s journal");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -157,7 +162,8 @@ test("switching accounts stops further batches and the owner can cancel the save
     await panel.getByRole("button", { name: "Cancel remaining turns" }).click();
     await expect(panel.getByRole("heading", { name: "Pass cancelled" })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Resume saved pass" })).toBeHidden();
-    await expect(panel.getByRole("list", { name: "Pass results" })).toContainText("Pending suggestions · 5");
+    await expect(panel.getByRole("list", { name: "Pass results" }))
+      .toContainText(packaged ? /Pending suggestions · [1-5]\b/ : "Pending suggestions · 5");
   } finally {
     if (child) await stop(child);
     await rm(fixture, { recursive: true, force: true });

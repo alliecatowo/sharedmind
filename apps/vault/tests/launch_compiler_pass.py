@@ -1,6 +1,7 @@
 """Restartable synthetic local viewer for compiler-pass browser verification."""
 
 import json
+import os
 import sys
 from functools import partial
 from pathlib import Path
@@ -46,6 +47,20 @@ if not path.exists():
 def select(packets):
     return [{"status": "ok", "number": 1, "kind": "routine"} for _ in packets]
 
+
+if engine := os.getenv("SHAREDMIND_COMPILER_PACKAGED_ENGINE"):
+    os.execv(
+        engine,
+        [
+            engine,
+            "--vault",
+            str(path),
+            "--passphrase-stdin",
+            "browse",
+            "--review",
+            "--no-open",
+        ],
+    )
 
 with (
     patch.object(compiler_pass, "batch", partial(compiler_pass.batch, classify=select)),
