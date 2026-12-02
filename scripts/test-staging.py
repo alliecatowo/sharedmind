@@ -37,6 +37,14 @@ def check_schema_patterns(schema):
                 check_schema_patterns(child)
 
 
+def mcp_response_metadata(response):
+    mime = response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+    ray = response.headers.get("CF-Ray", "").strip()
+    mime = mime if re.fullmatch(r"[a-z0-9_.+-]{1,48}/[a-z0-9_.+-]{1,48}", mime) else "unknown"
+    ray = ray if re.fullmatch(r"[0-9a-fA-F]{12,40}(?:-[A-Z0-9]{3,6})?", ray) else "unknown"
+    return f"HTTP {response.code}, content type {mime}, CF-Ray {ray}"
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
@@ -89,7 +97,11 @@ class Client:
             serving = r.headers.get("X-SharedMind-Version")
             previous = getattr(self, "mcp_version", None)
             if not serving or (previous and serving != previous):
-                raise RuntimeError(f"MCP release changed from {previous or 'unknown'} to {serving or 'unknown'}.")
+                metadata = mcp_response_metadata(r)
+                r.close()
+                if not serving:
+                    raise RuntimeError(f"MCP response lacked the serving Worker version ({metadata}).")
+                raise RuntimeError(f"MCP serving Worker version changed ({metadata}).")
             self.mcp_version = serving
         content = r.read().decode()
         if r.code not in expected:
