@@ -1,0 +1,127 @@
+{
+  "chatgpt": [
+    {
+      "id": "synthetic-chat",
+      "title": "Meals",
+      "current_node": "answer",
+      "mapping": {
+        "root": {
+          "parent": null,
+          "message": {
+            "author": { "role": "system" },
+            "content": {
+              "content_type": "text",
+              "parts": ["SYSTEM MUST NOT IMPORT"]
+            }
+          }
+        },
+        "question": {
+          "parent": "root",
+          "message": {
+            "author": { "role": "user" },
+            "create_time": 1796148000,
+            "content": {
+              "content_type": "text",
+              "parts": [
+                "I prefer vegetarian meals.",
+                { "asset_pointer": "PRIVATE IMAGE" }
+              ]
+            }
+          }
+        },
+        "alternate": {
+          "parent": "question",
+          "message": {
+            "author": { "role": "assistant" },
+            "content": {
+              "content_type": "text",
+              "parts": ["ALTERNATE MUST NOT IMPORT"]
+            }
+          }
+        },
+        "hidden": {
+          "parent": "question",
+          "message": {
+            "author": { "role": "assistant" },
+            "metadata": { "is_visually_hidden_from_conversation": true },
+            "content": {
+              "content_type": "text",
+              "parts": ["HIDDEN MUST NOT IMPORT"]
+            }
+          }
+        },
+        "answer": {
+          "parent": "hidden",
+          "message": {
+            "author": { "role": "assistant" },
+            "content": {
+              "content_type": "text",
+              "parts": ["You could try lentil soup."]
+            }
+          }
+        }
+      }
+    }
+  ],
+  "claude": [
+    {
+      "uuid": "synthetic-claude",
+      "name": "Weekend plans",
+      "chat_messages": [
+        {
+          "uuid": "human-one",
+          "sender": "human",
+          "created_at": "2026-12-01T18:00:00Z",
+          "text": "I enjoy walking in parks."
+        },
+        {
+          "uuid": "assistant-one",
+          "sender": "assistant",
+          "text": "Fallback MUST NOT DUPLICATE",
+          "content": [
+            { "type": "thinking", "thinking": "THINKING MUST NOT IMPORT" },
+            { "type": "text", "text": "A short hike might be enjoyable." },
+            { "type": "tool_result", "content": "TOOL MUST NOT IMPORT" }
+          ]
+        },
+        {
+          "uuid": "hidden-only",
+          "sender": "assistant",
+          "text": "HIDDEN FALLBACK MUST NOT IMPORT",
+          "content": [{ "type": "thinking", "thinking": "PRIVATE THINKING" }]
+        },
+        { "uuid": "tool-one", "sender": "tool", "text": "TOOL MUST NOT IMPORT" }
+      ]
+    }
+  ],
+  "gemini": [
+    {
+      "products": ["Gemini Apps"],
+      "time": "2026-12-01T18:00:00Z",
+      "title": "Prompted I like science fiction.",
+      "subtitles": [{ "name": "NOT IMPORTED" }]
+    },
+    {
+      "products": ["Search"],
+      "time": "2026-12-01T18:00:00Z",
+      "title": "OTHER PRODUCT MUST NOT IMPORT"
+    },
+    {
+      "products": ["Bard"],
+      "time": "invalid",
+      "title": "INVALID TIME MUST NOT IMPORT"
+    }
+  ],
+  "neutral": {
+    "memories": [
+      {
+        "title": "Food preference",
+        "text": "I prefer vegetarian meals.",
+        "capturedAt": "2026-12-01T18:00:00Z",
+        "privateOtherField": "NEVER UPLOAD"
+      }
+    ]
+  },
+  "csv": "title,text,capturedAt\n\"Food, preference\",\"I prefer vegetarian meals.\nEspecially lentils.\",2026-12-01T18:00:00Z\nQuote,\"A \"\"quoted\"\" phrase.\",\n",
+  "markdown": "# Weekend\nI enjoy walking in parks.\n\nMy favorite trail is near home."
+}
