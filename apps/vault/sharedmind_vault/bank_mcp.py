@@ -95,7 +95,7 @@ def _closed_object(properties: dict, *required: str) -> dict:
     }
 
 
-def _run_sdk(reader: BankReader, stdin=None, stdout=None) -> None:
+def _run_sdk(reader: BankReader, stdin=None, stdout=None, *, authorized=None) -> None:
     import anyio
     from mcp.server import Server
     from mcp.server.stdio import stdio_server
@@ -170,9 +170,13 @@ def _run_sdk(reader: BankReader, stdin=None, stdout=None) -> None:
         )
 
     async def list_tools(_ctx, _params):
+        if authorized is not None and not authorized():
+            return ListToolsResult(tools=[])
         return ListToolsResult(tools=tools)
 
     async def call_tool(_ctx, params):
+        if authorized is not None and not authorized():
+            return tool_error("This local bank connection has ended.")
         args = params.arguments or {}
         try:
             if params.name == "search_memories":
@@ -203,6 +207,8 @@ def _run_sdk(reader: BankReader, stdin=None, stdout=None) -> None:
             return tool_error(str(error))
         except (OSError, sql.Error, UnicodeError):
             return tool_error("Could not read this memory bank.")
+        if authorized is not None and not authorized():
+            return tool_error("This local bank connection has ended.")
         return CallToolResult(
             content=[TextContent(type="text", text=database.encode(result))],
             structured_content=result,

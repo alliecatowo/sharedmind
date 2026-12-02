@@ -25,3 +25,7 @@ uv run --project apps/vault python apps/vault/tests/smoke_frozen_ocr.py '/path/S
 ```
 
 The smoke uses generated PNG and JPEG images in a disposable encrypted vault, calls the actual bundle's native helper and frozen `ocr` command with Python/source tools removed from the child PATH, and checks exact source hashes plus an unchanged vault. No archive originals are extracted. This is synthetic hardware acceptance; final two-person testing remains deferred.
+
+Bank onboarding tests use actual official MCP stdio clients against browser-started grants. They verify the fixed bank/account, current membership checks, one-use socket permissions, waiting and connected expiry, immediate revocation, startup/shutdown cleanup, virtualenv versus frozen executable paths and literal shell quoting. Desktop/mobile browser tests exercise explicit owner consent, generated project commands, real reads, readonly/Origin/account denial, visible revoke and account-change cleanup. Existing CLI relay behavior remains separately covered.
+
+`smoke_bank_onboarding.py --claude ABSOLUTE_CLAUDE --gemini ABSOLUTE_GEMINI --node ABSOLUTE_NODE` reruns the generated commands and native discovery in the existing OS-fenced disposable client harness. `smoke_frozen_bank.py '/path/SharedMind Vault.app'` checks the signed app's actual browser authorization and literal bundled-engine attach command with source tools unavailable. Neither script calls a provider model or edits the owner's client configuration.

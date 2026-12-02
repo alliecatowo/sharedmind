@@ -8,9 +8,11 @@ Open the [vault guide](https://sharedmind.alliecatowo.workers.dev/vault/) and ch
 
 ## Open the Mac app
 
-Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.4.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
+Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.5.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
 
 ## Try the fictional notebook
+
+The demo opens the Tideway transcript beside the source list. Select **Inspect turn** to see its archive record. **Back to transcript** returns to the same turn. Use **Search filters** to include alternate branches, hidden turns or a historical import.
 
 From the repository root, run:
 

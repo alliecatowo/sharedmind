@@ -272,7 +272,7 @@ with ZipFile(sys.argv[1], "w") as output:
       .getByRole("button", { name: "Source archive", exact: true })
       .click();
     await page.getByRole("button", { name: /Browser note/ }).click();
-    await page.getByText("note · note", { exact: true }).click();
+    await page.getByRole("button", { name: "Inspect turn · note · note", exact: true }).click();
     await page.getByText("Propose an exact passage", { exact: true }).click();
     await expect(page.getByText(/Source speaker: note/)).toBeVisible();
     const field = page.getByLabel("Select text in this original turn", {
@@ -409,7 +409,7 @@ test("desktop chooser imports Claude Code explicitly and keeps the source out of
   await page.goto(address);
   await expect(page.getByRole("status")).toContainText("Local vault ready");
   await page.getByRole("button", { name: /Claude Code session/ }).click();
-  await page.getByText(`user · ${id(2)}`, { exact: true }).click();
+  await page.getByRole("button", { name: `Inspect turn · user · ${id(2)}`, exact: true }).click();
   await expect(page.locator("#evidence")).toContainText("Transcript line");
   await expect(page.locator("#evidence")).toContainText("violet folders");
   await expect(page.getByText("Propose an exact passage", { exact: true })).toHaveCount(0);

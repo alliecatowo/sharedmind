@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   account: "",
   snapshots: [],
+  libraryAccount: null,
   offset: 0,
   mode: "recent",
   conversation: null,
@@ -19,7 +20,8 @@ function element(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
-function status(text, error = false) {
+function status(text, error = false, quiet = false) {
+  $("status").classList.toggle("visually-hidden", quiet && !error);
   $("status").textContent = text;
   $("status").classList.toggle("error", error);
 }
@@ -62,6 +64,34 @@ function scope() {
     alternates: $("alternates").checked ? "1" : "0",
     hidden: $("hidden-turns").checked ? "1" : "0",
   };
+}
+const providerNames = { chatgpt: "ChatGPT", claude: "Claude", "claude-code": "Claude Code", gemini: "Gemini", markdown: "Markdown" };
+function providerName(value) { return providerNames[value] || value; }
+function foldSources(fold) {
+  document.querySelector(".reading-desk").classList.toggle("sources-folded", fold);
+  $("source-list-toggle").setAttribute("aria-expanded", String(!fold));
+  $("source-list-toggle").textContent = fold ? "Show list" : "Hide list";
+}
+function clearSourceSelection() {
+  state.conversation = null;
+  state.selectedVersion = null;
+  state.selectedTitle = "";
+  state.selectedProvider = null;
+  resetReader();
+  foldSources(false);
+  document.dispatchEvent(new Event("vault:source-selected"));
+}
+function showScope() {
+  const flags = [];
+  if ($("alternates").checked) flags.push("alternate");
+  if ($("hidden-turns").checked) flags.push("hidden");
+  $("active-scope").textContent = flags.length ? " · " + flags.join(" + ") : "";
+}
+function resetReader() {
+  evidenceRequests.set("evidence", (evidenceRequests.get("evidence") || 0) + 1);
+  $("evidence-title").textContent = "Choose a source";
+  $("reader-kind").textContent = "Source reader";
+  $("evidence").replaceChildren(element("p", "Open a conversation from the source list or search for a passage.", "empty"));
 }
 function friendlyDate(value) {
   if (!value) return "Date unavailable";
@@ -131,17 +161,19 @@ function resetSearchFilters() {
     $("search-" + field).value = "";
   $("search-through").min = "";
   $("search-from").max = "";
+  $("alternates").checked = false;
+  $("hidden-turns").checked = false;
+  showScope();
 }
 function renderSnapshots() {
   const snapshots = state.snapshots.filter((s) => s.account === state.account);
-  const names = { chatgpt: "ChatGPT", claude: "Claude", "claude-code": "Claude Code",
-    gemini: "Gemini", markdown: "Markdown" };
   const providers = [...new Set(snapshots.map((item) => item.provider))].sort();
   $("search-provider").replaceChildren(searchOption("", "All providers"),
-    ...providers.map((provider) => searchOption(provider, names[provider] || provider)));
+    ...providers.map((provider) => searchOption(provider, providerName(provider))));
   $("search-snapshot").replaceChildren(searchOption("", "Latest indexed versions"),
     ...snapshots.map((item) => searchOption(String(item.id),
       "#" + item.id + " · " + item.filename + " · " + friendlyDate(item.imported_at))));
+  $("workspace-context").textContent = state.demoInterview && state.account === "Demo" ? "Fictional notebook" : state.account;
   $("snapshot-count").textContent = `${snapshots.length} in this account`;
   $("snapshots").replaceChildren(
     ...snapshots.map((snapshot) => {
@@ -180,12 +212,12 @@ function renderSnapshots() {
     }),
   );
 }
-async function recent(reset = false) {
+async function recent(reset = false, openDemo = false) {
   const sequence = ++archiveRequest;
   const account = state.account;
   if (reset) state.offset = 0;
   state.mode = "recent";
-  state.conversation = null;
+  clearSourceSelection();
   const { conversations } = await request(
     query("/api/conversations", {
       account: state.account,
@@ -194,23 +226,24 @@ async function recent(reset = false) {
     }),
   );
   if (account !== state.account || sequence !== archiveRequest) return;
-  $("list-title").textContent = "Recent sources";
-  $("list-note").textContent =
-    `Latest indexed source versions · ${state.offset + 1}–${state.offset + conversations.length}`;
-  $("paging").hidden = false;
+  state.libraryAccount = account;
+  $("list-title").textContent = "Sources";
+  $("list-note").textContent = state.offset || conversations.length === 30
+    ? `Showing ${state.offset + 1}–${state.offset + conversations.length}`
+    : `${conversations.length} ${conversations.length === 1 ? "source" : "sources"}`;
+  $("paging").hidden = state.offset === 0 && conversations.length < 30;
   $("previous").disabled = state.offset === 0;
   $("next").disabled = conversations.length < 30;
   $("results").replaceChildren(
     ...conversations.map((row) => {
       const button = element("button", undefined, "result");
       button.type = "button";
-      button.append(
-        element("span", row.title, "result-title"),
-        element("span", friendlyDate(row.updated_at), "result-preview"),
-      );
-      button.addEventListener("click", () =>
-        run(() => openConversation(row.version)),
-      );
+      button.dataset.version = String(row.version);
+      const meta = [providerName(row.provider)];
+      if (row.updated_at) meta.push(friendlyDate(row.updated_at));
+      button.append(element("span", row.title, "result-title"),
+        element("span", meta.join(" · "), "result-preview"));
+      button.addEventListener("click", () => run(() => openConversation(row.version)));
       return button;
     }),
   );
@@ -218,7 +251,11 @@ async function recent(reset = false) {
     empty(
       "No indexed conversations in this account. Check snapshot coverage above.",
     );
-  status("Local vault ready. Search and browsing stay on this device.");
+  status("Local vault ready.", false, true);
+  if (openDemo && state.demoInterview && state.account === "Demo") {
+    const notebook = conversations.find((entry) => entry.conversation === "tideway");
+    if (notebook) await openConversation(notebook.version);
+  }
 }
 async function search() {
   const sequence = ++archiveRequest;
@@ -230,7 +267,7 @@ async function search() {
   }
   const account = state.account;
   state.mode = "search";
-  state.conversation = null;
+  clearSourceSelection();
   $("paging").hidden = true;
   let results;
   try {
@@ -242,6 +279,7 @@ async function search() {
     throw error;
   }
   if (account !== state.account || sequence !== archiveRequest) return;
+  state.libraryAccount = account;
   $("list-title").textContent = "Search results";
   $("list-note").textContent =
     `${results.length} matches shown · up to 50 · ${filters.at_snapshot ? "as of import #" + filters.at_snapshot : "latest versions"}`;
@@ -274,12 +312,17 @@ async function openConversation(version) {
   state.selectedProvider = conversation.provider;
   document.dispatchEvent(new Event("vault:source-selected"));
   state.mode = "conversation";
+  foldSources(true);
+  for (const item of $("results").querySelectorAll("[data-version]")) {
+    if (item.dataset.version === String(version)) item.setAttribute("aria-current", "true");
+    else item.removeAttribute("aria-current");
+  }
   renderConversation();
   status(
-    "Conversation opened. Select a turn to inspect its full source evidence.",
+    "Conversation opened. Select a turn to inspect its full source evidence.", false, true,
   );
 }
-function renderConversation() {
+function renderConversation(returnToRef) {
   const conversation = state.conversation;
   if (!conversation) return;
   const nodes = conversation.nodes.filter(
@@ -287,31 +330,68 @@ function renderConversation() {
       ($("alternates").checked || row.active) &&
       ($("hidden-turns").checked || row.visible),
   );
-  $("list-title").textContent = conversation.title;
-  $("list-note").textContent =
-    `${nodes.length} / ${conversation.nodes.length} turns in this scope · current node ${conversation.current_node ?? "unavailable"}`;
-  $("paging").hidden = true;
-  $("results").replaceChildren(
-    ...nodes.map((row) =>
-      resultButton(
-        row,
-        `${row.role || "Structural"} · ${row.node}`,
-        row.text,
-        () => run(() => evidence(row.ref)),
-      ),
-    ),
-  );
-  if (!nodes.length)
-    empty(
-      "No turns in this scope. Include alternate branches or hidden / system turns to inspect all indexed nodes.",
-    );
-  const compare = element("button", "Compare imports", "quiet");
+  evidenceRequests.set("evidence", (evidenceRequests.get("evidence") || 0) + 1);
+  $("evidence-title").textContent = conversation.title;
+  $("reader-kind").textContent = providerName(conversation.provider) + " / Conversation";
+  const reading = element("div", undefined, "transcript");
+  const count = element("span", `${nodes.length} / ${conversation.nodes.length} turns`, "turn-count");
+  count.id = "transcript-count";
+  const toolbar = element("div", undefined, "transcript-bar");
+  const compare = element("button", "Compare imports", "reader-action");
   compare.type = "button";
   compare.addEventListener("click", () => run(() => window.localChanges.open()));
-  $("results").prepend(compare);
+  toolbar.append(count, compare);
+  const isSample = state.demoInterview && state.account === "Demo" && conversation.conversation === "tideway";
+  if (isSample) {
+    const plate = element("img", undefined, "field-plate");
+    plate.src = "/tideway.webp";
+    plate.alt = "An illustrated footbridge in the fictional Tideway field notebook";
+    reading.append(plate);
+  }
+  reading.append(toolbar);
+  const turns = element("div", undefined, "transcript-turns");
+  reading.append(turns);
+  if (!nodes.length) turns.append(element("p", "No turns in this scope. Adjust Search filters to see additional branches or hidden records.", "empty"));
+  let shown = 0;
+  const more = element("button", "Show more turns", "quiet");
+  more.type = "button";
+  function appendPage() {
+    for (const row of nodes.slice(shown, shown + 32)) {
+      const item = element("article", undefined, "transcript-turn");
+      const meta = element("div", undefined, "turn-byline");
+      const who = row.role === "user" ? "You" : row.role === "assistant" ? "Assistant" : row.role || "Structural record";
+      meta.append(element("strong", who));
+      if (row.created_at) meta.append(element("span", friendlyDate(row.created_at)));
+      if (!row.active || !row.visible) meta.append(element("span", !row.active ? "Alternate branch" : "Hidden turn"));
+      const content = row.text || "No indexed text.";
+      const passage = element("p", content.length > 900 ? content.slice(0, 900) + "…" : content, "reading-passage");
+      passage.dir = "auto";
+      const open = element("button", "Inspect turn", "reader-action");
+      open.type = "button";
+      open.dataset.turn = row.ref;
+      open.setAttribute("aria-label", "Inspect turn · " + (row.role || "structural") + " · " + row.node);
+      open.addEventListener("click", () => run(() => evidence(row.ref)));
+      item.append(meta, passage, open);
+      turns.append(item);
+    }
+    shown += 32;
+    more.hidden = shown >= nodes.length;
+  }
+  more.addEventListener("click", appendPage);
+  appendPage();
+  if (returnToRef) {
+    const index = nodes.findIndex((row) => row.ref === returnToRef);
+    while (shown <= index) appendPage();
+  }
+  reading.append(more);
+  $("evidence").replaceChildren(reading);
+  if (returnToRef) {
+    Array.from(turns.querySelectorAll("button")).find((button) => button.dataset.turn === returnToRef)?.focus();
+  }
 }
 async function evidence(ref, target = "evidence") {
   const account = state.account;
+  const navigation = target === "evidence" ? ++archiveRequest : undefined;
   const targetNode = $(target),
     sequence = (evidenceRequests.get(target) || 0) + 1;
   evidenceRequests.set(target, sequence);
@@ -322,17 +402,27 @@ async function evidence(ref, target = "evidence") {
     account !== state.account ||
     !targetNode ||
     $(target) !== targetNode ||
-    evidenceRequests.get(target) !== sequence
+    evidenceRequests.get(target) !== sequence ||
+    (navigation !== undefined && archiveRequest !== navigation)
   )
     return;
-  if (target === "evidence")
+  if (target === "evidence") {
     $("evidence-title").textContent = record.title || "Source turn";
+    $("reader-kind").textContent = providerName(record.provider) + " / Original turn";
+    foldSources(true);
+  }
   state.selectedVersion = record.version;
   state.selectedTitle = record.title;
   state.selectedProvider = record.provider;
   document.dispatchEvent(new Event("vault:source-selected"));
   const content = element("div", undefined, "evidence-content"),
     tags = element("div", undefined, "result-meta");
+  if (target === "evidence" && state.conversation?.id === record.version) {
+    const back = element("button", "← Back to transcript", "reader-action");
+    back.type = "button";
+    back.addEventListener("click", () => renderConversation(ref));
+    content.append(back);
+  }
   flags(record, tags);
   content.append(tags);
   const body = element("div", undefined, "turn-text");
@@ -472,6 +562,7 @@ async function initialize() {
   state.appleBankAsk = capabilities.appleBankAsk;
   state.demoInterview = capabilities.demoInterview;
   state.appleImageText = capabilities.appleImageText;
+  state.localBankConnections = capabilities.localBankConnections;
   state.snapshots = snapshots;
   const accounts = [...new Set(snapshots.map((row) => row.account))];
   $("account").replaceChildren(
@@ -492,7 +583,7 @@ async function initialize() {
   state.account = accounts[0];
   renderSnapshots();
   document.dispatchEvent(new Event("vault:ready"));
-  await recent(true);
+  await recent(true, true);
 }
 $("search-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -503,12 +594,15 @@ $("search-through").addEventListener("input", () => { $("search-from").max = $("
 $("reset-search-filters").addEventListener("click", () => {
   resetSearchFilters();
   if ($("query").value.trim()) run(search);
+  else if (state.mode === "conversation") renderConversation();
 });
 $("account").addEventListener("change", () => {
   ++archiveRequest;
   state.account = $("account").value;
+  state.libraryAccount = null;
   $("query").value = "";
   resetSearchFilters();
+  foldSources(false);
   state.conversation = null;
   state.selectedVersion = null;
   state.selectedTitle = "";
@@ -517,17 +611,15 @@ $("account").addEventListener("change", () => {
     element("p", "Open this account’s recent conversations.", "empty"),
   );
   renderSnapshots();
-  $("evidence-title").textContent = "Select a turn";
-  $("evidence").replaceChildren(
-    element("p", "Choose a source turn in this account.", "empty"),
-  );
+  resetReader();
   document.dispatchEvent(new Event("vault:account"));
   if (!$("archive-view").hidden) run(() => recent(true));
 });
 function showView(view) {
   const reviewing = view === "review";
   document.body.classList.toggle("reviewing-view", reviewing);
-  if (reviewing) status(`Review candidates for ${state.account}.`);
+  $("workspace-title").textContent = reviewing ? "Review and banks" : "Source archive";
+  if (reviewing) status(`Review candidates for ${state.account}.`, false, true);
   $("archive-view").hidden = reviewing;
   $("review-view").hidden = !reviewing;
   $("archive-controls").hidden = reviewing;
@@ -537,10 +629,13 @@ function showView(view) {
   $("archive-tab").setAttribute("aria-pressed", String(!reviewing));
   $("review-tab").setAttribute("aria-pressed", String(reviewing));
   document.dispatchEvent(new CustomEvent("vault:view", { detail: view }));
-  if (!reviewing && !state.conversation) run(() => recent(true));
+  if (!reviewing && state.libraryAccount !== state.account) run(() => recent(true));
 }
 $("archive-tab").addEventListener("click", () => showView("archive"));
 $("review-tab").addEventListener("click", () => showView("review"));
+$("source-list-toggle").addEventListener("click", () => {
+  foldSources($("source-list-toggle").getAttribute("aria-expanded") === "true");
+});
 $("recent").addEventListener("click", () => run(() => recent(true)));
 $("previous").addEventListener("click", () => {
   state.offset = Math.max(0, state.offset - 30);
@@ -552,9 +647,25 @@ $("next").addEventListener("click", () => {
 });
 for (const id of ["alternates", "hidden-turns"])
   $(id).addEventListener("change", () => {
+    showScope();
     if (state.mode === "conversation") renderConversation();
     else if (state.mode === "search") run(search);
   });
+$("mobile-tools").addEventListener("click", () => {
+  showView("archive");
+  const first = $("archive-utilities").querySelector("summary");
+  first.focus();
+  first.scrollIntoView({block: "start"});
+});
+for (const item of document.querySelectorAll("[data-open-tool]")) {
+  item.addEventListener("click", () => {
+    showView("archive");
+    const tool = $(item.dataset.openTool);
+    tool.open = true;
+    tool.querySelector("summary").focus();
+    tool.scrollIntoView({block: "start"});
+  });
+}
 $("theme").addEventListener("click", () => {
   document.documentElement.dataset.theme =
     document.documentElement.dataset.theme === "dark" ? "light" : "dark";

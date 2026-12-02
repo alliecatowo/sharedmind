@@ -60,7 +60,7 @@
       : state.selectedProvider === "markdown"
       ? "Propose an exact passage from the source note."
       : state.selectedVersion
-        ? `Source: ${state.selectedTitle || "Untitled conversation"}`
+        ? `Conversation to compile · ${state.selectedTitle || "Untitled conversation"}`
         : "Choose a source conversation to compile more previews.";
     $("bank-create-button").disabled = !enabled || review.busy;
     $("bank-create-name").disabled = !enabled || review.busy;
