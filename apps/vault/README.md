@@ -89,3 +89,12 @@ pnpm vault correct EARLIER_ID REPLACEMENT_ID --effective-on 2026-01-07
 ```
 
 The action withdraws the old memory from its banks immediately and records the relationship in both histories. The replacement keeps its own grants, so choose its bank separately. The effective date records when the owner says the fact changed. Audit time records when the decision was made in the vault. Unrelated exports and text already read by another assistant retain their original contents.
+
+## Find a historical turn
+
+```sh
+pnpm vault search "field notebook" --from-date 2022-01-01 --through-date 2022-12-31 --role user
+pnpm vault search "blue bridge" --match phrase --provider chatgpt --at-snapshot 1
+```
+
+Dates select the original turn’s UTC calendar date. A date range excludes turns without a usable timestamp. An optional snapshot selects which retained conversation versions were known at the time of that import. Hidden and alternate controls still apply. Use `--match any` for a ranked union of words, `phrase` for adjacent tokens, or the default `all` for messages containing every term.

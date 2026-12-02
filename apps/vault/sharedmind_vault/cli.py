@@ -82,6 +82,19 @@ def arguments():
     q.add_argument("--limit", type=int, default=20)
     q.add_argument("--include-alternates", action="store_true")
     q.add_argument("--include-hidden", action="store_true")
+    q.add_argument("--from-date", help="First UTC calendar date of a source turn.")
+    q.add_argument("--through-date", help="Last UTC calendar date of a source turn.")
+    q.add_argument(
+        "--role",
+        choices=("user", "assistant", "tool", "system", "developer", "activity"),
+    )
+    q.add_argument("--provider", choices=("chatgpt", "claude", "gemini"))
+    q.add_argument(
+        "--at-snapshot",
+        type=int,
+        help="Search the retained versions known at this import.",
+    )
+    q.add_argument("--match", choices=("all", "any", "phrase"), default="all")
     q = sub.add_parser(
         "show", help="Retrieve the original mapping node and snapshot location."
     )
@@ -237,6 +250,12 @@ def execute(db, args):
             args.limit,
             args.include_alternates,
             args.include_hidden,
+            from_date=args.from_date,
+            through_date=args.through_date,
+            role=args.role,
+            provider=args.provider,
+            at_snapshot=args.at_snapshot,
+            match=args.match,
         )
     if command == "show":
         if args.ref.startswith("evidence_"):
