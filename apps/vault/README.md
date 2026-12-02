@@ -98,3 +98,5 @@ pnpm vault search "blue bridge" --match phrase --provider chatgpt --at-snapshot 
 ```
 
 Dates select the original turn’s UTC calendar date. A date range excludes turns without a usable timestamp. An optional snapshot selects which retained conversation versions were known at the time of that import. Hidden and alternate controls still apply. Use `--match any` for a ranked union of words, `phrase` for adjacent tokens, or the default `all` for messages containing every term.
+
+Run `pnpm vault coverage` to see how many retained input bytes, current source nodes and compiled turns belong to the selected account. It also reports reasons for skipped turns, proposal decisions and distinct banked memories. `pnpm vault coverage --reason no_supported_pattern` locates visible text the rules skipped. Use `--reason uncompiled` to locate new versions. Hidden and alternate turns have references, with their excerpts omitted from the coverage list.

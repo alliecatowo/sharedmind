@@ -169,6 +169,17 @@ def arguments():
         help="Optional file containing the owner's revised wording.",
     )
     q = sub.add_parser(
+        "coverage",
+        help="Audit source coverage, skipped turns, review decisions and bank membership.",
+    )
+    q.add_argument("--account", default="personal")
+    q.add_argument(
+        "--reason",
+        help="List source turns with this reason, or versions marked uncompiled.",
+    )
+    q.add_argument("--limit", type=int, default=30)
+    q.add_argument("--offset", type=int, default=0)
+    q = sub.add_parser(
         "excerpt",
         help="Propose a source-linked passage using Unicode character offsets.",
     )
@@ -306,6 +317,14 @@ def execute(db, args):
         if args.all:
             return compile_account(db, args.account, args.rebuild)
         return compile_and_store(db, args.account, args.version)
+    if command == "coverage":
+        from .coverage import coverage_items, coverage_report
+
+        if args.reason:
+            return coverage_items(
+                db, args.account, args.reason, args.limit, args.offset
+            )
+        return coverage_report(db, args.account)
     if command == "excerpt":
         from .review import select_excerpt
 
