@@ -121,6 +121,28 @@ def compile_account(db, account, force=False):
     }
 
 
+def get_candidate(db, account, candidate_id):
+    row = db.execute(
+        """
+        SELECT p.id,p.kind,p.quote,p.source,p.review,p.rules,p.edited_title,p.edited_text,
+            v.title AS conversation_title,n.speaker AS role,
+            EXISTS(SELECT 1 FROM latest_versions l WHERE l.version=v.id) AS current,
+            COALESCE((SELECT MAX(revision) FROM review_history WHERE candidate=p.id),0) AS revision
+        FROM proposals p JOIN versions v ON p.version=v.id
+        JOIN nodes n ON n.version=v.id AND n.node=json_extract(p.source,'$.message_id')
+        WHERE p.id=? AND v.account=?
+    """,
+        (candidate_id, account),
+    ).fetchone()
+    if row is None:
+        raise VaultError("Candidate not found in this account.")
+    return {
+        **dict(row),
+        "current": bool(row["current"]),
+        "source": json.loads(row["source"]),
+    }
+
+
 def candidates(db, account, status="pending", limit=30, offset=0):
     if (
         status not in ("pending", "kept", "dismissed")

@@ -16,6 +16,7 @@ from sharedmind_vault.review import (
     correct,
     decide,
     export_reviewed,
+    get_candidate,
     review_history,
     select_excerpt,
 )
@@ -59,6 +60,12 @@ class OwnerCuration(unittest.TestCase):
             (candidate, 0, "assistant"),
         )
         self.assertEqual(self.choose(1), candidate)
+        self.assertEqual(
+            get_candidate(self.db, "owner", candidate)["role"], "assistant"
+        )
+        self.assertTrue(get_candidate(self.db, "owner", candidate)["current"])
+        with self.assertRaises(VaultError):
+            get_candidate(self.db, "stranger", candidate)
         with self.assertRaises(VaultError):
             add_to_bank(self.db, "owner", "Planning", candidate)
         self.assertTrue(candidate_evidence(self.db, "owner", candidate)["verified"])
