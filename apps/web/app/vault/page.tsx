@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { Archive, FileSearch, NotebookPen } from "lucide-react";
 import { CopyButton, Footer, Header } from "@/components/shared";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,7 +15,8 @@ export default function VaultGuide() {
           <h1 className="text-4xl font-semibold tracking-tight">Your local vault</h1>
           <p className="text-muted-foreground">Keep a complete conversation export on your computer. Search its original turns and choose the wording your assistants can use.</p>
         </section>
-        <Card className="max-w-3xl">
+        <div className="grid items-start gap-6 lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.25fr)]">
+        <Card>
           <CardHeader><CardTitle>Open the sample notebook</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             <p>From your SharedMind checkout with <code>uv</code> installed, run this command. It opens a temporary local vault with two fictional chats.</p>
@@ -25,6 +27,13 @@ export default function VaultGuide() {
             <a className="text-link" href="https://github.com/alliecatowo/sharedmind/blob/main/apps/vault/README.md">Setup and commands in the private repository</a>
           </CardContent>
         </Card>
+        <figure className="space-y-2">
+          <a href="/vault-preview.png" aria-label="View the full-size local memory review screen">
+            <Image src="/vault-preview.png" width={1190} height={840} unoptimized alt="The local notebook with two pending memories and their source-linked review form" className="h-auto w-full rounded-xl border" />
+          </a>
+          <figcaption className="text-sm text-muted-foreground">The fictional notebook in the offline review screen.</figcaption>
+        </figure>
+        </div>
         <div className="grid gap-4 md:grid-cols-3">
           <Card><CardHeader><Archive aria-hidden="true" /><CardTitle>Preserve the export</CardTitle></CardHeader><CardContent>Capture the original ZIP or JSON in an encrypted file. Restore the exact bytes later, including attachments packaged with the export.</CardContent></Card>
           <Card><CardHeader><FileSearch aria-hidden="true" /><CardTitle>Check the source</CardTitle></CardHeader><CardContent>Open a search result to see its conversation, branch and original message. Each proposed memory links to its supporting quote.</CardContent></Card>

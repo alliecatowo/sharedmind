@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "viewer.browser.spec.ts",
+  testMatch: "viewer*.browser.spec.ts",
   workers: 1,
   reporter: "list",
   outputDir: join(tmpdir(), "sharedmind-viewer-playwright"),
