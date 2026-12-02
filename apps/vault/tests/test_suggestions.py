@@ -144,6 +144,20 @@ class EvidenceSuggestions(unittest.TestCase):
             suggest(self.db, "owner", 1, limit=1, classify=lambda packets: [])
         self.assertEqual(suggestion_report(self.db, "owner", 1)["batches"], [])
 
+    def test_expired_review_grant_cannot_commit_a_selection(self):
+        with self.assertRaisesRegex(VaultError, "expired"):
+            suggest(
+                self.db,
+                "owner",
+                1,
+                limit=1,
+                review_deadline=0,
+                classify=lambda packets: [
+                    {"status": "ok", "number": 2, "kind": "routine"}
+                ],
+            )
+        self.assertEqual(suggestion_report(self.db, "owner", 1)["batches"], [])
+
     def test_change_during_local_inference_discards_results(self):
         def race(packets):
             self.write_source(self.turns + [("user", "Fresh version.")])

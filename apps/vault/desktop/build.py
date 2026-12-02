@@ -111,6 +111,27 @@ def main():
             "-o",
             mac / "SharedMindVault",
         )
+        helpers = contents / "Helpers"
+        helpers.mkdir()
+        for name in ("select_memory", "propose_memory"):
+            helper = helpers / name
+            run(
+                "xcrun",
+                "swiftc",
+                "-O",
+                "-parse-as-library",
+                VAULT / "sharedmind_vault" / "native" / (name + ".swift"),
+                "-o",
+                helper,
+            )
+            run(
+                "/usr/bin/codesign",
+                "--force",
+                "--sign",
+                "-",
+                "--timestamp=none",
+                helper,
+            )
         iconset = build / "Vault.iconset"
         iconset.mkdir()
         image = ROOT / "apps" / "web" / "public" / "sharedmind.png"

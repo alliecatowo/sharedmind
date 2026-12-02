@@ -3,6 +3,7 @@
 import json
 import platform
 import re
+import time
 from collections import Counter
 from hashlib import sha256
 
@@ -202,7 +203,7 @@ def _store(db, version, ref, node, span, kind):
     return "proposed", candidate
 
 
-def suggest(db, account, version, *, limit=15, classify=_model):
+def suggest(db, account, version, *, limit=15, classify=_model, review_deadline=None):
     if type(limit) is not int or not 1 <= limit <= _MAX_BATCH:
         raise VaultError("Choose a batch of 1–30 source turns.")
     digest = _current(db, account, version)
@@ -239,6 +240,10 @@ def suggest(db, account, version, *, limit=15, classify=_model):
     )
     turns = []
     with write_transaction(db):
+        if review_deadline is not None and time.monotonic() >= review_deadline:
+            raise VaultError(
+                "The local review session expired during selection. Enable editing and try again."
+            )
         if (
             _current(db, account, version) != digest
             or _progress(db, version)["after"] != previous["after"]

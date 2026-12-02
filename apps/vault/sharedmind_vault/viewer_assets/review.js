@@ -52,6 +52,8 @@
       : "";
     $("compile-conversation").disabled =
       !enabled || review.busy || !state.selectedVersion;
+    $("suggest-conversation").hidden = !state.appleBankAsk || !enabled || !state.selectedVersion;
+    $("suggest-conversation").disabled = !enabled || review.busy || !state.selectedVersion;
     $("compile-context").textContent = state.selectedVersion
       ? `Source: ${state.selectedTitle || "Untitled conversation"}`
       : "Choose a source conversation to compile more previews.";
@@ -557,6 +559,17 @@
   );
   $("compile-conversation").addEventListener("click", () =>
     run(compileSelected),
+  );
+  $("suggest-conversation").addEventListener("click", () =>
+    run(() => editing(async () => {
+      status("Checking up to 15 source turns on this Mac…");
+      const result = await mutation("/api/review/suggest", { version: state.selectedVersion });
+      $("candidate-status").value = "pending";
+      review.candidate = null;
+      renderCandidate();
+      await loadCandidates(true);
+      status(`Checked ${result.inspected} source turns. Added ${result.proposed} pending passages. ${result.complete ? "Reached the end of this conversation." : "Choose Find passages again to continue."}`);
+    })),
   );
   $("find-conversation").addEventListener("click", () => showView("archive"));
   $("candidate-status").addEventListener("change", () => {

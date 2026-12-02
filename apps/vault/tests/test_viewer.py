@@ -291,6 +291,7 @@ class ViewerTests(unittest.TestCase):
         for path in (
             "/api/review/confirm",
             "/api/review/compile",
+            "/api/review/suggest",
             "/api/review/decide",
             "/api/banks/create",
             "/api/banks/add",
@@ -509,6 +510,39 @@ class ViewerTests(unittest.TestCase):
             400,
         )
         self.assertEqual(self.request("/api/candidates?account=x&limit=10000")[0], 400)
+
+    def test_on_device_suggestions_require_account_review_and_return_only_counts(self):
+        from unittest.mock import patch
+
+        self.server.review_mode = True
+        self.unlock()
+        token = self.confirm_review()
+        body = {"account": "Synthetic account", "version": 1}
+        path = "/api/review/suggest"
+        headers = {"Origin": self.server.origin, "X-SharedMind-Review": token}
+        self.assertEqual(
+            self.request(path, "POST", body, {"Origin": self.server.origin})[0], 403
+        )
+        self.assertEqual(self.request(path, "POST", body, headers)[0], 400)
+        self.server.apple_available = True
+        with patch("sharedmind_vault.suggestions.suggest") as model:
+            model.return_value = {
+                "complete": True,
+                "turns": [{"reason": "proposed", "ref": "owner-only"}],
+            }
+            self.assertEqual(
+                self.request(
+                    path, "POST", {**body, "account": "Another account"}, headers
+                )[0],
+                403,
+            )
+            model.assert_not_called()
+            status, _, result = self.request(path, "POST", body, headers)
+            self.assertEqual(status, 200)
+            self.assertEqual(
+                json.loads(result), {"inspected": 1, "proposed": 1, "complete": True}
+            )
+            self.assertGreater(model.call_args.kwargs["review_deadline"], 0)
 
     def test_bank_question_is_a_bounded_scoped_authenticated_read(self):
         body = {
