@@ -7,11 +7,10 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
-from sharedmind_vault import compiler_pass
+from sharedmind_vault import compiler_pass, viewer
 from sharedmind_vault.database import open_vault
 from sharedmind_vault.demo import conversation
 from sharedmind_vault.ingest import import_file
-from sharedmind_vault.viewer import serve
 
 root = Path(sys.argv[1])
 path = root / "fixture.smvault"
@@ -62,8 +61,16 @@ if engine := os.getenv("SHAREDMIND_COMPILER_PACKAGED_ENGINE"):
         ],
     )
 
+server_type = viewer._VaultServer
+
+
+def synthetic_model_server(*args, **options):
+    options["apple_available"] = True
+    return server_type(*args, **options)
+
+
 with (
     patch.object(compiler_pass, "batch", partial(compiler_pass.batch, classify=select)),
-    patch("sharedmind_vault.viewer.sys.platform", "darwin"),
+    patch.object(viewer, "_VaultServer", synthetic_model_server),
 ):
-    serve(path, key, open_browser=False, review=True)
+    viewer.serve(path, key, open_browser=False, review=True)

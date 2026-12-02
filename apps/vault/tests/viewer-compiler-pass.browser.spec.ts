@@ -11,14 +11,17 @@ const packaged = Boolean(process.env.SHAREDMIND_COMPILER_PACKAGED_ENGINE);
 async function launch(page: Page, fixture: string) {
   const root = resolve(__dirname, "..");
   const child = spawn(join(root, ".venv", "bin", "python"),
-    ["tests/launch_compiler_pass.py", fixture], { cwd: root });
+    ["tests/launch_compiler_pass.py", fixture],
+    { cwd: root, env: { ...process.env, PYTHONPATH: root } });
   if (packaged) child.stdin.end("synthetic compiler pass only\n");
   try {
     const url = await new Promise<string>((success, reject) => {
       const timer = setTimeout(() => reject(new Error("Synthetic compiler viewer timed out")), 10000);
-      child.once("exit", () => {
+      let diagnostics = "";
+      child.stderr.on("data", (chunk) => { diagnostics = (diagnostics + chunk).slice(-1500); });
+      child.once("close", () => {
         clearTimeout(timer);
-        reject(new Error("Synthetic compiler viewer exited"));
+        reject(new Error(`Synthetic compiler viewer exited. ${diagnostics.trim()}`));
       });
       let output = "";
       child.stdout.on("data", (chunk) => {
