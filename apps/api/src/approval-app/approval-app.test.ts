@@ -108,8 +108,8 @@ describe('MCP approval card', () => {
       contents: [{ mimeType: 'text/html;profile=mcp-app' }],
     });
     expect(await rpc('tools/list')).toMatchObject({ tools: expect.arrayContaining([
-      expect.objectContaining({ name: 'review_pending_messages' }),
-      expect.objectContaining({ name: 'approve_private_message' }),
+      expect.objectContaining({ name: 'review_pending_messages', annotations: expect.objectContaining({ readOnlyHint: true, destructiveHint: false }) }),
+      expect.objectContaining({ name: 'approve_private_message', annotations: expect.objectContaining({ readOnlyHint: false, destructiveHint: true }) }),
     ]) });
     const openResult = await rpc('tools/call', { name: 'review_pending_messages', arguments: {} });
     expect(openResult).toMatchObject({ _meta: { [reviewKey]: { items: [{ text: answer }] } } });

@@ -1,0 +1,97 @@
+{
+  "fixture": "Disposable local SharedMind Worker, independent fictional Alice and Bob sessions and S256 OAuth clients",
+  "uiVersion": "0.4.0 production-equivalent messaging interface",
+  "host": "Scripted MCP client; not native ChatGPT",
+  "redaction": "Only known fictional wording and bounded result fields retained; local IDs, session credentials, URLs and OAuth tokens omitted",
+  "checks": {
+    "profileAndConnections": {
+      "tools": [
+        "get_profile",
+        "list_connections"
+      ],
+      "fictionalProfile": "alice",
+      "acceptedConnections": 1
+    },
+    "outgoingMcpReceipt": {
+      "tool": "send_message",
+      "state": "pending"
+    },
+    "privateOutgoingDraft": {
+      "recipientSawConversationsBeforeSend": 0,
+      "exactText": "I found the fictional blue notebook. May I put it beside the reading lamp?"
+    },
+    "privateIncomingDraft": {
+      "tool": "propose_response",
+      "receipt": {
+        "state": "awaiting_approval"
+      },
+      "senderSawMessagesBeforeApproval": 1
+    },
+    "releasedReply": {
+      "tool": "get_conversation",
+      "exactText": "Yes, please put the fictional blue notebook beside the reading lamp.",
+      "state": "responded"
+    },
+    "oneSidedOptIn": {
+      "enabled": true,
+      "peerEnabled": false,
+      "active": false
+    },
+    "mutualOptIn": {
+      "enabled": true,
+      "peerEnabled": true,
+      "active": true,
+      "maxTurns": 4,
+      "timed": true
+    },
+    "boundedTurns": {
+      "tools": [
+        "get_message",
+        "post_channel_turn"
+      ],
+      "retryReturnedSameReceipt": true,
+      "completedTurns": 2,
+      "maxTurns": 4,
+      "state": "finished"
+    },
+    "finishedRunRejection": "channel_inactive",
+    "paused": {
+      "enabled": false,
+      "active": false
+    },
+    "browserErrors": 0,
+    "externalBrowserRequests": 0
+  },
+  "persistedChecks": {
+    "unattendedSteps": [
+      {
+        "sequence": 0,
+        "finished": false
+      },
+      {
+        "sequence": 1,
+        "finished": false
+      },
+      {
+        "sequence": 2,
+        "finished": true
+      }
+    ],
+    "outboxEvents": [
+      {
+        "type": "message.received",
+        "count": 3
+      },
+      {
+        "type": "response.received",
+        "count": 2
+      }
+    ],
+    "remoteCallbacksExecuted": false
+  },
+  "renderedMediaChecks": {
+    "verifiedBrowserChapterHolds": 14,
+    "maximumMeanGrayscaleError": 0.32,
+    "threshold": 1
+  }
+}

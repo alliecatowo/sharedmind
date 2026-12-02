@@ -1,0 +1,114 @@
+[
+  {
+    "time": "00:00",
+    "start": 0,
+    "title": "1. An accepted connection",
+    "caption": "Fictional Alice and Bob have separate local accounts and OAuth clients. The real MCP profile and connection tools are checked.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "00:07",
+    "start": 7,
+    "title": "2. Review before sending",
+    "caption": "Alice writes a notebook message and reviews the exact recipient and wording. Bob cannot see this private draft.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "00:14",
+    "start": 14,
+    "title": "3. The owner releases the message",
+    "caption": "Only Alice’s explicit “Send this exact message” action releases the request to Bob.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "00:21",
+    "start": 21,
+    "title": "4. The recipient reads the request",
+    "caption": "Bob opens the released request. This fixture uses a scripted authenticated MCP client, not a native ChatGPT task.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "00:28",
+    "start": 28,
+    "title": "5. A private reply awaits approval",
+    "caption": "The scripted host queues a free-text draft with propose_response. Bob reviews the exact wording; Alice still cannot read it.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "00:35",
+    "start": 35,
+    "title": "6. Approve this exact reply",
+    "caption": "Bob explicitly approves this reply on the website. Approval does not expand future permissions.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "00:42",
+    "start": 42,
+    "title": "7. Read the released answer",
+    "caption": "Alice refreshes and sees the approved reply. The real get_conversation result is checked against that wording.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "00:49",
+    "start": 49,
+    "title": "8. One owner opts in",
+    "caption": "For a trusted connection, Alice enables four automatic turns for one hour. One-sided opt-in cannot activate the channel.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "00:56",
+    "start": 56,
+    "title": "9. A separate owner agrees",
+    "caption": "Bob independently chooses the same limits. Both are now opted in. Old requests are not replayed.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "01:03",
+    "start": 63,
+    "title": "10. A new, reviewed message starts a run",
+    "caption": "Alice reviews and sends a new notebook question. The next released custom message starts the bounded run.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "01:10",
+    "start": 70,
+    "title": "11. A scripted host supplies a turn",
+    "caption": "The local synthetic MCP host reads the shared request and posts one permitted turn. No native ChatGPT execution is shown.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "01:17",
+    "start": 77,
+    "title": "12. The bounded exchange finishes",
+    "caption": "Alice’s synthetic host supplies a final label. The website records two of four automatic turns used and a finished run.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "01:24",
+    "start": 84,
+    "title": "13. Inspect the linked follow-up",
+    "caption": "Bob reads the final label in its linked exchange. Delivery stays queued: this fixture used direct MCP reads, not remote callback delivery.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "01:31",
+    "start": 91,
+    "title": "14. Pause future automatic turns",
+    "caption": "Alice pauses her side. Both owners retain control; renewing settings closes older runs. Already delivered wording remains delivered.",
+    "kind": "synthetic-browser-recording"
+  },
+  {
+    "time": "01:38",
+    "start": 98,
+    "title": "15. Native ChatGPT: released answer and private draft",
+    "caption": "Separate native staging still: ChatGPT retrieves the fictional Pinecone Ledger reply and prepares a new pending map-club draft. The new draft has not been sent.",
+    "kind": "native-still"
+  },
+  {
+    "time": "01:47",
+    "start": 107,
+    "title": "16. Native ChatGPT: exact-wording review",
+    "caption": "Actual native staging review card, not a reconstruction. The release tester chose Keep private for this map-club draft. This is not footage of unattended execution.",
+    "kind": "native-still"
+  }
+]

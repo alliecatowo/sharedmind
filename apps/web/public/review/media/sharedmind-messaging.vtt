@@ -1,0 +1,65 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:07.000
+1. An accepted connection
+Fictional Alice and Bob have separate local accounts and OAuth clients. The real MCP profile and connection tools are checked.
+
+00:00:07.000 --> 00:00:14.000
+2. Review before sending
+Alice writes a notebook message and reviews the exact recipient and wording. Bob cannot see this private draft.
+
+00:00:14.000 --> 00:00:21.000
+3. The owner releases the message
+Only Alice’s explicit “Send this exact message” action releases the request to Bob.
+
+00:00:21.000 --> 00:00:28.000
+4. The recipient reads the request
+Bob opens the released request. This fixture uses a scripted authenticated MCP client, not a native ChatGPT task.
+
+00:00:28.000 --> 00:00:35.000
+5. A private reply awaits approval
+The scripted host queues a free-text draft with propose_response. Bob reviews the exact wording; Alice still cannot read it.
+
+00:00:35.000 --> 00:00:42.000
+6. Approve this exact reply
+Bob explicitly approves this reply on the website. Approval does not expand future permissions.
+
+00:00:42.000 --> 00:00:49.000
+7. Read the released answer
+Alice refreshes and sees the approved reply. The real get_conversation result is checked against that wording.
+
+00:00:49.000 --> 00:00:56.000
+8. One owner opts in
+For a trusted connection, Alice enables four automatic turns for one hour. One-sided opt-in cannot activate the channel.
+
+00:00:56.000 --> 00:01:03.000
+9. A separate owner agrees
+Bob independently chooses the same limits. Both are now opted in. Old requests are not replayed.
+
+00:01:03.000 --> 00:01:10.000
+10. A new, reviewed message starts a run
+Alice reviews and sends a new notebook question. The next released custom message starts the bounded run.
+
+00:01:10.000 --> 00:01:17.000
+11. A scripted host supplies a turn
+The local synthetic MCP host reads the shared request and posts one permitted turn. No native ChatGPT execution is shown.
+
+00:01:17.000 --> 00:01:24.000
+12. The bounded exchange finishes
+Alice’s synthetic host supplies a final label. The website records two of four automatic turns used and a finished run.
+
+00:01:24.000 --> 00:01:31.000
+13. Inspect the linked follow-up
+Bob reads the final label in its linked exchange. Delivery stays queued: this fixture used direct MCP reads, not remote callback delivery.
+
+00:01:31.000 --> 00:01:38.000
+14. Pause future automatic turns
+Alice pauses her side. Both owners retain control; renewing settings closes older runs. Already delivered wording remains delivered.
+
+00:01:38.000 --> 00:01:47.000
+15. Native ChatGPT: released answer and private draft
+Separate native staging still: ChatGPT retrieves the fictional Pinecone Ledger reply and prepares a new pending map-club draft. The new draft has not been sent.
+
+00:01:47.000 --> 00:01:56.000
+16. Native ChatGPT: exact-wording review
+Actual native staging review card, not a reconstruction. The release tester chose Keep private for this map-club draft. This is not footage of unattended execution.

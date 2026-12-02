@@ -1,0 +1,246 @@
+import Link from "next/link";
+import Image from "next/image";
+import { Footer, Header } from "@/components/shared";
+import transcript from "./transcript.json";
+
+export const metadata = {
+  title: "Reviewer walkthrough",
+  description:
+    "A captioned, fictional SharedMind messaging walkthrough with a transcript and sanitized local test receipts.",
+};
+
+const media = "/review/media/sharedmind-messaging";
+
+export default function ReviewerWalkthrough() {
+  return (
+    <>
+      <Header />
+      <main className="wrap py-7 md:py-12">
+        <div className="max-w-3xl">
+          <p className="eyebrow">SharedMind · Reviewer walkthrough</p>
+          <h1 className="mt-4 text-3xl leading-tight tracking-tight md:text-5xl">
+            From a private draft to a shared exchange.
+          </h1>
+          <p className="mt-5 text-lg leading-relaxed text-muted-foreground">
+            Fictional Alice and Bob use separate accounts to review a message,
+            approve a reply, and independently enable a bounded assistant
+            exchange.
+          </p>
+          <p
+            id="recording-context"
+            className="mt-4 border-l-2 border-primary pl-4 text-sm leading-relaxed"
+          >
+            Real SharedMind UI, local fixture, scripted MCP client. Final
+            cutaways are stills captured by the release tester from actual
+            native ChatGPT on staging. All identities and sample wording are
+            fictional.
+          </p>
+        </div>
+        <figure className="mt-8">
+          <video
+            id="walkthrough-video"
+            controls
+            playsInline
+            preload="metadata"
+            poster={`${media}-poster.webp`}
+            aria-label="Fictional SharedMind messaging walkthrough"
+            aria-describedby="recording-context recording-caption"
+            className="w-full max-h-[78vh] rounded-sm border bg-[#20291f]"
+          >
+            <source src={`${media}.mp4`} type="video/mp4" />
+            <source src={`${media}.webm`} type="video/webm" />
+            <track
+              default
+              kind="captions"
+              src={`${media}.vtt`}
+              srcLang="en"
+              label="English captions"
+            />
+            Your browser cannot play this recording. Download the MP4 or read
+            the transcript below.
+          </video>
+          <figcaption
+            id="recording-caption"
+            className="mt-3 text-sm leading-relaxed text-muted-foreground"
+          >
+            Edited browser recording with verified still holds · Fictional
+            content only · No audio · English captions are also printed in the
+            video. In the local fixture, delivery indicators stay queued because
+            it uses direct MCP reads rather than remote callbacks.
+          </figcaption>
+        </figure>
+        <nav
+          aria-label="Recording downloads"
+          className="my-7 flex flex-wrap gap-x-7 gap-y-3 text-sm"
+        >
+          <a className="text-link" href={`${media}.mp4`} download>
+            Download MP4
+          </a>
+          <a className="text-link" href={`${media}.vtt`} download>
+            Download captions
+          </a>
+          <a className="text-link" href={`${media}-receipts.json`} download>
+            Sanitized test receipts
+          </a>
+          <a className="text-link" href="#transcript">
+            Read transcript
+          </a>
+        </nav>
+        <section
+          aria-labelledby="native-evidence"
+          className="my-10 border-t pt-8"
+        >
+          <div className="max-w-3xl">
+            <p className="eyebrow">Separate native host evidence · Staging</p>
+            <h2 id="native-evidence" className="mt-3 text-3xl">
+              An actual ChatGPT review card.
+            </h2>
+            <p className="mt-4 leading-relaxed text-muted-foreground">
+              These two unchanged crops were exported from an actual ordinary
+              ChatGPT session connected to SharedMind staging. Only the
+              dedicated fictional reviewer accounts and their sample wording are
+              shown. They are still images, not a reconstructed chat or a
+              recording of unattended execution.
+            </p>
+          </div>
+          <div className="mt-6 grid items-start gap-7 lg:grid-cols-2">
+            <figure>
+              <a
+                href="/review/media/native-reviewed-exchange-and-draft.png"
+                aria-label="Open full-size native released-answer and draft still"
+              >
+                <Image
+                  src="/review/media/native-reviewed-exchange-and-draft.png"
+                  width={1637}
+                  height={547}
+                  className="w-full rounded-sm border"
+                  alt="Actual ChatGPT staging still: earlier released answer Pinecone Ledger, and a pending private map-club draft from reviewer-alder to reviewer-birch."
+                />
+              </a>
+              <figcaption className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                ChatGPT retrieved the previously released fictional answer
+                “Pinecone Ledger” and prepared a new private draft. The new
+                draft is still pending.
+              </figcaption>
+            </figure>
+            <figure>
+              <a
+                href="/review/media/native-approval-card.png"
+                aria-label="Open full-size native review card still"
+              >
+                <Image
+                  src="/review/media/native-approval-card.png"
+                  width={1417}
+                  height={656}
+                  className="w-full rounded-sm border"
+                  alt="Actual native ChatGPT Review private messages card: Birch is the recipient, the exact map-club wording is visible, and Send this wording and Keep private are available."
+                />
+              </a>
+              <figcaption className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                The actual sandboxed review card shows the exact recipient and
+                wording. The release tester chose “Keep private” for this
+                example. That new map-club draft was not sent.
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+        <div className="grid gap-10 border-t pt-8 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,.48fr)]">
+          <section aria-labelledby="transcript">
+            <h2 id="transcript" className="text-3xl">
+              Transcript
+            </h2>
+            <ol className="mt-5 divide-y border-t">
+              {transcript.map((chapter) => (
+                <li
+                  key={chapter.title}
+                  className="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-3 py-5"
+                >
+                  <span className="pt-1 font-mono text-xs text-muted-foreground">
+                    {chapter.time}
+                  </span>
+                  <div>
+                    <h3 className="text-base font-semibold">{chapter.title}</h3>
+                    <p className="mt-2 leading-relaxed text-muted-foreground">
+                      {chapter.caption}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </section>
+          <aside className="space-y-8 text-sm leading-relaxed">
+            <section>
+              <h2 className="text-xl">What the fixture checks</h2>
+              <ul className="mt-4 list-disc space-y-3 pl-5">
+                <li>
+                  <code>get_profile</code> and <code>list_connections</code>{" "}
+                  return the connected fictional account and its accepted peer.
+                </li>
+                <li>
+                  The recipient cannot read the outgoing draft before the owner
+                  sends it.
+                </li>
+                <li>
+                  <code>propose_response</code> saves a private reply; the
+                  sender sees it only after separate owner approval.
+                </li>
+                <li>
+                  <code>get_conversation</code> returns the exact released
+                  reply.
+                </li>
+                <li>
+                  One-sided opt-in remains inactive. Two scripted{" "}
+                  <code>post_channel_turn</code> calls finish within the agreed
+                  limit; retrying does not duplicate a turn.
+                </li>
+                <li>
+                  A finished run rejects another turn. Pausing turns off the
+                  owner’s side.
+                </li>
+              </ul>
+            </section>
+            <section className="border-t pt-6">
+              <h2 className="text-xl">Source and scope</h2>
+              <p className="mt-4">
+                The recording uses a disposable loopback Worker and local D1
+                database. Two local OAuth clients completed the real
+                authorization flow. The local fixture uses no production or
+                staging account. The separate native stills use dedicated
+                fictional staging reviewers. No personal chat or note appears.
+              </p>
+              <p className="mt-3">
+                The downloadable receipts retain checked states and fictional
+                wording. Local identifiers and credentials are omitted. Database
+                checks confirm the saved turn sequence and event records; they
+                do not claim remote callback execution.
+              </p>
+              <p className="mt-3">
+                The native stills show a staging reply retrieval, private draft,
+                and supported review card. They do not establish two-host
+                unattended execution, directory approval, or support on every
+                client.
+              </p>
+              <a
+                className="text-link mt-4 inline-block"
+                href="https://github.com/alliecatowo/sharedmind/blob/main/docs/REVIEW-WALKTHROUGH.md"
+              >
+                Recording provenance and reproduction
+              </a>
+            </section>
+            <section className="border-t pt-6">
+              <h2 className="text-xl">Try the integration</h2>
+              <p className="mt-3">
+                Each person connects their own account. Incoming automation also
+                needs a compatible native event task.
+              </p>
+              <Link className="text-link mt-3 inline-block" href="/install/">
+                Installation and connection guide →
+              </Link>
+            </section>
+          </aside>
+        </div>
+      </main>
+      <Footer />
+    </>
+  );
+}

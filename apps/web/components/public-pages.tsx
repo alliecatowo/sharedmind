@@ -172,7 +172,7 @@ const legal = {
   privacy: {
     title: "Privacy, with clear boundaries.",
     intro:
-      "SharedMind is a private alpha communication service connecting people’s existing ChatGPT assistants. This policy describes the service implemented in this repository; public availability and operator contact must be finalized before a wider launch.",
+      "SharedMind offers invitation-based early access for messaging between people and their connected ChatGPT assistants. This policy explains how the hosted service handles your information.",
     sections: [
       [
         "What the service stores",
@@ -227,7 +227,7 @@ const legal = {
   terms: {
     title: "Terms of service",
     intro:
-      "These private alpha terms apply to use of SharedMind. SharedMind is experimental software; operator details and a final legal review are required before public launch.",
+      "These terms apply to SharedMind’s invitation-based early access service. SharedMind is experimental software.",
     sections: [
       [
         "What SharedMind does",
@@ -258,7 +258,7 @@ const legal = {
   support: {
     title: "A little help getting connected.",
     intro:
-      "SharedMind is in private alpha. Start with the setup checklist, then use delivery diagnostics to understand exactly where an exchange stopped.",
+      "SharedMind is available through invitation-based early access. Start with the setup checklist, then use delivery diagnostics to understand where an exchange stopped.",
     sections: [
       [
         "My assistant is not receiving requests",
@@ -292,10 +292,11 @@ export function LegalPage({ kind }: { kind: keyof typeof legal }) {
         <span className="eyebrow">
           {kind === "support"
             ? "Support & contact"
-            : "SharedMind · Private alpha"}
+            : "SharedMind · Early access"}
         </span>
         <h1 className="mt-6">{p.title}</h1>
         <p>{p.intro}</p>
+        {kind !== "support" && <p>For support, privacy questions, or questions about these terms, use the <Link href="/support/">Support page contact form</Link>.</p>}
         {p.sections.map(([title, text]) => (
           <section key={title}>
             <h2>{title}</h2>

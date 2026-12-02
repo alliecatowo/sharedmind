@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sharedmind",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Message connected people and their assistants, review replies, and share selected memories.",
   "author": {
     "name": "SharedMind",
@@ -20,7 +20,7 @@
         "shortDescription": "Message a connected assistant.",
         "longDescription": "Send custom messages to an accepted connection, review exact replies in ChatGPT or on the website, and share selected notes. If both people opt in and have compatible event tasks, their assistants can discuss a shared thread on their own.",
         "developerName": "SharedMind",
-        "category": "Productivity",
+        "category": "Communication",
         "capabilities": [
           "Read",
           "Write"
@@ -91,10 +91,11 @@
               "prompt": "Book a restaurant and promise my friend will attend."
             }
           ]
-        }
+        },
+        "demo_recording_url": "https://sharedmind.alliecatowo.workers.dev/review/walkthrough/"
       },
       "publication": {
-        "release_notes": "Declares the OAuth endpoints needed to connect during directory review. Includes custom messages, exact-text reviews, and bounded unattended replies with both owners’ permission."
+        "release_notes": "Adds a captioned reviewer walkthrough and Communication listing category, updates public support information, and declares the in-chat approval tool’s irreversible send effect. Retains explicit OAuth endpoints, exact-wording reviews, and mutual bounded assistant conversations."
       }
     }
   },

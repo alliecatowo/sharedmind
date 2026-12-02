@@ -75,7 +75,7 @@ export const approvalAppTools: Tool[] = [
     name: DECIDE_TOOL,
     title: 'Send reviewed SharedMind message',
     description: 'Send displayed wording to the shown SharedMind recipient after the owner explicitly chooses Send on the review card. A current app-private review proof is required.',
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     inputSchema: descriptor(approvalInput),
     outputSchema: descriptor(approvalOutput),
     _meta: {
