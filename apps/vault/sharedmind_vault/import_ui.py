@@ -69,7 +69,7 @@ class Upload:
             raise StopImport("Import cancelled. This file was not saved.")
         if time.monotonic() >= self.deadline:
             raise StopImport(
-                "The local import took too long. Try again or use the CLI for a large export."
+                "The local import reached its time limit. Try again or use the CLI for a large export."
             )
 
     def progress_interrupt(self) -> int:

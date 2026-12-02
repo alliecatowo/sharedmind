@@ -323,10 +323,10 @@ it('lets a native and local response contend for one draft without overwriting i
   expect((await getConversation(env, 'alice', id)).messages.at(-1)?.text).toBe(approval?.proposedText);
 });
 
-it('keeps the browser-authenticated production route and Vault CLI in the same synthetic exchange', {
+it.each(['terminal', 'viewer', 'mobile viewer'])('runs the actual Vault %s through an authorized two-owner exchange', {
   skip: process.env.SHAREDMIND_LOCAL_REPLY_E2E !== '1',
   timeout: 60_000,
-}, async () => {
+}, async (surface) => {
   const server = createServer(async (request, response) => {
     try {
       const chunks: Buffer[] = [];
@@ -350,14 +350,17 @@ it('keeps the browser-authenticated production route and Vault CLI in the same s
     const id = await incoming();
     const vault = new URL('../../../vault/', import.meta.url);
     const child = spawn(
-      'uv', ['run', '--locked', '--project', fileURLToPath(vault), 'python', fileURLToPath(new URL('tests/loopback_local_reply.py', vault))],
+      surface === 'terminal' ? 'uv' : 'node',
+      surface === 'terminal'
+        ? ['run', '--locked', '--project', fileURLToPath(vault), 'python', fileURLToPath(new URL('tests/loopback_local_reply.py', vault))]
+        : [fileURLToPath(new URL('tests/reply_viewer_loopback.mjs', vault))],
       { stdio: ['pipe', 'pipe', 'pipe'] },
     );
     const logs: Buffer[] = [];
     child.stdout.on('data', (data: Buffer) => logs.push(data));
     child.stderr.on('data', (data: Buffer) => logs.push(data));
     child.stdin.end(JSON.stringify({
-      origin: env.ORIGIN, conversationId: id, alice: users.alice!.cookie, bob: users.bob!.cookie, wording,
+      origin: env.ORIGIN, conversationId: id, alice: users.alice!.cookie, bob: users.bob!.cookie, wording, mobile: surface === 'mobile viewer',
     }));
     try {
       const exit = await new Promise<number | null>((resolve, reject) => {

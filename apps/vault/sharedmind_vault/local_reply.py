@@ -9,6 +9,7 @@ import json
 import re
 import secrets
 import sys
+import time
 import unicodedata
 import warnings
 import webbrowser
@@ -195,7 +196,7 @@ class HostedReply:
             or not SECRET.fullmatch(token)
         ):
             raise database.VaultError(
-                "The authorization does not match the exchange selected in the terminal."
+                "The authorization does not match the exchange you selected."
             )
         return token
 
@@ -317,6 +318,8 @@ def propose_reviewed(
     client: HostedReply,
     token: str,
     idempotency_key: str,
+    *,
+    deadline: float | None = None,
 ) -> dict:
     """Serialize the final wording check and request send with Vault writers."""
     if type(expected_revision) is not int or expected_revision < 0:
@@ -343,6 +346,10 @@ def propose_reviewed(
             wording, _ = verify_selected_wording(
                 reader, selected, expected_revision=expected_revision
             )
+            if deadline is not None and time.monotonic() >= deadline:
+                raise database.VaultError(
+                    "Local reply authorization expired. Start a fresh reply."
+                )
             transfer.send(wording)
         finally:
             try:

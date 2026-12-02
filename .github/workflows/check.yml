@@ -28,6 +28,9 @@ jobs:
       - run: pnpm plugin && git diff --exit-code artifacts
       - run: pnpm --filter @sharedmind/api exec wrangler deploy --env staging --dry-run --outdir .wrangler/bundle
       - run: pnpm --filter @sharedmind/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @sharedmind/api exec vitest run src/broker/local-reply.test.ts
+        env:
+          SHAREDMIND_LOCAL_REPLY_E2E: "1"
       - run: pnpm --filter @sharedmind/web test:browser
       - run: pnpm --filter @sharedmind/web exec playwright test --config ../vault/tests/playwright.config.ts
       - run: node --test apps/vault/tests/import_ui_browser.mjs

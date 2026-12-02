@@ -9,6 +9,7 @@
     <script src="/viewer.js" defer></script>
     <script src="/review.js" defer></script>
     <script src="/curation.js" defer></script>
+    <script src="/reply.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -36,7 +37,8 @@
         <h1>Local conversation vault</h1>
         <p>
           Browse sources, review wording, and collect kept memories in named
-          banks. Everything stays on this device.
+          banks. Your sources stay on this device. You choose the wording to
+          share.
         </p>
       </section>
       <p id="status" role="status" class="status">Opening local vault…</p>
@@ -191,7 +193,13 @@
               <button id="compile-conversation" type="button" disabled>
                 Compile selected conversation
               </button>
-              <button id="suggest-conversation" class="quiet" type="button" hidden disabled>
+              <button
+                id="suggest-conversation"
+                class="quiet"
+                type="button"
+                hidden
+                disabled
+              >
                 Find passages with the Mac model
               </button>
             </div>
@@ -313,6 +321,72 @@
               <p id="bank-ask-status" class="fineprint"></p>
               <div id="bank-answer"></div>
             </section>
+            <details id="reply-panel" class="bank-ask" hidden>
+              <summary>Reply to a SharedMind exchange</summary>
+              <p id="reply-help" class="fineprint"></p>
+              <form id="reply-begin">
+                <label for="reply-url">Incoming conversation link</label>
+                <input
+                  id="reply-url"
+                  type="url"
+                  required
+                  maxlength="500"
+                  placeholder="Paste the conversation URL"
+                  autocomplete="off"
+                />
+                <button type="submit">Connect exchange</button>
+              </form>
+              <form id="reply-connect" hidden>
+                <a id="reply-consent" target="_blank" rel="noopener noreferrer"
+                  >Authorize this exchange in SharedMind ↗</a
+                >
+                <label for="reply-code">One-use code from SharedMind</label>
+                <input
+                  id="reply-code"
+                  type="password"
+                  required
+                  maxlength="43"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="submit">Read incoming request</button>
+              </form>
+              <section id="reply-choose" hidden>
+                <h3 id="reply-peer"></h3>
+                <blockquote id="reply-question" dir="auto"></blockquote>
+                <form id="reply-search">
+                  <label for="reply-terms"
+                    >Find reviewed wording in this bank</label
+                  >
+                  <input
+                    id="reply-terms"
+                    maxlength="800"
+                    required
+                    autocomplete="off"
+                  />
+                  <button type="submit" class="quiet">Search this bank</button>
+                </form>
+                <div id="reply-options"></div>
+              </section>
+              <section id="reply-preview" hidden>
+                <h3>Exact wording to send</h3>
+                <blockquote id="reply-wording" dir="auto"></blockquote>
+                <button id="reply-send" type="button">
+                  Send this wording for approval
+                </button>
+              </section>
+              <p id="reply-status" role="status" class="fineprint"></p>
+              <a
+                id="reply-approvals"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+                >Open SharedMind Approvals ↗</a
+              >
+              <button id="reply-cancel" type="button" class="quiet" hidden>
+                Close reply
+              </button>
+            </details>
             <div id="bank-items" class="bank-items"></div>
             <div class="paging">
               <button id="bank-previous" class="quiet" type="button" disabled>

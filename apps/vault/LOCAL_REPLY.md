@@ -1,6 +1,16 @@
 # Reply from a local Vault bank
 
-An incoming SharedMind request can be answered with one reviewed note from your local Vault. This works with a SharedMind website account and an accepted connection. The workflow uses the terminal and SharedMind website, with local matching of reviewed wording.
+An incoming SharedMind request can be answered with one reviewed note from your local Vault. This works with a SharedMind website account and an accepted connection. The Mac app and CLI both search the selected bank locally.
+
+## Use the Mac app
+
+1. Copy the incoming conversation URL from the SharedMind website.
+2. Open your local vault in review mode. Under **Review and banks**, enable editing for the account and inspect a named bank.
+3. Open **Reply to a SharedMind exchange**, paste the URL and choose **Connect exchange**. Follow the authorization link to check the signed-in recipient and sender. Choose **Allow this exchange** and paste the one-use code into the vault.
+4. Read the question and pick a note. You can search for another word within the same bank. Check the exact wording and choose **Send this wording for approval**. The vault sends that wording over HTTPS. SharedMind encrypts it for storage.
+5. Open **SharedMind Approvals** to approve or decline. The sender sees the reply only after you approve it.
+
+## Use the terminal
 
 1. Open the incoming conversation on SharedMind and choose **Reply from a Vault on this computer**. Choose **Copy command** on the setup page.
 2. In your SharedMind checkout, run the command shown on that page with your bank name and Vault account label. The default Vault account label is `personal`. For example:
