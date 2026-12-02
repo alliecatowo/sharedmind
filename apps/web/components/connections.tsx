@@ -10,7 +10,6 @@ import {
   Card,
   CardContent,
   CardHeader,
-  CardTitle,
   CardDescription,
 } from "@/components/ui/card";
 import {
@@ -65,193 +64,241 @@ export function Connections() {
     : "";
   return (
     <AppShell active="Connections">
-      <PageHeading
-        title="Your people, connected."
-        description="Every connection is mutual. Each of you decides what your own assistant may share."
-        action={
-          <Button
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              setError(null);
-              try {
-                setCreated(
-                  (await api<{ invitation: Invitation }>("/invitations", {}))
-                    .invitation,
-                );
-                void invitations.reload();
-              } catch (e) {
-                setError(errorText(e));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <Plus />
-            Create invitation
-          </Button>
-        }
-      />
-      {error && <ErrorBox message={error} />}
-      <div className="two-col">
-        <div>
-          <Card>
-            <CardHeader>
-              <CardTitle>Accepted connections</CardTitle>
-              <CardDescription>
-                A shared channel. Independent permissions.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {list.error ? (
-                <ErrorBox message={list.error} />
-              ) : list.data?.connections.length ? (
-                list.data.connections.map((c) => (
-                  <div className="list-row flex-wrap" key={c.id}>
-                    <div className="flex min-w-0 gap-3 items-center">
-                      <div className="avatar">
-                        {c.displayName.slice(0, 1).toUpperCase()}
-                      </div>
-                      <div className="min-w-0 break-words">
-                        <h3>{c.displayName}</h3>
-                        <p>@{c.handle}</p>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2 items-center">
-                      <StatusBadge state={c.state} />
-                      {!c.revokedAt && c.state !== "revoked" && (
-                        <>
-                          <Button variant="outline" size="sm" onClick={() => setEditing(c)}>
-                            Permissions
-                          </Button>
-                          {c.state === "active" && <ConnectionDisclosures peer={c} />}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <Empty
-                  icon={Users}
-                  title="Good connections start with an invitation."
-                  description="Invite someone you know. Once they accept, your assistants can exchange questions."
-                />
-              )}
-            </CardContent>
-          </Card>
-          <Card className="mt-6">
-            <CardHeader>
-              <CardTitle>Invitations you’ve created</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {invitations.error ? (
-                <ErrorBox message={invitations.error} />
-              ) : invitations.data?.invitations.length ? (
-                invitations.data.invitations.map((i) => (
-                  <div key={i.id} className="list-row">
-                    <div>
-                      <h3>Invitation {i.id.slice(-6)}</h3>
-                      <p>Expires {dateText(i.expiresAt)}</p>
-                    </div>
-                    <StatusBadge state={i.state} />
-                  </div>
-                ))
-              ) : (
-                <p className="text-sm text-muted-foreground py-4">
-                  Your invitation history will appear here.
-                </p>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-        <div className="space-y-6">
-          {created && (
-            <Card>
-              <CardHeader>
-                <CardTitle>Your invitation is ready.</CardTitle>
-                <CardDescription>
-                  Share this link privately. It expires{" "}
-                  {dateText(created.expiresAt)}.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="prompt break-all">{link}</div>
-                <CopyButton text={link} label="Copy invitation link" />
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  The recipient needs their own SharedMind account. Only share
-                  with the person you want to connect.
-                </p>
-              </CardContent>
-            </Card>
-          )}
-          <Card>
-            <CardHeader>
-              <CardTitle>Have an invitation?</CardTitle>
-              <CardDescription>
-                Paste the code or invitation link you received.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form
-                className="form-stack"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  let value = code.trim();
+      <div className="workspace-ui workspace-connections">
+        <div className="workspace-page-head">
+          <PageHeading
+            title="Your connections"
+            description="A shared channel, with each person’s permissions kept separate."
+            action={
+              <Button
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError(null);
                   try {
-                    value = new URL(value).searchParams.get("code") ?? value;
-                  } catch {}
-                  router.push(`/invite/?code=${encodeURIComponent(value)}`);
+                    setCreated(
+                      (
+                        await api<{ invitation: Invitation }>(
+                          "/invitations",
+                          {},
+                        )
+                      ).invitation,
+                    );
+                    void invitations.reload();
+                  } catch (e) {
+                    setError(errorText(e));
+                  } finally {
+                    setBusy(false);
+                  }
                 }}
               >
-                <div className="field">
-                  <Label htmlFor="invite-code">Invitation</Label>
-                  <Input
-                    id="invite-code"
-                    required
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    placeholder="Paste code or link"
-                  />
-                </div>
-                <Button variant="outline" type="submit">
-                  Review invitation
-                </Button>
-              </form>
-            </CardContent>
-          </Card>
-          <div className="notice flex gap-3">
-            <ShieldCheck size={18} className="shrink-0 mt-1" />
-            <span>
-              New connections require review for ordinary preferences; other
-              topics are denied by default. You can adjust ordinary topics after
-              connecting.
-            </span>
-          </div>
+                <Plus />
+                Create invitation
+              </Button>
+            }
+          />
         </div>
+        {error && <ErrorBox message={error} />}
+        <div className="workspace-connection-grid">
+          <div className="workspace-directory">
+            <section
+              className="workspace-sheet"
+              aria-labelledby="connection-directory-heading"
+            >
+              <div className="workspace-section-heading">
+                <div>
+                  <h2 id="connection-directory-heading">
+                    Accepted connections
+                  </h2>
+                  <p>Review what your assistant can share with each person.</p>
+                </div>
+                {list.data && (
+                  <span className="workspace-tally">
+                    {
+                      list.data.connections.filter((c) => c.state === "active")
+                        .length
+                    }{" "}
+                    active
+                  </span>
+                )}
+              </div>
+              <div className="workspace-sheet-body">
+                {list.error ? (
+                  <ErrorBox message={list.error} />
+                ) : list.loading ? (
+                  <p role="status" className="workspace-loading">
+                    Loading connections…
+                  </p>
+                ) : list.data?.connections.length ? (
+                  list.data.connections.map((c) => (
+                    <article
+                      className={`workspace-person-row ${c.state === "revoked" ? "workspace-person-revoked" : ""}`}
+                      key={c.id}
+                    >
+                      <div className="workspace-person-identity">
+                        <div className="workspace-initial" aria-hidden="true">
+                          {c.displayName.slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="workspace-person-copy">
+                          <h3>{c.displayName}</h3>
+                          <p>
+                            @{c.handle} <span aria-hidden="true">·</span>{" "}
+                            <span>Connected {dateText(c.createdAt)}</span>
+                          </p>
+                        </div>
+                      </div>
+                      <div className="workspace-person-controls">
+                        <span
+                          className={`workspace-connection-state workspace-state-${c.state}`}
+                        >
+                          {c.state === "active" ? "Connected" : c.state}
+                        </span>
+                        {!c.revokedAt && c.state !== "revoked" && (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setEditing(c)}
+                            >
+                              Permissions
+                            </Button>
+                            {c.state === "active" && (
+                              <ConnectionDisclosures peer={c} />
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </article>
+                  ))
+                ) : (
+                  <Empty
+                    icon={Users}
+                    title="Good connections start with an invitation."
+                    description="Invite someone you know. Once they accept, your assistants can exchange questions."
+                  />
+                )}
+              </div>
+            </section>
+            <section
+              className="workspace-invitation-history"
+              aria-labelledby="invitation-history-heading"
+            >
+              <div className="workspace-section-heading">
+                <h2 id="invitation-history-heading">
+                  Invitations you’ve created
+                </h2>
+              </div>
+              <div>
+                {invitations.error ? (
+                  <ErrorBox message={invitations.error} />
+                ) : invitations.data?.invitations.length ? (
+                  invitations.data.invitations.map((i) => (
+                    <div key={i.id} className="workspace-invitation-row">
+                      <div>
+                        <h3>Invitation {i.id.slice(-6)}</h3>
+                        <p>Expires {dateText(i.expiresAt)}</p>
+                      </div>
+                      <StatusBadge state={i.state} />
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-sm text-muted-foreground py-4">
+                    Your invitation history will appear here.
+                  </p>
+                )}
+              </div>
+            </section>
+          </div>
+          <aside
+            className="workspace-connection-aside"
+            aria-label="Invitations"
+          >
+            {created && (
+              <section className="workspace-invitation-slip workspace-ready-slip">
+                <div className="workspace-section-heading">
+                  <h2>Your invitation is ready.</h2>
+                  <p>
+                    Share this link privately. It expires{" "}
+                    {dateText(created.expiresAt)}.
+                  </p>
+                </div>
+                <div className="space-y-4">
+                  <div className="prompt break-all">{link}</div>
+                  <CopyButton text={link} label="Copy invitation link" />
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    The recipient needs their own SharedMind account. Only share
+                    with the person you want to connect.
+                  </p>
+                </div>
+              </section>
+            )}
+            <section className="workspace-invitation-slip">
+              <div className="workspace-section-heading">
+                <h2>Have an invitation?</h2>
+                <p>Paste the code or invitation link you received.</p>
+              </div>
+              <div>
+                <form
+                  className="form-stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    let value = code.trim();
+                    try {
+                      value = new URL(value).searchParams.get("code") ?? value;
+                    } catch {}
+                    router.push(`/invite/?code=${encodeURIComponent(value)}`);
+                  }}
+                >
+                  <div className="field">
+                    <Label htmlFor="invite-code">Invitation</Label>
+                    <Input
+                      id="invite-code"
+                      required
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      placeholder="Paste code or link"
+                    />
+                  </div>
+                  <Button variant="outline" type="submit">
+                    Review invitation
+                  </Button>
+                </form>
+              </div>
+            </section>
+            <div className="workspace-permission-note">
+              <ShieldCheck size={18} className="shrink-0 mt-1" />
+              <span>
+                New connections require review for ordinary preferences; other
+                topics are denied by default. You can adjust ordinary topics
+                after connecting.
+              </span>
+            </div>
+          </aside>
+        </div>
+        <Dialog
+          open={Boolean(editing)}
+          onOpenChange={(o) => !o && setEditing(null)}
+        >
+          <DialogContent className="sm:max-w-lg workspace-dialog">
+            <DialogHeader>
+              <DialogTitle>Sharing with {editing?.displayName}</DialogTitle>
+              <DialogDescription>
+                These rules control your assistant’s outgoing disclosures to
+                this person.
+              </DialogDescription>
+            </DialogHeader>
+            {editing && (
+              <PolicyEditor
+                connection={editing}
+                onSaved={() => {
+                  setEditing(null);
+                  void list.reload();
+                }}
+              />
+            )}
+          </DialogContent>
+        </Dialog>
       </div>
-      <Dialog
-        open={Boolean(editing)}
-        onOpenChange={(o) => !o && setEditing(null)}
-      >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Sharing with {editing?.displayName}</DialogTitle>
-            <DialogDescription>
-              These rules control your assistant’s outgoing disclosures to this
-              person.
-            </DialogDescription>
-          </DialogHeader>
-          {editing && (
-            <PolicyEditor
-              connection={editing}
-              onSaved={() => {
-                setEditing(null);
-                void list.reload();
-              }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
     </AppShell>
   );
 }
@@ -274,7 +321,7 @@ export function PolicyEditor({
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 workspace-policy">
       <div>
         {Object.entries({
           food: "Food preferences",

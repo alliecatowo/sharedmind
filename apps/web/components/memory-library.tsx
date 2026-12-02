@@ -22,7 +22,6 @@ import {
   dateText,
 } from "@/components/shared";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -64,7 +63,7 @@ function SharedNote({
         if (!open) close();
       }}
     >
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] overflow-y-auto workspace-dialog">
         <DialogHeader>
           <DialogTitle>
             {data.data?.memory.title ?? "Shared memory"}
@@ -92,7 +91,7 @@ function PeerMemories({ peer }: { peer: Connection }) {
   );
   const [opened, setOpened] = useState<string | null>(null);
   return (
-    <div className="mt-4">
+    <div className="workspace-peer-notes">
       {result.error && <ErrorBox message={result.error} />}
       {result.loading && <p>Loading shared memories…</p>}
       {result.data?.memories.map((m) => (
@@ -101,7 +100,7 @@ function PeerMemories({ peer }: { peer: Connection }) {
           key={m.id}
           onClick={() => setOpened(m.id)}
         >
-          <span className="vault-icon">
+          <span className="workspace-row-mark" aria-hidden="true">
             <Users />
           </span>
           <span className="vault-row-copy">
@@ -135,11 +134,15 @@ function FromConnections() {
     peers.data?.connections.filter((c) => c.state === "active") ?? [];
   const peer = active.find((c) => c.id === selected) ?? active[0];
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Shared with you</CardTitle>
-      </CardHeader>
-      <CardContent>
+    <section
+      className="workspace-sheet workspace-peer-sheet"
+      aria-labelledby="peer-library-heading"
+    >
+      <div className="workspace-section-heading">
+        <h2 id="peer-library-heading">Shared with you</h2>
+        <p>Only the memories each person chooses to share.</p>
+      </div>
+      <div className="workspace-sheet-body">
         {peers.error && <ErrorBox message={peers.error} />}
         {peers.loading && <p>Loading connections…</p>}
         {peer ? (
@@ -173,8 +176,8 @@ function FromConnections() {
             />
           )
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -204,33 +207,34 @@ function LibraryContents() {
     void vault.reload();
   };
   return (
-    <>
-      <PageHeading
-        title="Your memory library"
-        description="Keep the things you want your assistants to know. Choose the exact wording and who can read it."
-        action={
-          <div className="flex flex-wrap gap-2">
-            {items.length > 0 && (
-              <Button asChild variant="outline">
-                <a href="/api/memories/export" download="sharedmind-memories.json">
-                  <Download />
-                  Export my memories
-                </a>
+    <div className="workspace-ui workspace-library">
+      <div className="workspace-page-head">
+        <PageHeading
+          title="Your memory library"
+          description="Save useful details. Choose who can read them."
+          action={
+            <div className="workspace-heading-actions">
+              {items.length > 0 && (
+                <Button asChild variant="outline">
+                  <a
+                    href="/api/memories/export"
+                    download="sharedmind-memories.json"
+                  >
+                    <Download />
+                    Export my memories
+                  </a>
+                </Button>
+              )}
+              <MemoryImport onSaved={saved} />
+              <Button onClick={() => setCreating(true)}>
+                <Plus />
+                Add memory
               </Button>
-            )}
-            <MemoryImport onSaved={saved} />
-            <Button onClick={() => setCreating(true)}>
-              <Plus />
-              Add memory
-            </Button>
-          </div>
-        }
-      />
-      <p className="mb-5 text-sm text-muted-foreground">
-        For complete conversation archives and source-linked review on your computer, open the{" "}
-        <Link className="text-link" href="/vault/">local vault guide</Link>.
-      </p>
-      <Tabs value={tab} onValueChange={setTab}>
+            </div>
+          }
+        />
+      </div>
+      <Tabs value={tab} onValueChange={setTab} className="workspace-tabs">
         <TabsList aria-label="Memory libraries">
           <TabsTrigger value="mine">
             <BookOpen />
@@ -242,24 +246,26 @@ function LibraryContents() {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="mine" className="mt-4">
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle>Saved memories</CardTitle>
-                {vault.data && (
-                  <span className="text-sm text-muted-foreground">
-                    {items.length} / 200
-                  </span>
-                )}
+          <section
+            className="workspace-sheet"
+            aria-labelledby="saved-library-heading"
+          >
+            <div className="workspace-section-heading">
+              <div>
+                <h2 id="saved-library-heading">Saved memories</h2>
+                <p>Private until you choose an assistant or connection.</p>
               </div>
-            </CardHeader>
-            <CardContent>
+              {vault.data && (
+                <span className="workspace-tally">{items.length} saved</span>
+              )}
+            </div>
+            <div className="workspace-sheet-body">
               {vault.error && <ErrorBox message={vault.error} />}
               {vault.loading && <p>Loading memories…</p>}
               {!!items.length && (
                 <>
-                  <div className="vault-filter">
-                    <div className="relative min-w-0 flex-1">
+                  <div className="vault-filter workspace-filter">
+                    <div className="relative min-w-0 flex-1 workspace-search">
                       <Search
                         aria-hidden="true"
                         className="absolute left-3 top-2.5 size-4 text-muted-foreground"
@@ -283,44 +289,52 @@ function LibraryContents() {
                       </SelectContent>
                     </Select>
                   </div>
-                  {filtered.map((m) => (
-                    <button
-                      type="button"
-                      key={m.id}
-                      className="vault-row"
-                      onClick={() => setOpened(m.id)}
-                    >
-                      <span className="vault-icon">
-                        {m.source.kind === "import" ? (
-                          <FileInput />
-                        ) : (
-                          <FilePenLine />
-                        )}
-                      </span>
-                      <span className="vault-row-copy">
-                        <strong>{m.title}</strong>
-                        <small>
-                          {m.source.kind === "import"
-                            ? (m.source.label ?? "Imported")
-                            : "Written by you"}{" "}
-                          · {dateText(m.updatedAt)}
-                        </small>
-                      </span>
-                      <span className="vault-access">
-                        {m.sharedConnectionIds.length || m.assistantAccess ? (
-                          <Users />
-                        ) : (
-                          <LockKeyhole />
-                        )}
-                        {m.sharedConnectionIds.length
-                          ? "Shared · " + m.sharedConnectionIds.length
-                          : m.assistantAccess
-                            ? "My assistant"
-                            : "Private in library"}
-                      </span>
-                      <ChevronRight />
-                    </button>
-                  ))}
+                  <div className="workspace-column-head" aria-hidden="true">
+                    <span>Memory / source</span>
+                    <span>Access</span>
+                  </div>
+                  <div className="workspace-register">
+                    {filtered.map((m) => (
+                      <button
+                        type="button"
+                        key={m.id}
+                        className="vault-row workspace-memory-row"
+                        onClick={() => setOpened(m.id)}
+                      >
+                        <span className="workspace-row-mark" aria-hidden="true">
+                          {m.source.kind === "import" ? (
+                            <FileInput />
+                          ) : (
+                            <FilePenLine />
+                          )}
+                        </span>
+                        <span className="vault-row-copy">
+                          <strong>{m.title}</strong>
+                          <small>
+                            {m.source.kind === "import"
+                              ? (m.source.label ?? "Imported")
+                              : "Written by you"}{" "}
+                            · {dateText(m.updatedAt)}
+                          </small>
+                        </span>
+                        <span
+                          className={`vault-access workspace-access ${m.sharedConnectionIds.length || m.assistantAccess ? "workspace-access-shared" : ""}`}
+                        >
+                          {m.sharedConnectionIds.length || m.assistantAccess ? (
+                            <Users />
+                          ) : (
+                            <LockKeyhole />
+                          )}
+                          {m.sharedConnectionIds.length
+                            ? "Shared · " + m.sharedConnectionIds.length
+                            : m.assistantAccess
+                              ? "My assistant"
+                              : "Private in library"}
+                        </span>
+                        <ChevronRight aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
                   {!filtered.length && (
                     <Empty
                       icon={Search}
@@ -337,8 +351,14 @@ function LibraryContents() {
                   description="Write a preference, instruction or useful fact. You can also import specific excerpts from a conversation export."
                 />
               )}
-            </CardContent>
-          </Card>
+            </div>
+            <div className="workspace-sheet-foot">
+              <span>Looking for complete conversation archives?</span>
+              <Link className="text-link" href="/vault/">
+                Open the local vault guide <ChevronRight aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
         </TabsContent>
         <TabsContent value="peers" className="mt-4">
           <FromConnections />
@@ -355,7 +375,7 @@ function LibraryContents() {
       {creating && (
         <NewMemory onClose={() => setCreating(false)} onSaved={saved} />
       )}
-    </>
+    </div>
   );
 }
 

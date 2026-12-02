@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./workspace-ui.css";
 import { Providers } from "@/components/providers";
 export const metadata: Metadata = {
   title: {
