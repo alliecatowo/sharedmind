@@ -262,6 +262,8 @@ export function AppShell({
         <div className="main-content">
           {session.error ? (
             <ErrorBox message={session.error} />
+          ) : session.loading && !session.data ? (
+            <p role="status" className="text-muted-foreground">Opening your workspace…</p>
           ) : session.data?.user === null ? (
             <SignInRequired />
           ) : (
@@ -278,10 +280,15 @@ export function SignInRequired() {
     <div className="empty">
       <Fingerprint />
       <h1 className="text-xl">Your connections are private.</h1>
-      <p>Sign in with your passkey to open your SharedMind account.</p>
-      <Button asChild>
-        <Link href={withReturnPath("/login/", next)}>Sign in</Link>
-      </Button>
+      <p>New here? Choose a username and your device will create a passkey. If you already have an account, use your saved passkey to sign in.</p>
+      <div className="flex flex-wrap justify-center gap-3">
+        <Button asChild>
+          <Link href={withReturnPath("/register/", next)}>Create an account</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link href={withReturnPath("/login/", next)}>Sign in</Link>
+        </Button>
+      </div>
     </div>
   );
 }

@@ -162,7 +162,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
           </h2>
           <p>
             {register
-              ? "Choose a username and create a passkey. No password to remember."
+              ? "Choose a username. When you continue, your device or password manager will offer to create and save your first SharedMind passkey."
               : "Sign in securely with the passkey you created for SharedMind."}
           </p>
           <form onSubmit={submit} className="form-stack">
@@ -210,7 +210,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
             <p className="text-xs text-muted-foreground leading-relaxed">
               {register ? (
                 <>
-                  By creating an account, you agree to the{" "}
+                  Your device or password manager saves your new passkey. By creating an account, you agree to the{" "}
                   <Link className="underline" href="/terms/">
                     Terms
                   </Link>{" "}
