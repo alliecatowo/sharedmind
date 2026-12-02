@@ -6,7 +6,7 @@ import { audit, optionalDate, requireRecord, seconds, type BrokerEnv } from './d
 import type { AssistantReadProof } from './memory-access';
 
 export const channelSettingsInput = z.discriminatedUnion('enabled', [
-  z.strictObject({ enabled: z.literal(true), maxTurns: z.literal([4, 8, 12]), durationHours: z.literal([1, 8, 24]) }),
+  z.strictObject({ enabled: z.literal(true), maxTurns: z.literal([4, 8, 12]), durationHours: z.literal([1, 8, 24]).nullable() }),
   z.strictObject({ enabled: z.literal(false) }),
 ]);
 export const channelTurnInput = z.strictObject({
@@ -20,18 +20,19 @@ export const channelContext = z.strictObject({
 type Settings = z.infer<typeof channelSettingsInput>;
 
 const settingJoins = `
-  LEFT JOIN unattended_settings a ON a.connection_id=k.id AND a.owner_id=k.user_a_id AND a.expires_at>unixepoch()
-  LEFT JOIN unattended_settings b ON b.connection_id=k.id AND b.owner_id=k.user_b_id AND b.expires_at>unixepoch()`;
+  LEFT JOIN unattended_settings a ON a.connection_id=k.id AND a.owner_id=k.user_a_id AND (a.expires_at IS NULL OR a.expires_at>unixepoch())
+  LEFT JOIN unattended_settings b ON b.connection_id=k.id AND b.owner_id=k.user_b_id AND (b.expires_at IS NULL OR b.expires_at>unixepoch())`;
 
 export async function getChannelSettings(env: BrokerEnv, owner: string, connectionId: string) {
   const row = requireRecord(await env.DB.prepare(`SELECT
       CASE ?1 WHEN k.user_a_id THEN a.expires_at ELSE b.expires_at END AS expires_at,
-      CASE ?1 WHEN k.user_a_id THEN b.expires_at ELSE a.expires_at END AS peer_expiry,
+      CASE ?1 WHEN k.user_a_id THEN a.revision ELSE b.revision END AS mine,
+      CASE ?1 WHEN k.user_a_id THEN b.revision ELSE a.revision END AS theirs,
       CASE ?1 WHEN k.user_a_id THEN a.max_turns ELSE b.max_turns END AS max_turns
     FROM connections k ${settingJoins}
     WHERE k.id=?2 AND ?1 IN (k.user_a_id,k.user_b_id) AND k.state='active'`)
-    .bind(owner, connectionId).first<{ expires_at: number|null; peer_expiry: number|null; max_turns: number|null }>(), 'Connection');
-  return { enabled: !!row.expires_at, peerEnabled: !!row.peer_expiry, active: !!row.expires_at && !!row.peer_expiry,
+    .bind(owner, connectionId).first<{ expires_at: number|null; mine: string|null; theirs: string|null; max_turns: number|null }>(), 'Connection');
+  return { enabled: !!row.mine, peerEnabled: !!row.theirs, active: !!row.mine && !!row.theirs,
     maxTurns: row.max_turns ?? 4, expiresAt: optionalDate(row.expires_at) };
 }
 
@@ -43,7 +44,7 @@ export async function setChannelSettings(env: BrokerEnv, owner: string, session:
     ? env.DB.prepare(`INSERT INTO unattended_settings (connection_id,owner_id,revision,max_turns,expires_at)
         SELECT k.id,?1,?4,?5,unixepoch()+?6 FROM (${scope}) k WHERE true
         ON CONFLICT(connection_id,owner_id) DO UPDATE SET revision=excluded.revision,max_turns=excluded.max_turns,expires_at=excluded.expires_at`)
-      .bind(owner, id, session, crypto.randomUUID(), input.maxTurns, input.durationHours * 3600)
+      .bind(owner, id, session, crypto.randomUUID(), input.maxTurns, input.durationHours === null ? null : input.durationHours * 3600)
     : env.DB.prepare(`DELETE FROM unattended_settings WHERE owner_id=?1 AND connection_id IN (${scope})`).bind(owner,id,session);
   const [access] = await env.DB.batch([env.DB.prepare(scope).bind(owner,id,session), write,
     audit(env, owner, input.enabled ? 'unattended.enabled' : 'unattended.paused', id, seconds())]);
@@ -53,7 +54,7 @@ export async function setChannelSettings(env: BrokerEnv, owner: string, session:
 
 export function startUnattendedRunStatements(env: BrokerEnv, conversationId: string, messageId: string) {
   return [env.DB.prepare(`INSERT INTO unattended_runs (id,connection_id,revision_a,revision_b,max_turns,expires_at)
-    SELECT c.id,k.id,a.revision,b.revision,min(a.max_turns,b.max_turns),min(a.expires_at,b.expires_at,c.retention_at,c.expires_at)
+    SELECT c.id,k.id,a.revision,b.revision,min(a.max_turns,b.max_turns),min(coalesce(a.expires_at,c.expires_at),coalesce(b.expires_at,c.expires_at),c.retention_at,c.expires_at)
     FROM conversations c JOIN messages m ON m.conversation_id=c.id JOIN connections k ON k.id=c.connection_id
     ${settingJoins}
     WHERE c.id=?1 AND m.id=?2 AND m.kind='request' AND c.request_format='custom' AND k.state='active'

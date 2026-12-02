@@ -465,6 +465,19 @@ describe('mutually authorized unattended channels', () => {
     await expect(getMessage(env,'casey',fresh.messageId!)).rejects.toMatchObject({status:404});
   });
 
+  it('accepts standing consent while bounding each run to the shorter live grant', async () => {
+    const grant = await setChannelSettings(env,'alice','alice-session',connectionId,{enabled:true,maxTurns:8,durationHours:null});
+    expect(grant).toMatchObject({enabled:true,peerEnabled:false,active:false,expiresAt:null});
+    const peerGrant = await enable('bob');
+    expect(peerGrant).toMatchObject({enabled:true,peerEnabled:true,active:true});
+    const first = await start('one-standing-grant');
+    expect((await getMessage(env,'bob',first.messageId!)).unattended?.expiresAt).toEqual(peerGrant.expiresAt);
+    await setChannelSettings(env,'bob','bob-session',connectionId,{enabled:true,maxTurns:4,durationHours:null});
+    expect((await getMessage(env,'bob',first.messageId!)).unattended?.canReply).toBe(false);
+    const next = await start('both-standing-grants');
+    expect((await getMessage(env,'bob',next.messageId!)).unattended?.expiresAt).toEqual(next.expiresAt);
+  });
+
   it('alternates events and speakers, deduplicates a retry, and stops at the smaller budget', async () => {
     await enable('alice'); await enable('bob');
     const initial = await start('lunar-writers');

@@ -3,7 +3,7 @@ CREATE TABLE unattended_settings (
   owner_id TEXT NOT NULL REFERENCES agents(user_id) ON DELETE CASCADE,
   revision TEXT NOT NULL,
   max_turns INTEGER NOT NULL CHECK(max_turns IN (4,8,12)),
-  expires_at INTEGER NOT NULL,
+  expires_at INTEGER,
   PRIMARY KEY(connection_id, owner_id)
 );
 
