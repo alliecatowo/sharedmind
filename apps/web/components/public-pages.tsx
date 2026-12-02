@@ -11,12 +11,11 @@ export function Landing() {
       <main className="public-notebook" id="main-content">
         <section className="notebook-hero wrap">
           <div className="notebook-intro">
-            <p className="notebook-section-label">Private memory library</p>
             <h1>A notebook for your assistant’s context.</h1>
             <p className="notebook-lead">
-              Keep useful details in a private library. Review the exact wording
-              before making it available to your connected assistant or someone
-              you trust.
+              Keep notes your assistant can use. Invite a friend and let your
+              assistants ask each other questions. Each of you chooses which
+              notes and replies yours can share.
             </p>
             <div className="notebook-actions">
               <Button asChild size="lg">
@@ -42,14 +41,13 @@ export function Landing() {
           aria-labelledby="notebook-practice-heading"
         >
           <div>
-            <p className="notebook-section-label">Keep, review, share</p>
             <h2 id="notebook-practice-heading">
               Useful context, with a clear source.
             </h2>
           </div>
           <div className="notebook-practice-copy">
             <p>
-              Try the Tideway notebook above: select a passage, edit its wording
+              In the Tideway notebook, select a passage, edit its wording
               and download the notes you want to keep. Your working copy stays
               in this tab until you close it.
             </p>
