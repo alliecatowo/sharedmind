@@ -53,7 +53,7 @@ test("local encrypted archive is browsable, source-safe, and offline", async ({
     await page
       .getByRole("button", { name: /Unicode 🌿 and every branch/ })
       .click();
-    await page.getByText("assistant · active", { exact: true }).click();
+    await page.getByRole("button", { name: "Inspect assistant · active", exact: true }).click();
     await expect(page.locator(".turn-text")).toContainText("First part.");
     await expect(page.locator(".turn-text")).toContainText(
       "<script>window.__sourceExecuted=true</script>",
@@ -78,13 +78,22 @@ test("local encrypted archive is browsable, source-safe, and offline", async ({
       .getByText("Original mapping node (plain JSON)", { exact: true })
       .click();
     await expect(page.locator(".raw pre")).toContainText('"m-active"');
+    await page.getByText("Search filters", { exact: true }).click();
     await page.getByLabel("Include alternate branches").check();
     await page.getByLabel("Include hidden / system turns").check();
-    await expect(page.locator("#list-note")).toContainText("6 / 6 turns");
-    await page.getByText("assistant · alternate", { exact: true }).click();
+    await expect(page.locator("#transcript-count")).toContainText("6 / 6 turns");
+    await page.getByRole("button", { name: "Inspect assistant · alternate", exact: true }).click();
     await expect(page.locator(".turn-text")).toContainText(
       "Alternate answer must be indexed too.",
     );
+    await page.getByRole("button", { name: "Back to transcript" }).click();
+    await expect(page.getByRole("button", { name: "Inspect assistant · alternate" })).toBeFocused();
+    await page.getByRole("button", { name: "Recent", exact: true }).click();
+    await expect(page.locator("#evidence")).not.toContainText("Alternate answer");
+    await expect(page.locator("#evidence-title")).toHaveText("Choose a source");
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.getByLabel("Include alternate branches")).not.toBeChecked();
+    await expect(page.getByLabel("Include hidden / system turns")).not.toBeChecked();
     await page.getByLabel("Search conversation text").fill("lentils");
     await page
       .getByRole("button", { name: "Search locally", exact: true })

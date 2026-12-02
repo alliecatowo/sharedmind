@@ -83,6 +83,7 @@ class _VaultServer(HTTPServer):
             "/attachments.js": ("attachments.js", "text/javascript; charset=utf-8"),
             "/bank-connect.js": ("bank-connect.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
+            "/tideway.webp": ("tideway.webp", "image/webp"),
         }
 
     def service_actions(self):
