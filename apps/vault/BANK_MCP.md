@@ -51,6 +51,8 @@ Reload the host so it launches the subprocess within five minutes. The random so
 
 The socket is for a host running on the same machine as the vault, under the same OS account and with permission to reach the socket path. [Official MCP Python SDK local host setup](https://py.sdk.modelcontextprotocol.io/get-started/real-host/)
 
+For Claude Code and Gemini CLI, `bank connect` can also print the client's project-local registration command. See [local CLI setup and observed compatibility](NATIVE_MCP.md).
+
 ## Ask a question on your Mac
 
 ```sh

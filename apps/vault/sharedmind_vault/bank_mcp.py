@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import socket
 import stat
 import sys
@@ -28,6 +29,8 @@ _MAX_RESULTS = 20
 _MAX_PASSPHRASE_BYTES = 4096
 _ATTACH_TIMEOUT = 300
 _RELAY_BYTES = 64 * 1024
+_CLIENTS = {"claude": "local", "gemini": "project"}
+_SERVER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,47}")
 
 
 def _fold(text: str) -> str:
@@ -245,7 +248,27 @@ def _unlock(account: str, name: str, fd: int | None) -> str:
     return secret.decode("utf-8")
 
 
-def _connect_bank(reader: BankReader) -> None:
+def _client_registration_args(client: str, name: str) -> list[str]:
+    if not _SERVER_NAME.fullmatch(name):
+        raise database.VaultError(
+            "Use a server name of 1–48 letters, digits, or hyphens."
+        )
+    command = [
+        client,
+        "mcp",
+        "add",
+        "--scope",
+        _CLIENTS[client],
+        "--transport",
+        "stdio",
+        name,
+    ]
+    if client == "claude":
+        command.append("--")
+    return command
+
+
+def _connect_bank(reader: BankReader, registration: list[str] | None = None) -> None:
     if os.name != "posix" or not hasattr(socket, "AF_UNIX"):
         raise database.VaultError(
             "Local bank socket relay requires macOS or another Unix system."
@@ -258,6 +281,16 @@ def _connect_bank(reader: BankReader) -> None:
             listener.listen(1)
             listener.settimeout(_ATTACH_TIMEOUT)
             print(f"Bank MCP socket: {path}", file=sys.stderr, flush=True)
+            if registration is not None:
+                attach = [
+                    sys.executable,
+                    "-m",
+                    "sharedmind_vault.cli",
+                    "bank",
+                    "attach",
+                    str(path),
+                ]
+                print(shlex.join([*registration, *attach]), file=sys.stderr, flush=True)
             try:
                 connection, _ = listener.accept()
             except TimeoutError as error:
@@ -330,6 +363,15 @@ def register_launch_arguments(actions) -> None:
             type=int,
             help="Read one secret line from a separate inherited pipe.",
         )
+        if mode == "connect":
+            action.add_argument(
+                "--client-config",
+                choices=tuple(_CLIENTS),
+                help="Print a local registration command for the selected client.",
+            )
+            action.add_argument(
+                "--server-name", help="Name for the printed MCP server entry."
+            )
     action = actions.add_parser(
         "attach",
         help="Relay standard input and output to one owner-started bank socket.",
@@ -347,13 +389,24 @@ def run_bank_mcp(args) -> int:
         return 0
     if find_spec("mcp") is None:
         raise database.VaultError("Install the project's mcp extra to serve a bank.")
+    registration = None
+    if args.bank_command == "connect":
+        if args.server_name is not None and not args.client_config:
+            raise database.VaultError(
+                "Use --client-config when choosing a server name."
+            )
+        if args.client_config:
+            registration = _client_registration_args(
+                args.client_config,
+                "sharedmind-local" if args.server_name is None else args.server_name,
+            )
     account, name = banks._account_label(args.account), banks._bank_name(args.name)
     secret = _unlock(account, name, args.unlock_fd)
     with database.open_vault(args.vault, secret, readonly=True) as db:
         del secret
         reader = BankReader(db, account, banks._get_bank(db, account, name)["id"])
         if args.bank_command == "connect":
-            _connect_bank(reader)
+            _connect_bank(reader, registration)
         else:
             _run_sdk(reader)
     return 0
