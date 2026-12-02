@@ -267,7 +267,14 @@ def main():
             },
         )
         assert "events" in init["capabilities"]
-        assert len(host.rpc("tools/list")["tools"]) == 13
+        catalog = host.rpc("tools/list")["tools"]
+        assert len(catalog) == 13
+        for tool in catalog:
+            policy = tool["securitySchemes"]
+            assert policy == tool["_meta"]["securitySchemes"]
+            assert policy[0]["type"] == "oauth2"
+            scope = "sharedmind:read" if tool["annotations"]["readOnlyHint"] else "sharedmind:write"
+            assert policy[0]["scopes"] == [scope]
         assert len(host.rpc("events/list")["events"]) == 2
     print(
         "Two independent probe sessions completed OAuth with S256. They discovered 13 tools and two events.",
