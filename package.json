@@ -11,6 +11,8 @@
     "lint": "pnpm -r --if-present lint",
     "test": "pnpm -r --if-present test",
     "dev": "pnpm build && pnpm --filter ./apps/api dev",
-    "plugin": "python3 scripts/package-plugin.py"
+    "plugin": "python3 scripts/package-plugin.py",
+    "vault": "uv run --frozen --project apps/vault sharedmind-vault",
+    "test:vault": "uv run --frozen --project apps/vault python -m unittest discover -s apps/vault/tests"
   }
 }

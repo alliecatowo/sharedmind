@@ -1,0 +1,246 @@
+"""Encrypted, local SQLite store for immutable export snapshots and derived indexes."""
+
+import errno
+import io
+import json
+import os
+import tempfile
+from contextlib import closing, contextmanager
+from hashlib import sha256
+from pathlib import Path
+
+from sqlcipher3 import dbapi2 as sql
+
+BLOCK = 1024 * 1024
+APPLICATION_ID = 0x534D5641
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, digest TEXT NOT NULL, filename TEXT NOT NULL,
+  byte_size INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  report TEXT NOT NULL DEFAULT '{}', UNIQUE(account,digest)
+);
+CREATE TABLE source_blocks (
+  snapshot INTEGER NOT NULL REFERENCES snapshots ON DELETE CASCADE,
+  ordinal INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(snapshot,ordinal)
+) WITHOUT ROWID;
+CREATE TABLE versions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, conversation TEXT NOT NULL, digest TEXT NOT NULL,
+  title TEXT NOT NULL, updated_at TEXT, current_node TEXT,
+  UNIQUE(account,conversation,digest)
+);
+CREATE TABLE appearances (
+  snapshot INTEGER NOT NULL REFERENCES snapshots ON DELETE CASCADE, member TEXT NOT NULL,
+  ordinal INTEGER NOT NULL, version INTEGER NOT NULL REFERENCES versions,
+  PRIMARY KEY(snapshot,member,ordinal)
+) WITHOUT ROWID;
+CREATE INDEX appearances_by_version ON appearances(version,snapshot);
+CREATE TABLE nodes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, version INTEGER NOT NULL REFERENCES versions ON DELETE CASCADE,
+  node TEXT NOT NULL, parent TEXT, speaker TEXT, created_at TEXT, provider_message TEXT,
+  active INTEGER NOT NULL, visible INTEGER NOT NULL, body TEXT NOT NULL, raw TEXT NOT NULL,
+  children TEXT NOT NULL, attachments TEXT NOT NULL, UNIQUE(version,node)
+);
+CREATE VIRTUAL TABLE body_index USING fts5(body, content='nodes', content_rowid='id', tokenize='unicode61');
+CREATE TRIGGER index_node AFTER INSERT ON nodes WHEN NEW.body != '' BEGIN
+  INSERT INTO body_index(rowid,body) VALUES(NEW.id,NEW.body);
+END;
+CREATE TRIGGER unindex_node AFTER DELETE ON nodes WHEN OLD.body != '' BEGIN
+  INSERT INTO body_index(body_index,rowid,body) VALUES('delete',OLD.id,OLD.body);
+END;
+CREATE TABLE compilations (
+  version INTEGER NOT NULL REFERENCES versions ON DELETE CASCADE, rules TEXT NOT NULL,
+  outcome TEXT NOT NULL, compiled_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(version,rules)
+);
+CREATE TABLE proposals (
+  id TEXT PRIMARY KEY, version INTEGER NOT NULL REFERENCES versions ON DELETE CASCADE,
+  rules TEXT NOT NULL, kind TEXT NOT NULL, quote TEXT NOT NULL, source TEXT NOT NULL,
+  review TEXT NOT NULL DEFAULT 'pending' CHECK(review IN ('pending','kept','dismissed')),
+  edited_title TEXT, edited_text TEXT, reviewed_at TEXT,
+  FOREIGN KEY(version,rules) REFERENCES compilations(version,rules) ON DELETE CASCADE
+);
+CREATE INDEX proposals_for_review ON proposals(version,rules,review);
+CREATE VIEW latest_versions AS
+SELECT account,conversation,version FROM (
+ SELECT v.account,v.conversation,a.version,row_number() OVER (
+  PARTITION BY v.account,v.conversation ORDER BY a.snapshot DESC,a.member DESC,a.ordinal DESC
+ ) AS recency FROM appearances a JOIN versions v ON v.id=a.version
+) WHERE recency=1;
+"""
+
+
+class VaultError(Exception):
+    """A user-actionable archive error, without message content or passwords."""
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+@contextmanager
+def open_vault(path: Path, passphrase: str, *, create=False, readonly=False):
+    path = path.expanduser()
+    if create and readonly:
+        raise VaultError("Cannot create a read-only vault.")
+    if not passphrase:
+        raise VaultError("Enter a vault passphrase.")
+    if create:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            # Refuse existing destinations, including symlinks.
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        except FileExistsError as exc:
+            raise VaultError("That vault path already exists.") from exc
+    elif not path.is_file():
+        raise VaultError("Vault file does not exist. Use init first.")
+    db = None
+    initialized = False
+    try:
+        db = sql.connect(
+            path.resolve().as_uri() + "?mode=ro" if readonly else str(path),
+            uri=readonly,
+            isolation_level=None,
+            timeout=15,
+        )
+        db.set_key(passphrase.encode("utf-8"))
+        db.row_factory = sql.Row
+        db.execute("PRAGMA temp_store=MEMORY")
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("PRAGMA query_only=ON" if readonly else "PRAGMA secure_delete=ON")
+        try:
+            app = db.execute("PRAGMA application_id").fetchone()[0]
+        except sql.DatabaseError as exc:
+            raise VaultError(
+                "Could not unlock vault. Check the passphrase and file."
+            ) from exc
+        if create:
+            from .banks import BANK_SCHEMA
+
+            db.executescript(
+                "BEGIN IMMEDIATE;\n"
+                + _SCHEMA
+                + BANK_SCHEMA
+                + f"\nPRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
+            )
+        elif (
+            app != APPLICATION_ID
+            or db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION
+        ):
+            raise VaultError("This file is not a supported SharedMind local vault.")
+        initialized = True
+        yield db
+    finally:
+        if db:
+            db.close()
+        if create and not initialized:
+            path.unlink(missing_ok=True)
+
+
+@contextmanager
+def write_transaction(db):
+    db.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except BaseException:
+        db.rollback()
+        raise
+    else:
+        db.commit()
+
+
+class SnapshotReader(io.RawIOBase):
+    """Seekable view of the exact bytes already committed to the import transaction."""
+
+    def __init__(self, db, snapshot, size):
+        super().__init__()
+        self.db, self.snapshot, self.size = db, snapshot, size
+        self.pos, self.cached, self.data = 0, -1, b""
+
+    def seekable(self):
+        return True
+
+    def readable(self):
+        return True
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, offset, whence=os.SEEK_SET):
+        if whence not in (os.SEEK_SET, os.SEEK_CUR, os.SEEK_END):
+            raise ValueError("Invalid seek mode")
+        base = {os.SEEK_SET: 0, os.SEEK_CUR: self.pos, os.SEEK_END: self.size}[whence]
+        if base + offset < 0:
+            raise OSError(errno.EINVAL, "Negative seek position")
+        self.pos = base + offset
+        return self.pos
+
+    def readinto(self, target):
+        count = 0
+        while count < len(target) and self.pos < self.size:
+            ordinal, start = divmod(self.pos, BLOCK)
+            if self.cached != ordinal:
+                row = self.db.execute(
+                    "SELECT data FROM source_blocks WHERE snapshot=? AND ordinal=?",
+                    (self.snapshot, ordinal),
+                ).fetchone()
+                if row is None:
+                    raise VaultError("Vault integrity error: missing source block.")
+                self.cached, self.data = ordinal, row[0]
+            take = min(len(self.data) - start, len(target) - count)
+            if take <= 0:
+                raise VaultError("Vault integrity error: incomplete source block.")
+            target[count : count + take] = self.data[start : start + take]
+            self.pos += take
+            count += take
+        return count
+
+
+def source_info(db, snapshot):
+    row = db.execute("SELECT * FROM snapshots WHERE id=?", (snapshot,)).fetchone()
+    if row is None:
+        raise VaultError("Snapshot not found.")
+    return row
+
+
+@contextmanager
+def new_output(output: Path):
+    """Publish a complete owner-only file atomically, without overwriting an existing name."""
+    if os.path.lexists(output):
+        raise VaultError("Choose a new destination for the exported file.")
+    with tempfile.NamedTemporaryFile(
+        dir=output.parent, prefix=".sharedmind-export-", delete=False
+    ) as dest:
+        temp = Path(dest.name)
+        try:
+            yield dest
+            dest.flush()
+            os.fsync(dest.fileno())
+            dest.close()
+            os.link(temp, output)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def export_snapshot(db, snapshot, output: Path):
+    info = source_info(db, snapshot)
+    digest = sha256()
+    with (
+        new_output(output) as dest,
+        closing(SnapshotReader(db, snapshot, info["byte_size"])) as reader,
+    ):
+        while block := reader.read(BLOCK):
+            dest.write(block)
+            digest.update(block)
+        if digest.hexdigest() != info["digest"]:
+            raise VaultError("Vault integrity error: source checksum mismatch.")
+
+
+def forget_snapshot(db, snapshot):
+    with write_transaction(db):
+        source_info(db, snapshot)
+        db.execute("DELETE FROM snapshots WHERE id=?", (snapshot,))
+        db.execute(
+            "DELETE FROM versions WHERE NOT EXISTS (SELECT 1 FROM appearances WHERE version=versions.id)"
+        )

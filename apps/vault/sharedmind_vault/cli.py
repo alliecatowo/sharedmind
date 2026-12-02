@@ -1,0 +1,286 @@
+import argparse
+import json
+import sys
+from getpass import getpass
+from pathlib import Path
+
+from sqlcipher3 import dbapi2 as sql
+
+from .database import (
+    VaultError,
+    encode,
+    export_snapshot,
+    forget_snapshot,
+    open_vault,
+    source_info,
+    write_transaction,
+)
+from .ingest import DEFAULT_INDEX_BYTES, import_file, index_snapshot
+from .query import (
+    conversation_nodes,
+    list_conversations,
+    list_snapshots,
+    read_evidence,
+    search,
+)
+
+
+def arguments():
+    parser = argparse.ArgumentParser(
+        description="SharedMind local encrypted conversation archive."
+    )
+    parser.add_argument(
+        "--vault",
+        type=Path,
+        default=Path.home() / ".sharedmind-vault" / "personal.smvault",
+    )
+    parser.add_argument(
+        "--passphrase-stdin",
+        action="store_true",
+        help="Read one passphrase line from standard input for automation.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("init", help="Create a new encrypted vault.")
+    imp = sub.add_parser(
+        "import",
+        help="Capture a full export ZIP or conversations JSON, then index its conversations.",
+    )
+    imp.add_argument("file", type=Path)
+    imp.add_argument(
+        "--account",
+        default="personal",
+        help="Private label to distinguish source accounts.",
+    )
+    imp.add_argument("--index-mib", type=int, default=DEFAULT_INDEX_BYTES // (1024**2))
+    sub.add_parser("snapshots", help="List saved files and coverage reports.")
+    c = sub.add_parser("conversations", help="List current conversation versions.")
+    c.add_argument("--account", default="personal")
+    c.add_argument("--limit", type=int, default=30)
+    c.add_argument("--offset", type=int, default=0)
+    c = sub.add_parser(
+        "conversation",
+        help="Read a complete conversation version and all its branch refs.",
+    )
+    c.add_argument("version", type=int)
+    c.add_argument("--account", default="personal")
+    q = sub.add_parser("search", help="Search visible messages on active branches.")
+    q.add_argument("query")
+    q.add_argument("--account", default="personal")
+    q.add_argument("--limit", type=int, default=20)
+    q.add_argument("--include-alternates", action="store_true")
+    q.add_argument("--include-hidden", action="store_true")
+    q = sub.add_parser(
+        "show", help="Retrieve the original mapping node and snapshot location."
+    )
+    q.add_argument("ref")
+    q = sub.add_parser("export", help="Recover the exact original file to a new path.")
+    q.add_argument("snapshot", type=int)
+    q.add_argument("output", type=Path)
+    q = sub.add_parser(
+        "reindex", help="Rebuild a snapshot index from the encrypted original."
+    )
+    q.add_argument("snapshot", type=int)
+    q.add_argument("--index-mib", type=int, default=DEFAULT_INDEX_BYTES // (1024**2))
+    q = sub.add_parser(
+        "forget",
+        help="Delete one entire local snapshot and its otherwise-unreferenced index rows.",
+    )
+    q.add_argument("snapshot", type=int)
+    q.add_argument("--confirm-snapshot", type=int, required=True)
+    q = sub.add_parser(
+        "compile",
+        help="Review source-linked candidates and coverage for one conversation version.",
+    )
+    q.add_argument("version", nargs="?", type=int)
+    q.add_argument(
+        "--all",
+        action="store_true",
+        help="Compile current conversations incrementally, one version at a time.",
+    )
+    q.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="Re-run the same rules on previously compiled versions.",
+    )
+    q.add_argument("--account", default="personal")
+    q = sub.add_parser("browse", help="Open a session-only, local source viewer.")
+    q.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Print the one-time loopback access link instead of launching a browser.",
+    )
+    q = sub.add_parser(
+        "candidates",
+        help="List evidence-linked proposals awaiting review or already reviewed.",
+    )
+    q.add_argument("--account", default="personal")
+    q.add_argument(
+        "--status", choices=("pending", "kept", "dismissed"), default="pending"
+    )
+    q.add_argument("--limit", type=int, default=30)
+    q.add_argument("--offset", type=int, default=0)
+    q = sub.add_parser(
+        "review", help="Keep, dismiss or reopen a single proposal in this local vault."
+    )
+    q.add_argument("id")
+    q.add_argument("decision", choices=("kept", "dismissed", "pending"))
+    q.add_argument("--account", default="personal")
+    q.add_argument("--title")
+    q.add_argument(
+        "--text-file",
+        type=Path,
+        help="Optional file containing the owner's revised wording.",
+    )
+    q = sub.add_parser(
+        "export-memories",
+        help="Write reviewed entries to a new private JSON file for import or inspection.",
+    )
+    q.add_argument("output", type=Path)
+    q.add_argument("--account", default="personal")
+    q = sub.add_parser("members", help="Inspect files inside a stored export ZIP.")
+    q.add_argument("snapshot", type=int)
+    q.add_argument("--query", default="")
+    q.add_argument("--limit", type=int, default=50)
+    q.add_argument("--offset", type=int, default=0)
+    q = sub.add_parser(
+        "export-member", help="Copy one named ZIP member to an explicit new path."
+    )
+    q.add_argument("snapshot", type=int)
+    q.add_argument("member")
+    q.add_argument("output", type=Path)
+    from .banks import register_arguments
+
+    register_arguments(sub)
+    return parser
+
+
+def execute(db, args):
+    command = args.command
+    if command == "bank":
+        from .banks import execute_bank
+
+        return execute_bank(db, args)
+    if command == "init":
+        return {"vault": str(args.vault), "schema": 1}
+    if command == "import":
+        if args.file.is_file() and args.vault.samefile(args.file):
+            raise VaultError("Choose an export file as the source.")
+        return import_file(db, args.file, args.account, args.index_mib * 1024**2)
+    if command == "snapshots":
+        return list_snapshots(db)
+    if command == "conversations":
+        return list_conversations(db, args.account, args.limit, args.offset)
+    if command == "conversation":
+        return conversation_nodes(db, args.account, args.version)
+    if command == "search":
+        return search(
+            db,
+            args.account,
+            args.query,
+            args.limit,
+            args.include_alternates,
+            args.include_hidden,
+        )
+    if command == "show":
+        return read_evidence(db, args.ref)
+    if command == "export":
+        export_snapshot(db, args.snapshot, args.output)
+        return {
+            "snapshot": args.snapshot,
+            "original_file": str(args.output),
+            "checksum_verified": True,
+        }
+    if command == "forget":
+        if args.confirm_snapshot != args.snapshot:
+            raise VaultError("Confirmation must match the snapshot being deleted.")
+        forget_snapshot(db, args.snapshot)
+        return {"forgotten_snapshot": args.snapshot}
+    if command == "reindex":
+        if args.index_mib < 1:
+            raise VaultError("The index budget must be positive.")
+        with write_transaction(db):
+            info = source_info(db, args.snapshot)
+            db.execute("DELETE FROM appearances WHERE snapshot=?", (args.snapshot,))
+            report = index_snapshot(
+                db,
+                args.snapshot,
+                info["byte_size"],
+                info["filename"],
+                info["account"],
+                args.index_mib * 1024**2,
+            )
+            db.execute(
+                "UPDATE snapshots SET report=? WHERE id=?",
+                (encode(report), args.snapshot),
+            )
+            db.execute(
+                "DELETE FROM versions WHERE NOT EXISTS (SELECT 1 FROM appearances WHERE version=versions.id)"
+            )
+        return report
+    if command == "compile":
+        from .review import compile_account, compile_and_store
+
+        if (args.version is not None) == args.all:
+            raise VaultError("Choose a conversation version or --all.")
+        if args.all:
+            return compile_account(db, args.account, args.rebuild)
+        return compile_and_store(db, args.account, args.version)
+    if command == "candidates":
+        from .review import candidates
+
+        return candidates(db, args.account, args.status, args.limit, args.offset)
+    if command == "review":
+        from .review import decide
+
+        wording = None
+        if args.text_file:
+            with args.text_file.open(encoding="utf-8") as source:
+                wording = source.read(4001)
+        return decide(db, args.account, args.id, args.decision, args.title, wording)
+    if command == "export-memories":
+        from .review import export_reviewed
+
+        return export_reviewed(db, args.account, args.output)
+    if command == "members":
+        from .attachments import list_members
+
+        return list_members(db, args.snapshot, args.query, args.limit, args.offset)
+    if command == "export-member":
+        from .attachments import export_member
+
+        return export_member(db, args.snapshot, args.member, args.output)
+    raise VaultError("Unknown command.")
+
+
+def main(argv=None):
+    args = arguments().parse_args(argv)
+    args.vault = args.vault.expanduser()
+    try:
+        if args.passphrase_stdin:
+            secret = sys.stdin.readline().rstrip("\r\n")
+        elif sys.stdin.isatty():
+            secret = getpass("Vault passphrase: ")
+            if args.command == "init" and secret != getpass("Repeat passphrase: "):
+                raise VaultError("The two passphrases differ.")
+        else:
+            raise VaultError(
+                "Use a terminal for the passphrase, or provide it via --passphrase-stdin."
+            )
+        with open_vault(args.vault, secret, create=args.command == "init") as db:
+            if args.command != "browse":
+                print(json.dumps(execute(db, args), ensure_ascii=False, indent=2))
+                return 0
+        from .viewer import serve
+
+        serve(args.vault, secret, open_browser=not args.no_open)
+        return 0
+    except (VaultError, OSError, sql.Error, ValueError) as e:
+        print(f"Vault error: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("Interrupted.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())
