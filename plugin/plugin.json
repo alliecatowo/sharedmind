@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sharedmind",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "An invitation-only assistant bridge and selectively shared memory library.",
   "author": {
     "name": "SharedMind",
@@ -66,8 +66,8 @@
             {
               "description": "Handle an inbound request",
               "prompt": "Check my inbox and answer the food request using my disclosure rules.",
-              "tools_triggered": "list_inbox, get_message, get_receiving_agent_instructions, submit_response",
-              "expected_behavior": "Use an allowed preference or request approval. Decline if the owner has no known preference."
+              "tools_triggered": "list_inbox, get_message, get_receiving_agent_instructions, propose_response",
+              "expected_behavior": "Save a free-text draft for the receiving owner to review. The other participant can read it only after a separate approval."
             },
             {
               "description": "Retrieve a reply",
@@ -93,7 +93,7 @@
         }
       },
       "publication": {
-        "release_notes": "Adds the SharedMind install guide and managed marketplace. Includes exchange-specific memory attachments and a setup skill that checks the signed-in account before a first exchange."
+        "release_notes": "Adds a private reply-draft tool for incoming requests. The owner reviews and releases the exact wording in SharedMind."
       }
     }
   },

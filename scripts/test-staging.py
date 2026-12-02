@@ -414,7 +414,10 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
         )
         assert "events" in init["capabilities"]
         catalog = host.rpc("tools/list")["tools"]
-        assert len(catalog) == 18
+        assert len(catalog) == 19
+        proposal = next(t for t in catalog if t["name"] == "propose_response")
+        assert not proposal["annotations"]["openWorldHint"] and not proposal["annotations"]["destructiveHint"]
+        assert set(proposal["inputSchema"]["properties"]) == {"conversationId", "idempotencyKey", "answer"}
         assert {"search", "fetch", "get_my_memories", "get_shared_memories", "get_exchange_memories"}.issubset({tool["name"] for tool in catalog})
         for tool in catalog:
             check_schema_patterns(tool["inputSchema"])
@@ -426,7 +429,7 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
             assert policy[0]["scopes"] == [scope]
         assert len(host.rpc("events/list")["events"]) == 2
     print(
-        "Two independent probe sessions completed OAuth with S256. They discovered 18 tools and two events.",
+        "Two independent probe sessions completed OAuth with S256. They discovered 19 tools and two events.",
         flush=True,
     )
     if existing_exchange and check_memory_access:
@@ -544,11 +547,10 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
         t1 = round(time.monotonic() - started, 1)
         b.tool("get_message", {"messageId": receipt["messageId"]})
         response = b.tool(
-            "submit_response",
+            "propose_response",
             {
                 "conversationId": receipt["conversationId"],
                 "idempotencyKey": uuid.uuid4().hex,
-                "decision": "respond",
                 "answer": "Synthetic review answer: Thai food.",
             },
         )["receipt"]
