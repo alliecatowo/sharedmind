@@ -11,6 +11,9 @@ test("deployed static assets, CSP hydration, private reviewer dashboard and them
 }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // Asset-only diagnostics intentionally omit all request bodies and queries.
+  page.on("requestfailed", request => { if (["script","stylesheet"].includes(request.resourceType())) console.error("Asset request failed", new URL(request.url()).pathname, request.failure()?.errorText); });
+  page.on("response", response => { if (["script","stylesheet"].includes(response.request().resourceType()) && response.status() >= 400) console.error("Asset HTTP failure",new URL(response.url()).pathname,response.status()); });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
     "My GPT talks",
@@ -29,7 +32,7 @@ test("deployed static assets, CSP hydration, private reviewer dashboard and them
     ),
   );
   await page.goto("/reviewer");
-  await page.getByLabel("Reviewer password").fill(secrets.REVIEW_CREDENTIAL_A);
+  await page.getByLabel("Reviewer password").fill(secrets.REVIEW_CREDENTIAL_B);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/dashboard/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(

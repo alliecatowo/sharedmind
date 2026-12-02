@@ -111,7 +111,9 @@ export function Conversations() {
                       idempotencyKey: (requestKey.current ??=
                         crypto.randomUUID()),
                     });
-                    router.push(`/conversation/?id=${encodeURIComponent(r.receipt.conversationId)}`);
+                    router.push(
+                      `/conversation/?id=${encodeURIComponent(r.receipt.conversationId)}`,
+                    );
                   } catch (e) {
                     setError(errorText(e));
                   } finally {

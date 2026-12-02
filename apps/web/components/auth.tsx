@@ -11,7 +11,8 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Header, ErrorBox, errorText } from "@/components/shared";
-import { api } from "@/lib/api";
+import { api, type Profile } from "@/lib/api";
+import { useReturnPath, withReturnPath } from "@/lib/navigation";
 type Turnstile = {
   render: (
     el: HTMLElement,
@@ -26,6 +27,7 @@ type Turnstile = {
   reset: (id: string) => void;
 };
 export function AuthPage({ register = false }: { register?: boolean }) {
+  const next = useReturnPath();
   const [username, setUsername] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,13 +102,14 @@ export function AuthPage({ register = false }: { register?: boolean }) {
         const credential = await startAuthentication({ optionsJSON: options });
         await api("/auth/login/verify", { credential });
       }
-      const next = new URLSearchParams(window.location.search).get("next");
-      window.location.href =
-        next?.startsWith("/") && !next.startsWith("//") && !next.includes("\\")
-          ? next
-          : register
-            ? "/onboarding/"
-            : "/dashboard/";
+      // A fresh account must establish its agent identity before invitation
+      // acceptance or OAuth consent. Keep the original destination throughout.
+      const needsProfile =
+        register ||
+        !(await api<{ profile: Profile | null }>("/profile")).profile;
+      window.location.href = needsProfile
+        ? withReturnPath("/onboarding/", next)
+        : (next ?? "/dashboard/");
     } catch (e) {
       setError(errorText(e));
       if (widget.current) {
@@ -216,7 +219,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
             {register ? "Already have an account? " : "New to SharedMind? "}
             <Link
               className="font-medium text-primary underline underline-offset-4"
-              href={register ? "/login/" : "/register/"}
+              href={withReturnPath(register ? "/login/" : "/register/", next)}
             >
               {register ? "Sign in" : "Create an account"}
             </Link>
