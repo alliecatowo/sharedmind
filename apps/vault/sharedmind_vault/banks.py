@@ -30,7 +30,7 @@ _PRUNE_STALE = """
 BANK_SCHEMA = (
     """
 CREATE TABLE memory_banks (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     account TEXT NOT NULL,
     name TEXT NOT NULL,
     UNIQUE(account,name)
@@ -248,20 +248,21 @@ def remove_from_bank(db, account: str, name: str, candidate: str) -> dict:
     return {"bank": name, "candidateId": candidate, "removed": removed is not None}
 
 
-def _bank_items(db, account: str, name: str):
+def _bank_items(db, account: str, name: str, limit=-1, offset=0):
     with closing(
         db.execute(
             """
         SELECT e.candidate,e.title,e.text,e.wording_sha256,e.source FROM memory_banks b
         LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules=?
-        WHERE b.account=? AND b.name=? ORDER BY e.candidate
+        WHERE b.account=? AND b.name=? ORDER BY e.candidate LIMIT ? OFFSET ?
         """,
-            (RULES_VERSION, account, name),
+            (RULES_VERSION, account, name, limit, offset),
         )
     ) as rows:
         first = rows.fetchone()
         if first is None:
-            raise database.VaultError("Memory bank not found in this account.")
+            _get_bank(db, account, name)
+            return
         if first["candidate"] is None:
             return
         for row in chain((first,), rows):
@@ -274,6 +275,16 @@ def _bank_items(db, account: str, name: str):
                 "wording_sha256": row["wording_sha256"],
                 "source": _minimum_source(row["source"]),
             }
+
+
+def list_bank_items(db, account: str, name: str, limit=30, offset=0) -> list[dict]:
+    if not 1 <= limit <= 200 or offset < 0:
+        raise database.VaultError(
+            "Choose a limit from 1 to 200 and a nonnegative offset."
+        )
+    return list(
+        _bank_items(db, _account_label(account), _bank_name(name), limit, offset)
+    )
 
 
 def show_bank(db, account: str, name: str) -> dict:
@@ -321,6 +332,9 @@ def register_arguments(subparsers) -> None:
             action.add_argument("candidate")
         if command == "export":
             action.add_argument("output", type=Path)
+    from .bank_mcp import register_launch_arguments
+
+    register_launch_arguments(actions)
 
 
 def execute_bank(db, args):

@@ -12,6 +12,12 @@ dependencies = [
 [project.scripts]
 sharedmind-vault = "sharedmind_vault.cli:main"
 
+[project.optional-dependencies]
+mcp = [
+    "anyio==4.16.0",
+    "mcp==2.3.0",
+]
+
 [build-system]
 requires = ["hatchling>=1.27,<2"]
 build-backend = "hatchling.build"
