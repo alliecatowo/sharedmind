@@ -36,15 +36,11 @@ import {
 export function Logo() {
   return (
     <Link href="/" className="logo" aria-label="SharedMind home">
-      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <path
-          d="M17 9a8 8 0 1 0 0 14M15 9a8 8 0 1 1 0 14M10 16h12"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-        />
-      </svg>
-      SharedMind<span className="sr-only"> home</span>
+      <span
+        aria-hidden="true"
+        className="size-8 shrink-0 bg-[url('/sharedmind.png')] bg-contain bg-center bg-no-repeat dark:bg-[url('/sharedmind-dark.png')]"
+      />
+      SharedMind
     </Link>
   );
 }
