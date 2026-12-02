@@ -53,6 +53,8 @@ _KINDS = {
     "personalFact": "personal_fact",
 }
 _RECEIPT = MODEL_EXCERPT_VERSION + "/batch/"
+_MODEL_LABEL = "Apple SystemLanguageModel.default"
+_EMPTY_PROGRESS = {"after": 0, "counts": {}, "complete": False}
 
 
 def _spans(text):
@@ -201,11 +203,45 @@ def _store(db, version, ref, node, span, kind):
         "evidence_"
         + sha256(encode([MODEL_EXCERPT_VERSION, source]).encode()).hexdigest()
     )
+    # A bounded pass uses the same proposal method without advancing the standalone cursor.
+    db.execute(
+        "INSERT INTO compilations(version,rules,outcome) VALUES(?,?,?) ON CONFLICT DO NOTHING",
+        (version, MODEL_EXCERPT_VERSION, encode(_EMPTY_PROGRESS)),
+    )
     db.execute(
         "INSERT INTO proposals(id,version,rules,kind,quote,source) VALUES(?,?,?,?,?,?)",
         (candidate, version, MODEL_EXCERPT_VERSION, kind, quote, encode(source)),
     )
     return "proposed", candidate
+
+
+def _evaluate(rows, classify):
+    work = [(row, *_classify(row)) for row in rows]
+    packets = [
+        {"sentences": [r["body"][a:b] for a, b in spans]}
+        for r, spans, _ in work
+        if spans
+    ]
+    replies = classify(packets) if packets else []
+    if not isinstance(replies, list) or len(replies) != len(packets):
+        raise VaultError("The on-device model returned an incomplete batch.")
+    selection = iter(
+        _choice(answer, len(packet["sentences"]))
+        for packet, answer in zip(packets, replies, strict=True)
+    )
+    evaluated = []
+    for row, spans, reason in work:
+        span, kind = None, None
+        if spans:
+            number, kind, reason = next(selection)
+            if number:
+                start, end = spans[number - 1]
+                if _self_statement(row["body"][start:end]):
+                    span = (start, end)
+                else:
+                    reason = "selection_lacks_self_attribution"
+        evaluated.append((row, span, kind, reason))
+    return evaluated
 
 
 def suggest(db, account, version, *, limit=15, classify=_model, review_deadline=None):
@@ -230,19 +266,7 @@ def suggest(db, account, version, *, limit=15, classify=_model, review_deadline=
             "complete": True,
             "turns": [],
         }
-    work = [(row, *_classify(row)) for row in rows[:limit]]
-    packets = [
-        {"sentences": [r["body"][a:b] for a, b in spans]}
-        for r, spans, _ in work
-        if spans
-    ]
-    replies = classify(packets) if packets else []
-    if not isinstance(replies, list) or len(replies) != len(packets):
-        raise VaultError("The on-device model returned an incomplete batch.")
-    selection = iter(
-        _choice(answer, len(packet["sentences"]))
-        for packet, answer in zip(packets, replies, strict=True)
-    )
+    work = _evaluate(rows[:limit], classify)
     turns = []
     with write_transaction(db):
         if review_deadline is not None and time.monotonic() >= review_deadline:
@@ -260,23 +284,13 @@ def suggest(db, account, version, *, limit=15, classify=_model, review_deadline=
             "INSERT INTO compilations(version,rules,outcome) VALUES(?,?,?) ON CONFLICT DO NOTHING",
             (version, MODEL_EXCERPT_VERSION, encode(previous)),
         )
-        for row, spans, reason in work:
+        for row, span, kind, reason in work:
             ref = evidence_ref(account, digest, row["node"])
             receipt = {"ref": ref}
-            if spans:
-                number, kind, reason = next(selection)
-                if number:
-                    start, end = spans[number - 1]
-                    if not _self_statement(row["body"][start:end]):
-                        turns.append(
-                            {**receipt, "reason": "selection_lacks_self_attribution"}
-                        )
-                        continue
-                    reason, candidate = _store(
-                        db, version, ref, row, spans[number - 1], kind
-                    )
-                    if candidate:
-                        receipt["candidate"] = candidate
+            if span:
+                reason, candidate = _store(db, version, ref, row, span, kind)
+                if candidate:
+                    receipt["candidate"] = candidate
             turns.append({**receipt, "reason": reason})
         cursor = work[-1][0]["id"]
         counts = Counter(previous["counts"])
@@ -292,7 +306,7 @@ def suggest(db, account, version, *, limit=15, classify=_model, review_deadline=
         )
         batch = {
             "turns": turns,
-            "model": "Apple SystemLanguageModel.default",
+            "model": _MODEL_LABEL,
             "macos": platform.mac_ver()[0],
         }
         db.execute(

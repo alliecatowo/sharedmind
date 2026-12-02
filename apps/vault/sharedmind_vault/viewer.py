@@ -76,6 +76,7 @@ class _VaultServer(HTTPServer):
             "/viewer.js": ("viewer.js", "text/javascript; charset=utf-8"),
             "/viewer.css": ("viewer.css", "text/css; charset=utf-8"),
             "/review.js": ("review.js", "text/javascript; charset=utf-8"),
+            "/compiler-pass.js": ("compiler-pass.js", "text/javascript; charset=utf-8"),
             "/curation.js": ("curation.js", "text/javascript; charset=utf-8"),
             "/interview.js": ("interview.js", "text/javascript; charset=utf-8"),
             "/reply.js": ("reply.js", "text/javascript; charset=utf-8"),
@@ -651,6 +652,7 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/review/lock",
             "/api/review/local-reply",
             "/api/review/compile",
+            "/api/review/compiler-pass",
             "/api/review/suggest",
             "/api/review/decide",
             "/api/review/select-excerpt",
@@ -754,6 +756,8 @@ class _Handler(BaseHTTPRequestHandler):
                         ),
                     )
                 }
+            elif path == "/api/review/compiler-pass":
+                payload = self._compiler_pass(account, body)
             elif path == "/api/review/compile":
                 if (
                     set(body) != {"account", "version"}
@@ -970,6 +974,40 @@ class _Handler(BaseHTTPRequestHandler):
                 409 if stale else 400,
                 {"error": message, **({"staleReview": True} if stale else {})},
             )
+
+    def _compiler_pass(self, account, body):
+        from . import compiler_pass as passes
+        from .database import VaultError
+
+        action = body.get("action")
+        if action in ("preview", "start", "batch") and not self.server.apple_available:
+            raise VaultError("The on-device suggestion pass requires a supported Mac.")
+        db = self.server.db
+        deadline = min(
+            self.server.review_activated_at + REVIEW_SECONDS,
+            self.server.activated_at + SESSION_SECONDS,
+        )
+        params = set(body) - {"account", "action"}
+        if action == "list" and not params:
+            return {"passes": passes.list_passes(db, account)}
+        if action == "preview" and params == {"spec"}:
+            return {"preview": passes.preview(db, account, body["spec"])}
+        if action == "start" and params == {"spec", "fingerprint", "id"}:
+            return {
+                "pass": passes.start(
+                    db, account, body["spec"], body["fingerprint"], body["id"],
+                    review_deadline=deadline,
+                )
+            }
+        if action == "batch" and params == {"id", "revision"}:
+            return {
+                "pass": passes.batch(
+                    db, account, body["id"], body["revision"], review_deadline=deadline,
+                )
+            }
+        if action == "cancel" and params == {"id", "revision"}:
+            return {"pass": passes.cancel(db, account, body["id"], body["revision"])}
+        raise VaultError("Choose a valid suggestion pass action.")
 
 
 def serve(

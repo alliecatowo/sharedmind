@@ -8,6 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <script src="/viewer.js" defer></script>
     <script src="/review.js" defer></script>
+    <script src="/compiler-pass.js" defer></script>
     <script src="/curation.js" defer></script>
     <script src="/reply.js" defer></script>
     <script src="/interview.js" defer></script>
@@ -402,6 +403,66 @@
               </select>
             </div>
           </div>
+          <details id="compiler-pass-panel" class="panel compiler-pass" hidden>
+            <summary>Find passages across conversations</summary>
+            <p class="fineprint">Check active turns written by you for source-linked
+              suggestions. The Mac processes them on device. Each suggestion
+              is pending review.</p>
+            <p id="compiler-pass-permission" class="fineprint">Enable editing for this account first.</p>
+            <div id="compiler-pass-workspace" hidden>
+              <form id="compiler-pass-plan">
+                <label for="compiler-pass-scope">Conversations to check</label>
+                <select id="compiler-pass-scope">
+                  <option value="selected">Only conversations I add</option>
+                  <option value="account">Current conversations in this account</option>
+                </select>
+                <div id="compiler-pass-pick">
+                  <details id="compiler-pass-choices">
+                    <summary>Choose from current conversations</summary>
+                    <p id="compiler-pass-page-note" class="fineprint" role="status"></p>
+                    <ul id="compiler-pass-available" aria-label="Current conversations"></ul>
+                    <div class="compiler-pass-actions">
+                      <button id="compiler-pass-newer" class="quiet" type="button" disabled>Newer conversations</button>
+                      <button id="compiler-pass-older" class="quiet" type="button" disabled>Older conversations</button>
+                    </div>
+                  </details>
+                  <p class="fineprint">
+                    You can also open a result in Source archive and add it here.
+                  </p>
+                  <button id="compiler-pass-add" class="quiet" type="button" disabled>Add open conversation</button>
+                  <ul id="compiler-pass-selected" aria-label="Selected conversations"></ul>
+                </div>
+                <div class="compiler-pass-budgets">
+                  <div>
+                    <label for="compiler-pass-conversations">Conversation limit (1–20)</label>
+                    <input id="compiler-pass-conversations" type="number" min="1" max="20" value="5" required />
+                  </div>
+                  <div>
+                    <label for="compiler-pass-turns">Owner turn limit (1–120)</label>
+                    <input id="compiler-pass-turns" type="number" min="1" max="120" value="30" required />
+                  </div>
+                </div>
+                <button id="compiler-pass-preview" type="submit">Preview suggestion pass</button>
+              </form>
+              <div id="compiler-pass-confirm" hidden>
+                <p id="compiler-pass-plan-count" aria-live="polite"></p>
+                <button id="compiler-pass-start" type="button">Start this pass</button>
+              </div>
+              <section id="compiler-pass-progress" aria-labelledby="compiler-pass-heading" hidden>
+                <h2 id="compiler-pass-heading">Pass progress</h2>
+                <p id="compiler-pass-method" class="fineprint"></p>
+                <progress id="compiler-pass-meter" aria-labelledby="compiler-pass-heading"></progress>
+                <p id="compiler-pass-count"></p>
+                <ul id="compiler-pass-reasons" aria-label="Pass results"></ul>
+                <div class="compiler-pass-actions">
+                  <button id="compiler-pass-resume" type="button" hidden>Resume saved pass</button>
+                  <button id="compiler-pass-pause" class="quiet" type="button" hidden>Pause after this batch</button>
+                  <button id="compiler-pass-cancel" class="quiet" type="button" hidden>Cancel remaining turns</button>
+                </div>
+              </section>
+              <p id="compiler-pass-status" class="fineprint" role="status"></p>
+            </div>
+          </details>
           <div class="browser-grid review-grid">
             <section class="panel" aria-labelledby="candidate-list-title">
               <div class="panel-heading">

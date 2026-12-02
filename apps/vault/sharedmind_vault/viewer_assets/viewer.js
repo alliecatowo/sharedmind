@@ -42,7 +42,7 @@ async function request(path, body, reviewToken) {
       : {}),
   });
   const data = await response.json();
-  if (data.reviewExpired)
+  if (data.reviewExpired && body?.account === state.account)
     document.dispatchEvent(new Event("vault:review-expired"));
   if (data.staleReview)
     document.dispatchEvent(

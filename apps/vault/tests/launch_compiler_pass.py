@@ -1,0 +1,54 @@
+"""Restartable synthetic local viewer for compiler-pass browser verification."""
+
+import json
+import sys
+from functools import partial
+from pathlib import Path
+from unittest.mock import patch
+
+from sharedmind_vault import compiler_pass
+from sharedmind_vault.database import open_vault
+from sharedmind_vault.demo import conversation
+from sharedmind_vault.ingest import import_file
+from sharedmind_vault.viewer import serve
+
+root = Path(sys.argv[1])
+path = root / "fixture.smvault"
+key = "synthetic compiler pass only"
+if not path.exists():
+    with open_vault(path, key, create=True) as db:
+        specs = (
+            (
+                "Pass owner",
+                "North bank journal",
+                ("blanc", "vert", "noir", "rouge", "gris", "violet"),
+            ),
+            ("Pass owner", "South bank journal", ("mauve", "doré", "bleu", "indigo")),
+            (
+                "Pass owner",
+                "Outside the selected journals",
+                ("roux", "rose", "brun", "perle", "clair", "olive", "argent"),
+            ),
+            ("Other account", "Other account’s journal", ("crème",)),
+        )
+        for index, (account, title, kinds) in enumerate(specs):
+            source = root / f"source-{index}.json"
+            turns = [("user", f"Je bois du thé {kind} chaque matin.") for kind in kinds]
+            source.write_text(
+                json.dumps(
+                    [conversation(str(index), title, turns)], ensure_ascii=False
+                ),
+                encoding="utf-8",
+            )
+            import_file(db, source, account)
+
+
+def select(packets):
+    return [{"status": "ok", "number": 1, "kind": "routine"} for _ in packets]
+
+
+with (
+    patch.object(compiler_pass, "batch", partial(compiler_pass.batch, classify=select)),
+    patch("sharedmind_vault.viewer.sys.platform", "darwin"),
+):
+    serve(path, key, open_browser=False, review=True)
