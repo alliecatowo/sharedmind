@@ -32,7 +32,7 @@ let connectionId: string;
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql']) {
+  for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0010_local_reply.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = { ORIGIN: 'https://sharedmind.example', DB: sqliteBinding(db), QUEUE: { send: queue }, CONTENT_KEY: btoa('T'.repeat(32)) } as unknown as Env;

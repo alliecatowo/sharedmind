@@ -7,6 +7,7 @@ import {
 } from './contracts';
 import { decrypt, encrypt, fingerprint } from './crypto';
 import { activeRelationship, audit, currentPolicy, date, openStates, replyStates, requireRecord, seconds, type BrokerEnv } from './db';
+import { expireLocalReplyGrants, localApprovalActive, localReplyGrantActive, readLocalReplyGrant, type LocalReplyGrant } from './local-reply-grants';
 
 type Topic = z.infer<typeof topic>;
 type Summary = z.infer<typeof summary>;
@@ -358,7 +359,15 @@ function responseContent(row: ConversationRow, input: ResponseInput): { text: st
   return { text: input.answer, nextState: 'awaiting_approval', policy: row.policy_mode };
 }
 
-export async function submitResponse(env: BrokerEnv, userId: string, input: ResponseInput) {
+export async function submitResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant) {
+  if (localGrant && (
+    localGrant.owner_user_id !== userId || localGrant.conversation_id !== input.conversationId
+    || input.decision !== 'respond' || !input.answer || input.preferenceOption
+  )) {
+    throw new BrokerError(403, 'invalid_local_response', 'Local authorization permits one proposed reply for this exchange.');
+  }
+  await expireLocalReplyGrants(env, { userId, conversationId: input.conversationId });
+  if (localGrant) await readLocalReplyGrant(env, localGrant.accessHash);
   const row = await responseTarget(env, userId, input.conversationId);
   const contentHash = await fingerprint(env.CONTENT_KEY, [
     input.conversationId, input.decision, input.preferenceOption ?? null, input.answer ?? null,
@@ -370,6 +379,9 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   const eventId = crypto.randomUUID();
   const ciphertext = await encrypt(env.CONTENT_KEY, operationId, text);
   const now = seconds();
+  const localFence = localGrant ? `AND EXISTS (
+    SELECT 1 FROM local_reply_grants g WHERE g.id=?9 AND g.access_hash=?10 AND ${localReplyGrantActive}
+  )` : '';
   const update = env.DB.prepare(`
     UPDATE conversations AS c SET state = ?1, response_operation_id = ?2, response_key = ?3,
       response_fingerprint = ?4, updated_at = ?5
@@ -379,12 +391,16 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
       AND (?8 IS NULL OR ${currentPolicy} = ?8)
       AND (c.kind <> 'setup' OR EXISTS (SELECT 1 FROM oauth_binding b
         WHERE b.user_id = ?7 AND b.generation = c.setup_grant_id AND b.expires_at > unixepoch()))
-  `).bind(nextState, operationId, input.idempotencyKey, contentHash, now, row.id, userId, policy);
+      ${localFence}
+  `).bind(
+    nextState, operationId, input.idempotencyKey, contentHash, now, row.id, userId, policy,
+    ...(localGrant ? [localGrant.id, localGrant.accessHash] : []),
+  );
   const effect = nextState === 'awaiting_approval'
     ? env.DB.prepare(`
-      INSERT INTO approvals (id, conversation_id, owner_user_id, proposed_ciphertext, state, created_at)
-      SELECT ?1, id, recipient_user_id, ?2, 'pending', ?3 FROM conversations WHERE id = ?4 AND response_operation_id = ?1
-    `).bind(operationId, ciphertext, now, row.id)
+      INSERT INTO approvals (id, conversation_id, owner_user_id, proposed_ciphertext, state, created_at, local_reply_grant_id)
+      SELECT ?1, id, recipient_user_id, ?2, 'pending', ?3, ?5 FROM conversations WHERE id = ?4 AND response_operation_id = ?1
+    `).bind(operationId, ciphertext, now, row.id, localGrant?.id ?? null)
     : env.DB.prepare(`
       INSERT INTO messages (id, conversation_id, sender_user_id, kind, ciphertext, created_at)
       SELECT ?1, id, recipient_user_id, 'response', ?2, ?3 FROM conversations WHERE id = ?4 AND response_operation_id = ?1
@@ -395,6 +411,7 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   if (needsEvent) statements.push(outbox(env, eventId, 'response.received', 'requester_user_id', operationId, now));
   const [write] = await env.DB.batch(statements);
   if (!write?.meta.changes) {
+    if (localGrant) await readLocalReplyGrant(env, localGrant.accessHash);
     const refreshed = await responseTarget(env, userId, row.id);
     const duplicate = await responseRetry(env, refreshed, input, contentHash);
     if (duplicate) return duplicate;
@@ -415,9 +432,12 @@ type ApprovalRow = {
   topic: Topic;
 };
 const approvalSelect = `
-  SELECT a.*, c.expires_at, c.topic
+  SELECT a.*, c.topic, min(c.expires_at, COALESCE((
+    SELECT g.expires_at FROM local_reply_grants g WHERE g.id=a.local_reply_grant_id AND a.state='pending'
+  ), c.expires_at)) AS expires_at
   FROM approvals a JOIN conversations c ON c.id = a.conversation_id
   WHERE a.owner_user_id = ?2 AND c.recipient_user_id = ?2 AND c.retention_at > ?1 AND ${activeRelationship}
+    AND (a.state <> 'pending' OR ${localApprovalActive})
 `;
 
 export async function listApprovals(env: BrokerEnv, userId: string): Promise<Approval[]> {
@@ -463,7 +483,8 @@ export async function decideApproval(env: BrokerEnv, userId: string, id: string,
       WHERE c.id = ?4 AND c.recipient_user_id = ?5 AND c.state = 'awaiting_approval'
         AND c.expires_at > unixepoch() AND c.retention_at > unixepoch() AND ${activeRelationship}
         AND (?1 = 'declined' OR ${currentPolicy} <> 'deny')
-        AND EXISTS (SELECT 1 FROM approvals a WHERE a.id = ?6 AND a.conversation_id = c.id AND a.owner_user_id = ?5 AND a.state = 'pending')
+        AND EXISTS (SELECT 1 FROM approvals a WHERE a.id = ?6 AND a.conversation_id = c.id
+          AND a.owner_user_id = ?5 AND a.state = 'pending' AND ${localApprovalActive})
     `).bind(nextState, writtenAt, messageId, row.conversation_id, userId, id),
     env.DB.prepare(`
       UPDATE approvals AS a SET state = ?1, proposed_ciphertext = NULL, decided_at = ?2

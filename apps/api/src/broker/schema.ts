@@ -3,6 +3,7 @@ import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'driz
 
 // The authentication table is managed by the authentication migration.
 const authUsers = sqliteTable('auth_user', { id: text('id').primaryKey() });
+const authSessions = sqliteTable('auth_session', { id: text('id').primaryKey() });
 
 export const agents = sqliteTable('agents', {
   userId: text('user_id').primaryKey().references(() => authUsers.id, { onDelete: 'cascade' }),
@@ -98,7 +99,28 @@ export const approvals = sqliteTable('approvals', {
   state: text('state', { enum: ['pending', 'approved', 'denied', 'expired', 'cancelled'] }).notNull(),
   createdAt: integer('created_at').notNull(),
   decidedAt: integer('decided_at'),
-}, (table) => [index('approvals_owner').on(table.ownerUserId, table.state, sql`${table.createdAt} desc`)]);
+  localReplyGrantId: text('local_reply_grant_id'),
+}, (table) => [
+  index('approvals_owner').on(table.ownerUserId, table.state, sql`${table.createdAt} desc`),
+  index('approvals_local_reply_pending').on(table.localReplyGrantId).where(sql`${table.state} = 'pending'`),
+]);
+
+export const localReplyGrants = sqliteTable('local_reply_grants', {
+  id: text('id').primaryKey(),
+  conversationId: text('conversation_id').notNull().unique().references(() => conversations.id, { onDelete: 'cascade' }),
+  ownerUserId: text('owner_user_id').notNull().references(() => agents.userId, { onDelete: 'cascade' }),
+  connectionId: text('connection_id').notNull().references(() => connections.id, { onDelete: 'cascade' }),
+  sessionId: text('session_id').notNull().references(() => authSessions.id, { onDelete: 'cascade' }),
+  challenge: text('challenge').notNull(),
+  requestState: text('request_state').notNull(),
+  codeHash: text('code_hash').unique(),
+  accessHash: text('access_hash').unique(),
+  expiresAt: integer('expires_at').notNull(),
+}, (table) => [
+  index('local_reply_expiration').on(table.expiresAt),
+  index('local_reply_session').on(table.sessionId),
+  index('local_reply_connection').on(table.connectionId),
+]);
 
 // Event delivery extends this table in its own migration.
 export const outboxEvents = sqliteTable('outbox_events', {

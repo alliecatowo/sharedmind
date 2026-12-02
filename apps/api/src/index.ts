@@ -21,6 +21,8 @@ import {
   maintainBroker,
 } from "./broker";
 import { expireMemories } from "./broker/memories";
+import { createLocalReplyRoutes } from "./broker/local-reply";
+import { expireLocalReplyGrants } from "./broker/local-reply-grants";
 import { encrypt } from "./broker/crypto";
 import {
   consumeEventQueue,
@@ -47,7 +49,10 @@ app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   const consentPage = c.req.path === "/authorize";
   const loginForm =
-    consentPage || c.req.path === "/reviewer" || c.req.path === "/reviewer/";
+    consentPage ||
+    c.req.path === "/local-reply" ||
+    c.req.path === "/reviewer" ||
+    c.req.path === "/reviewer/";
   c.header("Referrer-Policy", loginForm ? "same-origin" : "no-referrer");
   c.header("X-Frame-Options", "DENY");
   c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
@@ -83,6 +88,7 @@ app.use("*", async (c, next) => {
   if (
     c.req.method === "POST" &&
     (path.startsWith("/api/auth") ||
+      path.startsWith("/local-reply") ||
       [
         "/api/support",
         "/oauth/register",
@@ -174,6 +180,7 @@ async function disconnect(env: Env, userId: string) {
   if (previous) await revokeGrants(env, userId, previous.generation);
 }
 app.route("/reviewer", reviewerRoutes);
+app.route("/local-reply", createLocalReplyRoutes());
 app.get("/reviewer/", (c) => c.redirect("/reviewer"));
 app.route("/api/auth", authRoutes(disconnect, deleteBrokerAccount));
 app.post("/api/support", async (c) => {
@@ -216,6 +223,7 @@ export default {
     consumeEventQueue(batch, env),
   async scheduled(_event: ScheduledController, env: Env) {
     await recoverEvents(env);
+    await expireLocalReplyGrants(env);
     await maintainBroker(env);
     await expireMemories(env);
     await expireTokenLedger(env.DB);

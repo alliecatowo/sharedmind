@@ -74,6 +74,8 @@ Choose **Memories → Import → JSON** in the hosted app to preview the exporte
 
 For an assistant operating directly against one local bank, use its read-only MCP connection. The owner binds the session to a bank at launch. Tool calls can read current approved wording in that bank. [Bank MCP setup](BANK_MCP.md)
 
+To use one local bank note to answer an incoming SharedMind exchange, prepare a draft in the terminal and approve its exact wording on the website. [Reply from a local Vault bank](LOCAL_REPLY.md)
+
 Read the extraction rules and synthetic evaluation before using memory recall as a quality measure. [Compiler and provenance](EVIDENCE.md) · [Measured archive evaluation](evaluation/README.md)
 
 ## Keep a passage the compiler missed

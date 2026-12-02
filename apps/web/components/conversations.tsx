@@ -358,6 +358,12 @@ export function ConversationDetail() {
                 Review proposed response
               </Link>
             )}
+            {c.direction === "incoming" && c.connectionId && !!c.messages?.length &&
+              ["queued", "event_delivered", "awaiting_response", "awaiting_approval", "failed"].includes(c.state) && (
+                <a className="text-link block mt-3" href={`/local-reply?exchange=${encodeURIComponent(c.id)}`}>
+                  Use a local Vault bank
+                </a>
+              )}
           </div>
           {[
             "queued",
