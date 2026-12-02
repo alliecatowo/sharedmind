@@ -1312,3 +1312,37 @@ main {
     overflow: auto;
   }
 }
+.bank-connect {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding: 18px 0;
+}
+.bank-connect-controls {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.bank-connect-controls > div {
+  min-width: 180px;
+}
+.bank-connect textarea {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--fg);
+  font: 13px/1.6 monospace;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+.bank-connect-state button,
+#bank-connect-state button {
+  margin: 10px 0;
+}
+.bank-link-status {
+  margin-top: 16px;
+  font-weight: 600;
+}

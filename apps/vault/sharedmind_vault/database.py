@@ -129,6 +129,7 @@ def open_vault(
             timeout=15,
         )
         db.set_key(passphrase.encode("utf-8"))
+        passphrase = ""  # The context manager need not retain the unlock string.
         db.row_factory = sql.Row
         db.execute("PRAGMA temp_store=MEMORY")
         db.execute("PRAGMA foreign_keys=ON")
