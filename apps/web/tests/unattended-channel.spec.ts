@@ -92,7 +92,8 @@ test("owner enables only one side with bounded choices and can pause without res
             peerEnabled: true,
             active: true,
             maxTurns: body.maxTurns,
-            expiresAt: "2050-01-02T12:00:00Z",
+            expiresAt:
+              body.durationHours === null ? null : "2050-01-02T12:00:00Z",
           }
         : { ...channel, enabled: false, active: false, expiresAt: null };
     }
@@ -135,7 +136,7 @@ test("owner enables only one side with bounded choices and can pause without res
       .evaluateAll((options) =>
         options.map((option) => (option as HTMLOptionElement).value),
       ),
-  ).toEqual(["1", "8", "24"]);
+  ).toEqual(["1", "8", "24", "until-pause"]);
   await page.getByLabel("Run limit").selectOption("12");
   await page.getByLabel("My opt-in lasts").selectOption("24");
   await consent.check();
@@ -146,6 +147,23 @@ test("owner enables only one side with bounded choices and can pause without res
   await expect(
     page.getByRole("button", { name: "Update my opt-in", exact: true }),
   ).toBeDisabled();
+  await page.getByLabel("My opt-in lasts").selectOption("until-pause");
+  await consent.check();
+  await page
+    .getByRole("button", { name: "Update my opt-in", exact: true })
+    .click();
+  expect(writes[1]).toEqual({
+    enabled: true,
+    maxTurns: 12,
+    durationHours: null,
+  });
+  await expect(
+    page.getByText("Until you pause", { exact: true }),
+  ).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await expect(
+    page.getByText(/Changing or renewing these settings closes older runs/),
+  ).toBeVisible();
   await expect(page.getByText(/independent native chat context/)).toBeVisible();
   await expect(
     page.getByText(/Filters and instructions can fail/),
@@ -172,7 +190,7 @@ test("owner enables only one side with bounded choices and can pause without res
       exact: true,
     }),
   ).toBeVisible();
-  expect(writes[1]).toEqual({ enabled: false });
+  expect(writes[2]).toEqual({ enabled: false });
   await consent.check();
   refuse = true;
   await enable.click();

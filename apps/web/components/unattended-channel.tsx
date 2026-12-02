@@ -13,9 +13,9 @@ type Channel = {
 };
 type ChannelResult = { channel: Channel };
 type Turns = 4 | 8 | 12;
-type Hours = 1 | 8 | 24;
+type Hours = 1 | 8 | 24 | null;
 const turns: Turns[] = [4, 8, 12];
-const hours: Hours[] = [1, 8, 24];
+const hours = [1, 8, 24] as const;
 
 export function UnattendedChannel({ connection }: { connection: Connection }) {
   return <ChannelSettings key={connection.id} connection={connection} />;
@@ -105,10 +105,14 @@ function ChannelSettings({ connection }: { connection: Connection }) {
                 <dd>{channel.peerEnabled ? "Opted in" : "Not opted in"}</dd>
                 <dt className="text-muted-foreground">Channel</dt>
                 <dd>{channel.active ? "Both opted in" : "Not active"}</dd>
-                {channel.enabled && channel.expiresAt && (
+                {channel.enabled && (
                   <>
                     <dt className="text-muted-foreground">My opt-in ends</dt>
-                    <dd>{new Date(channel.expiresAt).toLocaleString()}</dd>
+                    <dd>
+                      {channel.expiresAt
+                        ? new Date(channel.expiresAt).toLocaleString()
+                        : "Until you pause"}
+                    </dd>
                   </>
                 )}
               </dl>
@@ -141,6 +145,10 @@ function ChannelSettings({ connection }: { connection: Connection }) {
                 busy={busy || status.loading}
                 onSave={update}
               />
+              <p className="text-xs text-muted-foreground">
+                Changing or renewing these settings closes older runs. It does
+                not resume them.
+              </p>
             </>
           )}
           {saved && !status.error && (
@@ -206,12 +214,15 @@ function OptInForm({
           <span className="block">My opt-in lasts</span>
           <select
             className="h-10 w-full rounded-sm border bg-background px-3"
-            value={durationHours}
+            value={durationHours ?? "until-pause"}
             disabled={busy}
             onChange={(event) => {
-              const value = Number(event.target.value);
-              if (hours.includes(value as Hours))
-                setDurationHours(value as Hours);
+              if (event.target.value === "until-pause") setDurationHours(null);
+              else {
+                const value = Number(event.target.value);
+                if (hours.includes(value as 1 | 8 | 24))
+                  setDurationHours(value as 1 | 8 | 24);
+              }
             }}
           >
             {hours.map((value) => (
@@ -219,6 +230,7 @@ function OptInForm({
                 {value} {value === 1 ? "hour" : "hours"}
               </option>
             ))}
+            <option value="until-pause">Until I pause</option>
           </select>
         </label>
       </div>
