@@ -32,28 +32,28 @@ export default function VaultGuide() {
               </CardContent>
             </Card>
             <Card>
-              <CardHeader><CardTitle>Mac Vault private alpha</CardTitle></CardHeader>
+              <CardHeader><CardTitle>Mac Vault for Apple silicon</CardTitle></CardHeader>
               <CardContent className="space-y-4">
-                <p>The Mac app saves your full export in an encrypted archive. The download requires access to the private SharedMind repository.</p>
+                <p>The Mac app saves your full export in an encrypted archive. Download the Mac ZIP from the SharedMind release on GitHub.</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button asChild variant="outline"><a href="https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.4.0">Mac alpha release on GitHub</a></Button>
+                  <Button asChild variant="outline"><a href="https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.5.0">Mac alpha release on GitHub</a></Button>
                   <Button asChild variant="outline"><a href="sharedmind-vault://demo">Open installed Mac demo</a></Button>
                 </div>
-                <p className="text-sm text-muted-foreground">The packaged app includes its runtime. This build uses a local ad-hoc signature and was tested on Apple Silicon with macOS 27.</p>
-                <p className="text-sm text-muted-foreground">From your private checkout with <code>uv</code> installed, open the same demo with this command.</p>
+                <p className="text-sm text-muted-foreground">Download the macOS 27 arm64 ZIP, double-click it to extract the app, then move SharedMind Vault to Applications. Open it and choose “Try the demo”. This alpha uses an ad-hoc signature. If your Mac requires a notarized app, you can use the browser notebook above.</p>
+                <p className="text-sm text-muted-foreground">From a source checkout with <code>uv</code> installed, open the same demo with this command.</p>
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted p-4">
                   <code>pnpm vault:demo</code><CopyButton text="pnpm vault:demo" label="Copy demo command" />
                 </div>
-                <p className="text-sm text-muted-foreground">Search for “footbridge” to find the original recording location. Open Review and banks to see the notebook decision and change which wording belongs in Fieldwork.</p>
-                <a className="text-link" href="https://github.com/alliecatowo/sharedmind/blob/main/apps/vault/README.md">Setup and commands in the private repository</a>
+                <p className="text-sm text-muted-foreground">The demo opens the Tideway field notebook. Choose “Inspect turn” beneath a passage to see its original record. Open “Review and banks” to choose which wording belongs in Fieldwork.</p>
+                <a className="text-link" href="https://github.com/alliecatowo/sharedmind/blob/main/apps/vault/README.md">Mac setup and commands on GitHub</a>
               </CardContent>
             </Card>
           </div>
           <figure className="space-y-2">
-            <a href="/vault-preview.png" aria-label="View the full-size local memory review screen">
-              <Image src="/vault-preview.png" width={1190} height={840} unoptimized alt="The local notebook with two pending memories and their source-linked review form" className="h-auto w-full rounded-xl border" />
+            <a href="/vault-reader-preview.webp" aria-label="View the full-size Mac Vault conversation reader">
+              <Image src="/vault-reader-preview.webp" width={1320} height={810} unoptimized alt="The Mac Vault showing Tideway in the source list and its field notes beside a footbridge illustration" className="h-auto w-full rounded-xl border" />
             </a>
-            <figcaption className="text-sm text-muted-foreground">The fictional notebook in the Mac Vault’s offline review screen.</figcaption>
+            <figcaption className="text-sm text-muted-foreground">The fictional Tideway notebook open in the Mac Vault. Each passage links to its original turn.</figcaption>
           </figure>
         </div>
         <div className="grid gap-4 md:grid-cols-3">

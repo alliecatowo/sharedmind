@@ -8,12 +8,15 @@ import secrets
 import sys
 import time
 import webbrowser
+from contextlib import ExitStack
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
+
+from . import reconcile
 
 SESSION_SECONDS = 3600
 REVIEW_SECONDS = 900
@@ -31,18 +34,24 @@ class _VaultServer(HTTPServer):
         query_api,
         *,
         review_mode=False,
+        demo_mode=False,
         review_api=None,
         bank_api=None,
         coverage_api=None,
         answer_api=None,
         apple_available=False,
+        ocr_api=None,
+        bank_connections=None,
         vault_error=(),
     ):
         self.db = db
         self.query_api = query_api
         self.review_mode = review_mode
+        self.demo_mode = demo_mode
         self.coverage_api = coverage_api
         self.answer_api, self.apple_available = answer_api, apple_available
+        self.ocr_api = ocr_api
+        self.bank_connections = bank_connections
         self.review_api, self.bank_api, self.vault_error = (
             review_api,
             bank_api,
@@ -56,6 +65,7 @@ class _VaultServer(HTTPServer):
         self.review_activated_at = None
         self.bootstrap = secrets.token_urlsafe(32)
         self.session = secrets.token_urlsafe(32)
+        self.interview_receipt_key = secrets.token_bytes(32)
         self.activated_at = None
         super().__init__(("127.0.0.1", 0), _Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
@@ -66,9 +76,15 @@ class _VaultServer(HTTPServer):
             "/viewer.js": ("viewer.js", "text/javascript; charset=utf-8"),
             "/viewer.css": ("viewer.css", "text/css; charset=utf-8"),
             "/review.js": ("review.js", "text/javascript; charset=utf-8"),
+            "/compiler-pass.js": ("compiler-pass.js", "text/javascript; charset=utf-8"),
             "/curation.js": ("curation.js", "text/javascript; charset=utf-8"),
+            "/interview.js": ("interview.js", "text/javascript; charset=utf-8"),
             "/reply.js": ("reply.js", "text/javascript; charset=utf-8"),
+            "/changes.js": ("changes.js", "text/javascript; charset=utf-8"),
+            "/attachments.js": ("attachments.js", "text/javascript; charset=utf-8"),
+            "/bank-connect.js": ("bank-connect.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
+            "/tideway.webp": ("tideway.webp", "image/webp"),
         }
 
     def service_actions(self):
@@ -195,8 +211,41 @@ class _Handler(BaseHTTPRequestHandler):
                 payload = {
                     "reviewMode": self.server.review_mode,
                     "reviewDurationSeconds": REVIEW_SECONDS,
+                    "demoInterview": self.server.demo_mode,
                     "appleBankAsk": self.server.apple_available,
+                    "appleImageText": bool(
+                        self.server.ocr_api and self.server.ocr_api.available()
+                    ),
+                    "localBankConnections": self.server.bank_connections is not None,
                 }
+            elif parsed.path == "/api/bank-link":
+                name = params.get("name", [""])[0]
+                if not account or not isinstance(name, str) or not 1 <= len(name) <= 80:
+                    raise ValueError("Choose one named bank")
+                payload = {
+                    "connection": self.server.bank_connections.status(account, name)
+                    if self.server.bank_connections
+                    else None
+                }
+            elif parsed.path in ("/api/attachments", "/api/attachment-image"):
+                if not self.server.ocr_api or not account:
+                    raise ValueError("Image inspection unavailable")
+                snapshot = int(params.get("snapshot", ["0"])[0])
+                if parsed.path == "/api/attachments":
+                    payload = self.server.ocr_api.inventory(
+                        self.server.db,
+                        account,
+                        snapshot,
+                        params.get("query", [""])[0],
+                        int(params.get("limit", ["30"])[0]),
+                        int(params.get("offset", ["0"])[0]),
+                    )
+                else:
+                    image, proof = self.server.ocr_api.read_image(
+                        self.server.db, account, snapshot, params.get("member", [""])[0]
+                    )
+                    self._send(200, image, "image/" + proof["format"])
+                    return
             elif parsed.path == "/api/candidate":
                 payload = {
                     "candidate": self.server.review_api.get_candidate(
@@ -284,6 +333,16 @@ class _Handler(BaseHTTPRequestHandler):
                 query = params.get("q", [""])[0]
                 if len(query) > 1024:
                     raise ValueError("Query too long")
+                options = {
+                    key: params[key][0]
+                    for key in ("from_date", "through_date", "match", "provider", "role")
+                    if key in params
+                }
+                if "at_snapshot" in params:
+                    snapshot = int(params["at_snapshot"][0])
+                    if not 1 <= snapshot <= 2**63 - 1:
+                        raise ValueError("Invalid snapshot")
+                    options["at_snapshot"] = snapshot
                 payload = {
                     "results": queries.search(
                         self.server.db,
@@ -292,6 +351,7 @@ class _Handler(BaseHTTPRequestHandler):
                         limit=50,
                         include_alternates=params.get("alternates", ["0"])[0] == "1",
                         include_hidden=params.get("hidden", ["0"])[0] == "1",
+                        **options,
                     )
                 }
             elif parsed.path == "/api/conversation":
@@ -303,6 +363,26 @@ class _Handler(BaseHTTPRequestHandler):
                         self.server.db, account, version
                     )
                 }
+            elif parsed.path == "/api/changes":
+                payload = reconcile.version_changes(
+                    self.server.db,
+                    account,
+                    int(params.get("version", [""])[0]),
+                    offset=int(params.get("offset", ["0"])[0]),
+                    review_offset=int(params.get("review_offset", ["0"])[0]),
+                    include_alternates=params.get("alternates", ["0"])[0] == "1",
+                    include_hidden=params.get("hidden", ["0"])[0] == "1",
+                )
+            elif parsed.path == "/api/carry-forward":
+                candidate = params.get("candidate", [""])[0]
+                if not re.fullmatch(r"evidence_[a-f0-9]{64}", candidate):
+                    raise ValueError("Invalid candidate")
+                payload = reconcile.carry_forward(
+                    self.server.db,
+                    account,
+                    int(params.get("version", [""])[0]),
+                    candidate,
+                )
             elif parsed.path == "/api/evidence":
                 ref = params.get("ref", [""])[0]
                 if len(ref) > 4096:
@@ -335,8 +415,17 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "A same-origin session exchange is required."})
             return
         path = urlsplit(self.path).path
-        if path == "/api/bank-ask":
-            self._bank_ask()
+        if path == "/api/interview":
+            self._interview()
+            return
+        if path == "/api/bank-link/revoke":
+            self._revoke_bank_link()
+            return
+        if path == "/api/attachment-ocr":
+            self._attachment_ocr()
+            return
+        if path in ("/api/bank-ask", "/api/interview-answer"):
+            self._bank_ask(interview=path == "/api/interview-answer")
             return
         if path != "/session":
             self._review_post(path)
@@ -377,23 +466,73 @@ class _Handler(BaseHTTPRequestHandler):
             raise TypeError("Expected object")
         return body
 
-    def _bank_ask(self):
+    def _interview(self):
+        from .interview import viewer_interview
+
+        if not self._authenticated():
+            return
+        try:
+            if urlsplit(self.path).query:
+                raise ValueError("Unexpected interview query")
+            body = self._body(384 * 1024)
+            if body.get("action") == "example":
+                from .demo import sample_interview
+
+                if not self.server.demo_mode or body != {
+                    "action": "example",
+                    "account": "Demo",
+                }:
+                    raise ValueError("Open the fictional demo notebook.")
+                self._json(200, sample_interview(self.server.db))
+                return
+            self._json(
+                200,
+                viewer_interview(
+                    self.server.db, body, receipt_key=self.server.interview_receipt_key
+                ),
+            )
+        except (ValueError, TypeError, UnicodeError):
+            self._json(
+                400, {"error": "Choose a bounded interview and valid response files."}
+            )
+        except Exception as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, self.server.vault_error)
+                else "The interview could not be verified."
+            )
+            self._json(400, {"error": message})
+
+    def _bank_ask(self, *, interview=False):
         if not self._authenticated():
             return
         try:
             if urlsplit(self.path).query:
                 raise ValueError("Unexpected bank query")
             body = self._body(8192)
+            required = {"account", "name", "question", "engine"}
+            if interview:
+                required.add("questionId")
             if (
-                set(body) != {"account", "name", "question", "engine"}
+                set(body) != required
                 or any(not isinstance(body.get(key), str) for key in body)
                 or not 1 <= len(body["account"]) <= 100
                 or not 1 <= len(body["name"]) <= 80
                 or not 1 <= len(body["question"].strip()) <= 800
-                or body["engine"] not in ("lookup", "apple")
-                or (body["engine"] == "apple" and not self.server.apple_available)
+                or body["engine"] not in ("lookup", "apple", "apple-semantic")
+                or (
+                    body["engine"].startswith("apple")
+                    and not self.server.apple_available
+                )
             ):
                 raise ValueError("Choose a bank and bounded local question")
+            if interview:
+                from .banks import _get_bank
+                from .interview import QUESTION_ID, bank_answer_receipt
+
+                if not QUESTION_ID.fullmatch(body["questionId"]):
+                    raise ValueError("Choose a short interview question identifier")
+                bank_id = _get_bank(self.server.db, body["account"], body["name"])["id"]
             result = self.server.answer_api.ask_bank(
                 self.server.db,
                 body["account"],
@@ -402,6 +541,21 @@ class _Handler(BaseHTTPRequestHandler):
                 engine=body["engine"],
                 limit=5,
             )
+            if interview:
+                selection = bank_answer_receipt(
+                    self.server.interview_receipt_key,
+                    body["account"],
+                    bank_id,
+                    body["questionId"],
+                    body["question"],
+                    result,
+                )
+                memory = next(iter(result["memories"]), None)
+                result = {
+                    "engine": result["engine"],
+                    "selection": selection,
+                    "wording": memory["text"] if memory is not None else None,
+                }
             self._json(200, result)
         except (ValueError, TypeError, UnicodeError):
             self._json(
@@ -418,6 +572,75 @@ class _Handler(BaseHTTPRequestHandler):
             )
             self._json(400, {"error": message})
 
+    def _attachment_ocr(self):
+        if not self._authenticated():
+            return
+        try:
+            body = self._body(8192)
+            if (
+                urlsplit(self.path).query
+                or not self.server.ocr_api
+                or set(body) != {"account", "snapshot", "member"}
+                or not isinstance(body["account"], str)
+                or not 1 <= len(body["account"]) <= 100
+                or type(body["snapshot"]) is not int
+                or body["snapshot"] < 1
+                or not isinstance(body["member"], str)
+                or not 1 <= len(body["member"]) <= 1024
+            ):
+                raise ValueError("Choose one local image")
+            result = self.server.ocr_api.recognize(
+                self.server.db, body["account"], body["snapshot"], body["member"]
+            )
+            # Compilation/recognition can outlast a local session; do not release
+            # results after its deadline, even though no database write took place.
+            if not self._authenticated():
+                return
+            self._json(200, result)
+        except (ValueError, TypeError, UnicodeError):
+            self._json(
+                400,
+                {"error": "Choose one selected account, snapshot and PNG/JPEG member."},
+            )
+        except Exception as exc:  # noqa: BLE001 - do not expose private SQL/native diagnostics.
+            message = (
+                str(exc)
+                if isinstance(exc, self.server.vault_error)
+                else "Unable to recognize this local image."
+            )
+            self._json(400, {"error": message})
+
+    def _revoke_bank_link(self):
+        # Ending disclosure must remain possible after the editing grant expires.
+        if not self._authenticated():
+            return
+        try:
+            body = self._body(4096)
+            if (
+                urlsplit(self.path).query
+                or not self.server.bank_connections
+                or set(body) != {"account", "name", "id"}
+                or any(
+                    not isinstance(body[key], str) or not 1 <= len(body[key]) <= 100
+                    for key in body
+                )
+            ):
+                raise ValueError("Choose one bank connection")
+            self._json(
+                200,
+                {
+                    "connection": self.server.bank_connections.revoke(
+                        body["account"], body["name"], body["id"]
+                    )
+                },
+            )
+        except (ValueError, TypeError, UnicodeError):
+            self._json(
+                400, {"error": "Choose the current account, bank and connection."}
+            )
+        except Exception:  # noqa: BLE001 - this boundary exposes no socket/SQL diagnostics.
+            self._json(400, {"error": "Could not revoke that local bank connection."})
+
     def _review_post(self, path):
         if not self.server.review_mode:
             self._json(405, {"error": "This viewer is read-only."})
@@ -429,13 +652,16 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/review/lock",
             "/api/review/local-reply",
             "/api/review/compile",
+            "/api/review/compiler-pass",
             "/api/review/suggest",
             "/api/review/decide",
             "/api/review/select-excerpt",
             "/api/review/correct",
+            "/api/review/carry-forward",
             "/api/banks/create",
             "/api/banks/add",
             "/api/banks/remove",
+            "/api/bank-link/start",
         }
         if path not in allowed:
             self._json(405, {"error": "Unknown local review operation."})
@@ -459,6 +685,10 @@ class _Handler(BaseHTTPRequestHandler):
                 ):
                     raise ValueError("Confirm selected account")
                 self.server.reply.clear()
+                if self.server.bank_connections and self.server.review_account:
+                    self.server.bank_connections.revoke_account(
+                        self.server.review_account
+                    )
                 self.server.review_account = account
                 self.server.review_token = secrets.token_urlsafe(32)
                 self.server.review_activated_at = time.monotonic()
@@ -491,6 +721,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/review/lock":
                 self.server.reply.clear()
+                if self.server.bank_connections:
+                    self.server.bank_connections.revoke_account(account)
                 self.server.review_token = None
                 self.server.review_account = None
                 self.server.review_activated_at = None
@@ -504,6 +736,28 @@ class _Handler(BaseHTTPRequestHandler):
                         self.server.activated_at + SESSION_SECONDS,
                     ),
                 )
+            elif path == "/api/bank-link/start":
+                if (
+                    not self.server.bank_connections
+                    or set(body) != {"account", "name", "client"}
+                    or not isinstance(body.get("name"), str)
+                    or not 1 <= len(body["name"]) <= 80
+                    or body.get("client") not in ("claude", "gemini")
+                ):
+                    raise ValueError("Choose one named bank and local client")
+                payload = {
+                    "connection": self.server.bank_connections.start(
+                        account,
+                        body["name"],
+                        body["client"],
+                        deadline=min(
+                            self.server.review_activated_at + REVIEW_SECONDS,
+                            self.server.activated_at + SESSION_SECONDS,
+                        ),
+                    )
+                }
+            elif path == "/api/review/compiler-pass":
+                payload = self._compiler_pass(account, body)
             elif path == "/api/review/compile":
                 if (
                     set(body) != {"account", "version"}
@@ -633,6 +887,24 @@ class _Handler(BaseHTTPRequestHandler):
                     replacement_revision=body["replacement_revision"],
                     effective_on=body.get("effective_on"),
                 )
+            elif path == "/api/review/carry-forward":
+                if (
+                    set(body) != {"account", "version", "candidate", "confirmation"}
+                    or type(body.get("version")) is not int
+                    or not isinstance(body.get("candidate"), str)
+                    or not re.fullmatch(r"evidence_[a-f0-9]{64}", body["candidate"])
+                    or not isinstance(body.get("confirmation"), str)
+                ):
+                    raise ValueError(
+                        "Choose the reviewed candidate and confirm the exact preview"
+                    )
+                payload = reconcile.carry_forward(
+                    self.server.db,
+                    account,
+                    body["version"],
+                    body["candidate"],
+                    confirmation=body["confirmation"],
+                )
             elif path == "/api/banks/create":
                 if set(body) != {"account", "name"} or not isinstance(
                     body.get("name"), str
@@ -695,22 +967,75 @@ class _Handler(BaseHTTPRequestHandler):
             stale = isinstance(exc, self.server.vault_error) and message in (
                 "This review changed. Reload it before saving.",
                 "The reviewed wording changed. Reload it before adding it to a bank.",
+                "The source version or review changed. Preview again before confirming.",
+                "Choose a current version in this account and preview again.",
             )
             self._json(
                 409 if stale else 400,
                 {"error": message, **({"staleReview": True} if stale else {})},
             )
 
+    def _compiler_pass(self, account, body):
+        from . import compiler_pass as passes
+        from .database import VaultError
+
+        action = body.get("action")
+        if action in ("preview", "start", "batch") and not self.server.apple_available:
+            raise VaultError("The on-device suggestion pass requires a supported Mac.")
+        db = self.server.db
+        deadline = min(
+            self.server.review_activated_at + REVIEW_SECONDS,
+            self.server.activated_at + SESSION_SECONDS,
+        )
+        params = set(body) - {"account", "action"}
+        if action == "list" and not params:
+            return {"passes": passes.list_passes(db, account)}
+        if action == "preview" and params == {"spec"}:
+            return {"preview": passes.preview(db, account, body["spec"])}
+        if action == "start" and params == {"spec", "fingerprint", "id"}:
+            return {
+                "pass": passes.start(
+                    db, account, body["spec"], body["fingerprint"], body["id"],
+                    review_deadline=deadline,
+                )
+            }
+        if action == "batch" and params == {"id", "revision"}:
+            return {
+                "pass": passes.batch(
+                    db, account, body["id"], body["revision"], review_deadline=deadline,
+                )
+            }
+        if action == "cancel" and params == {"id", "revision"}:
+            return {"pass": passes.cancel(db, account, body["id"], body["revision"])}
+        raise VaultError("Choose a valid suggestion pass action.")
+
 
 def serve(
-    db_path: Path, passphrase: str, *, open_browser: bool = True, review: bool = False
+    db_path: Path,
+    passphrase: str,
+    *,
+    open_browser: bool = True,
+    review: bool = False,
+    demo_mode: bool = False,
 ) -> None:
     """Browse read-only by default; review still needs scoped browser consent."""
-    from . import bank_answers, banks, coverage, query
+    from . import bank_answers, banks, coverage, ocr, query
     from . import review as review_api
     from .database import VaultError, open_vault
 
-    with open_vault(Path(db_path), passphrase, readonly=not review) as db:
+    with (
+        open_vault(Path(db_path), passphrase, readonly=not review) as db,
+        ExitStack() as lifecycle,
+    ):
+        from .bank_connections import BankConnections, supported
+
+        connections = (
+            BankConnections(Path(db_path), passphrase)
+            if review and supported()
+            else None
+        )
+        if connections:
+            lifecycle.callback(connections.close)
         passphrase = ""
         if not review:
             db.execute("PRAGMA query_only=ON")
@@ -718,13 +1043,17 @@ def serve(
             db,
             query,
             review_mode=review,
+            demo_mode=demo_mode,
             review_api=review_api,
             bank_api=banks,
             coverage_api=coverage,
             answer_api=bank_answers,
             apple_available=sys.platform == "darwin",
+            ocr_api=ocr,
+            bank_connections=connections,
             vault_error=VaultError,
         )
+        lifecycle.callback(server.server_close)
         link = f"{server.origin}/#{server.bootstrap}"
         opened = False
         if open_browser:
@@ -743,5 +1072,3 @@ def serve(
             server.serve_forever(poll_interval=0.25)
         except KeyboardInterrupt:
             pass
-        finally:
-            server.server_close()

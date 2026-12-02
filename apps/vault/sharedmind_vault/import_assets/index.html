@@ -32,7 +32,8 @@
             <select id="provider" required>
               <option value="">Choose a provider</option>
               <option value="chatgpt">ChatGPT</option>
-              <option value="claude">Claude</option>
+              <option value="claude">Claude.ai export</option>
+              <option value="claude-code">Claude Code session (.jsonl)</option>
               <option value="gemini">Gemini Apps</option>
               <option value="markdown">Markdown / Obsidian notes</option>
             </select>
@@ -52,6 +53,11 @@
               including private attachments and configuration files. Only
               supported .md notes are indexed. Notes keep a note role; excerpts
               require separate review before banking.
+            </p>
+            <p id="claude-code-help" class="hint" hidden>
+              Select the individual session files you want to save. The Vault
+              archives each full file and indexes supported user and assistant
+              turns for browsing. Session text is excluded from memory review.
             </p>
           </div>
           <div id="mixed-panel" class="mixed" hidden>

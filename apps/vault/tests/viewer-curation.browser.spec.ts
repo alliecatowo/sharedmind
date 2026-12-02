@@ -4,14 +4,16 @@ import {
   type Page,
 } from "../../web/node_modules/@playwright/test";
 import AxeBuilder from "../../web/node_modules/@axe-core/playwright";
+import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 
-async function launch(page: Page, editing: boolean) {
+async function launch(page: Page, editing: boolean, reconciliation = false, showAppleMethods = false) {
   const root = resolve(__dirname, "..");
   const child = spawn(
     join(root, ".venv", "bin", "python"),
-    ["tests/launch_review_viewer.py", ...(editing ? ["--review"] : [])],
+    ["tests/launch_review_viewer.py", ...(editing ? ["--review"] : []),
+      ...(reconciliation ? ["--reconciliation"] : [])],
     { cwd: root, env: { ...process.env, PYTHONPATH: root } },
   );
   const url = await new Promise<string>((resolve, reject) => {
@@ -40,23 +42,202 @@ async function launch(page: Page, editing: boolean) {
   page.on("request", (request) => {
     if (new URL(request.url()).origin !== origin) external.push(request.url());
   });
+  if (showAppleMethods) {
+    await page.route("**/api/capabilities", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), appleBankAsk: true } });
+    });
+  }
   await page.goto(url);
   await expect(page.getByRole("status")).toContainText("Local vault ready");
   await page
     .getByLabel("Account label", { exact: true })
     .selectOption("Review account");
   await expect(page.locator("#results")).toContainText(
-    "Multilingual exact source",
+    reconciliation ? "Synthetic reconciliation notebook" : "Multilingual exact source",
   );
   return { child, origin, errors, external };
 }
+
+test("semantic bank lookup identifies its method, explains abstention and opens reviewed evidence", async ({ page }) => {
+  const { child, origin, errors, external } = await launch(page, false, false, true);
+  let allowResponse = () => {};
+  const firstResponse = new Promise<void>((resolve) => { allowResponse = resolve; });
+  try {
+    const lookup = await page.request.post(origin + "/api/bank-ask", {
+      headers: { Origin: origin },
+      data: { account: "Review account", name: "Large bank", question: "green tea", engine: "lookup" },
+    });
+    expect(lookup.ok()).toBe(true);
+    const [selected] = (await lookup.json()).memories;
+    let count = 0;
+    await page.route("**/api/bank-ask", async (route) => {
+      expect(route.request().postDataJSON()).toMatchObject({
+        account: "Review account", name: "Large bank", engine: "apple-semantic",
+      });
+      const first = ++count === 1;
+      if (first) await firstResponse;
+      await route.fulfill({ json: {
+        status: first ? "no_semantic_candidates" : "selected",
+        engine: "apple-semantic", memories: first ? [] : [selected],
+      } });
+    });
+    await page.getByRole("button", { name: "Review and banks", exact: true }).click();
+    await page.getByLabel("Inspect a named bank", { exact: true }).selectOption("Large bank");
+    const method = page.getByLabel("Local method", { exact: true });
+    const question = page.getByLabel("Question for this bank", { exact: true });
+    const submit = page.getByRole("button", { name: "Ask this bank", exact: true });
+    const status = page.locator("#bank-ask-status");
+    await expect(method).toHaveValue("lookup");
+    await expect(method).toContainText("English paraphrase matching (Apple Intelligence)");
+    await method.selectOption("apple-semantic");
+    await question.fill("How should the exhibit be presented?");
+    await submit.click();
+    await expect(status).toContainText("Matching English paraphrases inside Large bank");
+    await expect(submit).toBeDisabled();
+    allowResponse();
+    await expect(status).toContainText("found no options in this bank");
+    await expect(submit).toBeEnabled();
+    await question.fill("What warm drink do I like?");
+    await submit.click();
+    await expect(status).toContainText("Check that it answers your question");
+    await page.getByRole("button", { name: "Inspect reviewed source", exact: true }).click();
+    await expect(page.locator("#candidate-detail")).toContainText("I prefer green tea.");
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    allowResponse();
+    child.kill("SIGINT");
+  }
+});
+
+test("historical search combines import, UTC date, speaker and word filters", async ({ page }) => {
+  const { child, errors, external } = await launch(page, false, true);
+  try {
+    await page.getByText("Search filters", { exact: true }).click();
+    const field = page.getByLabel("Search conversation text");
+    const apply = page.getByRole("button", { name: "Apply filters" });
+    const rows = page.locator("#results .result");
+    await field.fill("tasting event");
+    await page.getByLabel("Match words").selectOption("phrase");
+    await page.getByLabel("Turn role").selectOption("user");
+    await page.getByLabel("Source provider").selectOption("chatgpt");
+    await page.getByLabel("Message date from (UTC)").fill("2023-04-04");
+    await page.getByLabel("Message date through (UTC)").fill("2023-04-04");
+    await apply.click();
+    await expect(rows).toHaveCount(1);
+    await rows.click();
+    await expect(page.locator("#evidence")).toContainText("New tasting event.");
+    await page.getByLabel("Archive as of import").selectOption("1");
+    await apply.click();
+    await expect(page.locator("#list-note")).toContainText("as of import #1");
+    await expect(rows).toHaveCount(0);
+    await page.getByLabel("Message date from (UTC)").fill("2023-04-02");
+    await page.getByLabel("Message date through (UTC)").fill("2023-04-02");
+    await field.fill("prefer jasmine");
+    await apply.click();
+    await expect(rows).toHaveCount(1);
+    await rows.click();
+    await expect(page.locator("#evidence .source-list")).toContainText("Snapshot 1");
+    await field.fill("tasting event");
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.locator("#list-note")).toContainText("latest versions");
+    await expect(rows).toHaveCount(1);
+    await page.getByLabel("Turn role").selectOption("assistant");
+    await apply.click();
+    await expect(rows).toHaveCount(0);
+    await expect(page.locator("#results")).toContainText("No matching indexed text");
+    await page.getByLabel("Match words").selectOption("any");
+    await field.fill("tasting saved");
+    await apply.click();
+    await expect(rows).toHaveCount(1);
+    await rows.click();
+    await expect(page.locator("#evidence")).toContainText("Saved for the day.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    child.kill("SIGINT");
+  }
+});
+
+test("a later search wins and switching accounts clears the search and import selection", async ({ page }) => {
+  const { child, errors, external } = await launch(page, false);
+  let release = () => {};
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    await page.getByText("Search filters", { exact: true }).click();
+    const field = page.getByLabel("Search conversation text");
+    const submit = page.getByRole("button", { name: "Apply filters" });
+    const snapshot = page.getByLabel("Archive as of import");
+    const seen = page.waitForRequest((r) => r.url().includes("/api/search?") && new URL(r.url()).searchParams.get("q") === "green");
+    await page.route("**/api/search?**", async (route) => {
+      if (new URL(route.request().url()).searchParams.get("q") === "green") await blocked;
+      await route.continue();
+    });
+    await snapshot.selectOption({index: 1});
+    await field.fill("green");
+    await submit.click();
+    await seen;
+    await field.fill("noindexedhit");
+    await submit.click();
+    await expect(page.locator("#results")).toContainText("No matching indexed text");
+    const finished = page.waitForResponse((r) => r.url().includes("/api/search?") && new URL(r.url()).searchParams.get("q") === "green");
+    release();
+    await (await finished).finished();
+    await expect(page.locator("#results")).toContainText("No matching indexed text");
+    await page.getByLabel("Account label", {exact: true}).selectOption("Other account");
+    await expect(page.locator("#results")).toContainText("Other account private source");
+    await expect(field).toHaveValue("");
+    await expect(snapshot).toHaveValue("");
+    await expect(snapshot).not.toContainText("multilingual.json");
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    release();
+    child.kill("SIGINT");
+  }
+});
+
+test("import comparison previews both versions and requires explicit local review before carrying wording", async ({ page }) => {
+  const { child, errors, external } = await launch(page, true, true);
+  try {
+    await page.getByRole("button", { name: /Synthetic reconciliation notebook/ }).click();
+    const compare = page.getByRole("button", { name: "Compare imports", exact: true });
+    const preview = page.getByRole("button", { name: /Preview owner excerpt/ });
+    const confirm = page.getByRole("button", { name: "Carry reviewed wording forward" });
+    await compare.click();
+    await expect(page.locator("#evidence")).toContainText("1 added · 1 changed · 0 removed");
+    await preview.click();
+    await expect(page.locator("#evidence")).toContainText("Jasmine tea is my preference.");
+    await expect(confirm).toHaveCount(0);
+    await page.getByRole("button", { name: "Enable editing in Review and banks" }).click();
+    await page.getByRole("button", { name: "Enable editing for Review account" }).click();
+    await expect(page.getByRole("status")).toContainText("Local review enabled");
+    await page.getByRole("button", { name: "Source archive", exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Earlier evidence" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Current turn at the same offsets" })).toBeVisible();
+    const report = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+    expect(report.violations).toEqual([]);
+    await confirm.click();
+    await expect(page.locator("#evidence")).toContainText("Saved as a kept review in this version.");
+    await page.getByRole("button", { name: "Open the kept review" }).click();
+    await expect(page.getByLabel("Reviewed memory wording", { exact: true })).toHaveValue("Jasmine tea is my preference.");
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    child.kill("SIGINT");
+  }
+});
 async function source(page: Page) {
   await page
     .getByRole("button", { name: "Source archive", exact: true })
     .click();
   await page.getByRole("button", { name: "Recent", exact: true }).click();
   await page.getByRole("button", { name: /Multilingual exact source/ }).click();
-  await page.getByText("assistant · visible", { exact: true }).click();
+  await page.getByRole("button", { name: "Inspect turn · assistant · visible", exact: true }).click();
   await page.getByText("Propose an exact passage", { exact: true }).click();
   const field = page.getByLabel("Select text in this original turn", {
     exact: true,
@@ -310,7 +491,7 @@ test("curation preserves Unicode source offsets and speaker, fences stale edits,
       .getByRole("button", { name: "Ask this bank", exact: true })
       .click();
     await expect(page.locator("#bank-ask-status")).toContainText(
-      "matching saved wordings",
+      "matching saved notes",
     );
     await expect(
       page.locator("#bank-answer .history-wording").first(),
@@ -504,6 +685,142 @@ test("read-only owner can ask one bank but cannot propose or correct passages", 
         })
       ).status(),
     ).toBe(400);
+    expect(external).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    child.kill("SIGINT");
+  }
+});
+
+test("an owner builds a blinded source interview, compares responses and clears it on switching accounts", async ({
+  page,
+}) => {
+  const { child, origin, errors, external } = await launch(page, false);
+  try {
+    await source(page);
+    await page
+      .getByRole("button", { name: "Use selection in a recall question" })
+      .click();
+    const q = page.getByLabel("Interview question", { exact: true });
+    await q.fill("Which tea preference did the archived speaker mention?");
+    await page
+      .getByLabel("Accepted short answers, one per line")
+      .fill("私は緑茶が好きです");
+    await page
+      .getByRole("button", { name: "Add question", exact: true })
+      .click();
+    await expect(page.locator("#interview-questions li")).toHaveCount(1);
+    await q.fill("Which bag did the speaker bring?");
+    await page
+      .getByRole("button", { name: "Add question", exact: true })
+      .click();
+    await expect(page.locator("#interview-questions li")).toHaveCount(2);
+    async function download(name: string) {
+      const wait = page.waitForEvent("download");
+      await page.getByRole("button", { name, exact: true }).click();
+      const dl = await wait;
+      return JSON.parse(await readFile((await dl.path())!, "utf8"));
+    }
+    const packet = await download("Download questions only");
+    expect(packet.questions).toHaveLength(2);
+    expect(Object.keys(packet.questions[0]).sort()).toEqual(["id", "question"]);
+    expect(JSON.stringify(packet)).not.toContain("緑茶");
+    const key = await download("Save private answer key");
+    expect(key.questions[0].sources[0].quote).toContain("緑茶");
+    const wrongScope = await page.request.post(origin + "/api/interview", {
+      headers: { Origin: origin },
+      data: { account: "Other account", action: "verify", study: key },
+    });
+    expect(wrongScope.status()).toBe(400);
+    const bankRequests: Record<string, unknown>[] = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/api/interview-answer")
+        bankRequests.push(r.postDataJSON());
+    });
+    await page.getByText("Compare answers", { exact: true }).click();
+    await page.getByLabel("Completed response files").setInputFiles({
+      name: "invalid.json",
+      mimeType: "application/json",
+      buffer: Buffer.concat([
+        Buffer.from(
+          '{"arm":"A1","answers":[{"id":"' +
+            packet.questions[0].id +
+            '","answer":"',
+        ),
+        Buffer.from([0xff]),
+        Buffer.from('"}]}'),
+      ]),
+    });
+    await page
+      .getByRole("button", { name: "Score against source passages" })
+      .click();
+    await expect(page.locator("#interview-status")).toContainText(
+      "The selected file is not readable JSON.",
+    );
+    await expect(page.locator("#interview-results section")).toHaveCount(0);
+    const response = (arm: string, correct: boolean) => ({
+      name: arm + ".json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          arm,
+          answers: [
+            {
+              id: packet.questions[0].id,
+              answer: correct ? "私は緑茶が好きです" : "coffee",
+              citations: [key.questions[0].sources[0].ref],
+            },
+            { id: packet.questions[1].id, answer: correct ? null : "canvas" },
+          ],
+        }),
+      ),
+    });
+    await page
+      .getByLabel("Completed response files")
+      .setInputFiles([response("B2", false), response("A1", true)]);
+    await page
+      .getByRole("button", { name: "Score against source passages" })
+      .click();
+    await expect(page.locator("#interview-results section")).toHaveCount(2);
+    await expect(
+      page.locator("#interview-results section").first(),
+    ).toContainText("1 correct · 0 incorrect · 1 expected abstention");
+    await expect(
+      page.locator("#interview-results section").last(),
+    ).toContainText("1 unsupported answer");
+    await page.getByLabel("Include answers from a local memory bank").check();
+    await page.getByLabel("Bank to interview").selectOption("Large bank");
+    await page
+      .getByRole("button", { name: "Score against source passages" })
+      .click();
+    await expect(page.locator("#interview-results section")).toHaveCount(3);
+    const local = page.locator("#interview-results section").last();
+    await expect(local).toContainText("Assistant L1");
+    await expect(local).toContainText("First keyword match");
+    await local.getByText("Show wording scored", { exact: true }).click();
+    await expect(local.locator("blockquote")).toContainText("I prefer green tea.");
+    await expect(local).toContainText("The local lookup returned no note.");
+    const a11y = await new AxeBuilder({ page }).include("#interview-panel").analyze();
+    expect(a11y.violations).toEqual([]);
+    expect(bankRequests).toHaveLength(2);
+    for (const sent of bankRequests) {
+      expect(Object.keys(sent).sort()).toEqual([
+        "account",
+        "engine",
+        "name",
+        "question",
+        "questionId",
+      ]);
+      expect(JSON.stringify(sent)).not.toContain("緑茶");
+    }
+    expect(bankRequests.map(({ questionId }) => questionId)).toEqual(
+      packet.questions.map(({ id }: { id: string }) => id),
+    );
+    await page
+      .getByLabel("Account label", { exact: true })
+      .selectOption("Other account");
+    await expect(page.locator("#interview-questions li")).toHaveCount(0);
+    await expect(page.locator("#interview-results section")).toHaveCount(0);
     expect(external).toEqual([]);
     expect(errors).toEqual([]);
   } finally {

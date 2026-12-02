@@ -90,7 +90,9 @@ class MarkdownUpgradeTests(unittest.TestCase):
 
     def test_v3_migration_preserves_graph_indexes_views_triggers_history_and_ids(self):
         with database.open_vault(self.path, "synthetic old passphrase") as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(
+                db.execute("PRAGMA user_version").fetchone()[0], database.SCHEMA_VERSION
+            )
             self.assertEqual(list(db.execute("PRAGMA foreign_key_check")), [])
             now = {
                 row["name"]: row["sql"]
@@ -98,7 +100,7 @@ class MarkdownUpgradeTests(unittest.TestCase):
                     "SELECT name,sql FROM sqlite_schema WHERE type IN ('view','trigger','index') AND sql IS NOT NULL"
                 )
             }
-            self.assertEqual(now, self.schema)
+            self.assertEqual({name: now[name] for name in self.schema}, self.schema)
             self.assertEqual(
                 banks.list_banks(db, "Owner"), [{"name": "Original", "count": 1}]
             )
@@ -165,7 +167,7 @@ class MarkdownUpgradeTests(unittest.TestCase):
     def test_future_schema_refused_including_legacy_readonly_mode(self):
         with closing(sql.connect(str(self.path))) as db:
             db.set_key(b"synthetic old passphrase")
-            db.execute("PRAGMA user_version=5")
+            db.execute(f"PRAGMA user_version={database.SCHEMA_VERSION + 1}")
             db.commit()
         before = self.path.read_bytes()
         for options in (

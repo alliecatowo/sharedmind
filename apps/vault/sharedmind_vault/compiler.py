@@ -106,6 +106,7 @@ class CompileMessage:
     active_branch: bool
     visible: bool
     sequence: int
+    archive_only: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,6 +267,8 @@ def _is_unsupported_script(text: str) -> bool:
 
 
 def _eligible_text(message: CompileMessage) -> tuple[str | None, str]:
+    if message.archive_only:
+        return None, "archive_only_source"
     if not message.active_branch:
         return None, "inactive_branch"
     if not message.visible:

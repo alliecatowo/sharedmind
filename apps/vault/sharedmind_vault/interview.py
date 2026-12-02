@@ -1,6 +1,7 @@
 """Owner-authored interview records and deterministic, blind scoring."""
 
 import hashlib
+import hmac
 import json
 import re
 import unicodedata
@@ -13,6 +14,8 @@ from sharedmind_vault.query import read_evidence
 
 ARM_ID = re.compile(r"[A-Z][0-9]{1,3}")
 QUESTION_ID = re.compile(r"[a-zA-Z0-9_-]{1,40}")
+BANK_METHODS = ("lookup", "apple", "apple-semantic")
+_PROOF = re.compile(r"[0-9a-f]{64}")
 
 
 @dataclass(frozen=True)
@@ -53,7 +56,10 @@ def _load(path: Path):
         raw = stream.read(4 * 1024**2 + 1)
     if len(raw) > 4 * 1024**2:
         raise VaultError("Choose an interview JSON file no larger than 4 MiB.")
-    return json.loads(raw, object_pairs_hook=_unique_object)
+    try:
+        return json.loads(raw, object_pairs_hook=_unique_object)
+    except (ValueError, RecursionError) as exc:
+        raise VaultError("Choose a readable interview JSON file.") from exc
 
 
 def _text(value, limit):
@@ -89,7 +95,10 @@ def _parse_span(value):
 
 
 def load_study(path: Path):
-    value = _load(path)
+    return parse_study(_load(path))
+
+
+def parse_study(value):
     if (
         not _keys(value, ("format", "questions"))
         or value["format"] != "sharedmind.interview.v1"
@@ -152,7 +161,7 @@ def public_questions(study):
     ]
 
 
-def verify_study(db, study):
+def verify_study(db, study, *, account_scope=None):
     """Verify each pinned slice against a visible, active indexed source with an appearance."""
     verified = {}
     for question in study.questions:
@@ -160,7 +169,7 @@ def verify_study(db, study):
         accepted = [_normalize(variant) for variant in question.variants]
         contains_variant = False
         for span in question.sources:
-            evidence = read_evidence(db, span.ref)
+            evidence = read_evidence(db, span.ref, account_scope=account_scope)
             body = evidence["body"]
             if not (evidence["active"] and evidence["visible"] and evidence["sources"]):
                 raise VaultError(
@@ -192,7 +201,10 @@ def verify_study(db, study):
 
 
 def load_arm(path: Path, question_ids):
-    value = _load(path)
+    return parse_arm(_load(path), question_ids)
+
+
+def parse_arm(value, question_ids):
     if not _keys(value, ("arm", "answers")):
         raise VaultError(
             "Each response file needs an anonymous arm ID and an answers array."
@@ -249,11 +261,15 @@ def _answer_outcome(question, response):
 
 
 def score_arms(db, study, paths):
-    verify_study(db, study)
+    return score_responses(db, study, (_load(path) for path in paths))
+
+
+def score_responses(db, study, response_files, *, account_scope=None):
+    verify_study(db, study, account_scope=account_scope)
     question_ids = {question.id for question in study.questions}
     arms = {}
-    for path in paths:
-        arm, responses = load_arm(path, question_ids)
+    for data in response_files:
+        arm, responses = parse_arm(data, question_ids)
         if arm in arms:
             raise VaultError("Use a separate anonymous ID for each response file.")
         arms[arm] = _score_arm(study.questions, responses)
@@ -316,3 +332,130 @@ def _score_arm(questions, responses):
             }
         )
     return {"counts": dict(counts), "questions": rows}
+
+
+def _bank_proof(key, account, bank_id, question_id, question, engine, memory):
+    packet = encode(
+        [
+            "sharedmind.interview.bank-answer.v1",
+            account,
+            bank_id,
+            question_id,
+            question,
+            engine,
+            memory,
+        ]
+    ).encode()
+    return hmac.digest(key, packet, "sha256").hex()
+
+
+def bank_answer_receipt(key, account, bank_id, question_id, question, result):
+    """Sign the exact result selected by the viewer's scoped bank-ask handler."""
+    memory = next(iter(result["memories"]), None)
+    return {
+        "candidate": memory["id"] if memory is not None else None,
+        "proof": _bank_proof(
+            key, account, bank_id, question_id, question, result["engine"], memory
+        ),
+    }
+
+
+def _bank_responses(db, account, study, run, key):
+    from .bank_mcp import BankReader
+    from .banks import _get_bank
+    from .review import candidate_evidence
+
+    if (
+        not _keys(run, ("bank", "arm", "engine", "selections"))
+        or not _text(run["bank"], 80)
+        or run["engine"] not in BANK_METHODS
+    ):
+        raise VaultError("Choose a bank for the local responses.")
+    if not isinstance(run["arm"], str) or not ARM_ID.fullmatch(run["arm"]):
+        raise VaultError(
+            "Choose an anonymous identifier such as L1 for the local bank."
+        )
+    selections = run["selections"]
+    if not isinstance(selections, list) or len(selections) != len(study.questions):
+        raise VaultError("Finish the local bank interview before scoring.")
+    reader = BankReader(db, account, _get_bank(db, account, run["bank"])["id"])
+    answers = []
+    for question, picked in zip(study.questions, selections, strict=True):
+        if (
+            not _keys(picked, ("candidate", "proof"))
+            or not isinstance(picked["proof"], str)
+            or not _PROOF.fullmatch(picked["proof"])
+            or (picked["candidate"] is not None and not _text(picked["candidate"], 128))
+        ):
+            raise VaultError("Repeat this interview with current bank notes.")
+        memory = (
+            reader.read(picked["candidate"])["memory"]
+            if picked["candidate"] is not None
+            else None
+        )
+        proof = _bank_proof(
+            key,
+            account,
+            reader.bank_id,
+            question.id,
+            question.text,
+            run["engine"],
+            memory,
+        )
+        if not hmac.compare_digest(proof, picked["proof"]):
+            raise VaultError(
+                "A bank answer no longer matches this interview. Run it again."
+            )
+        if memory is None:
+            answers.append({"id": question.id, "answer": None})
+            continue
+        source = candidate_evidence(db, account, memory["id"])["source"]
+        answers.append(
+            {"id": question.id, "answer": memory["text"], "citations": [source["ref"]]}
+        )
+    return {"arm": run["arm"], "answers": answers}
+
+
+def viewer_interview(db, body, *, receipt_key=None):
+    """Verify the key locally before releasing questions or grading answers."""
+    action, account = body.get("action"), body.get("account")
+    if action not in ("verify", "score") or not _text(account, 100):
+        raise VaultError("Choose one account and an interview action.")
+    if not _keys(
+        body,
+        {"action", "account", "study"} | ({"arms"} if action == "score" else set()),
+        {"bankRun"} if action == "score" else set(),
+    ):
+        raise VaultError("Check the interview fields.")
+    study = parse_study(body["study"])
+    if len(study.questions) > 40 or any(
+        len(q.sources) > 4 or len(q.variants) > 12 for q in study.questions
+    ):
+        raise VaultError(
+            "Use up to 40 questions, four source passages and 12 answer variants per question."
+        )
+    if action == "score":
+        arms = body["arms"]
+        if not isinstance(arms, list) or not 1 <= len(arms) + ("bankRun" in body) <= 4:
+            raise VaultError("Compare one to four sets of answers.")
+        db.execute("BEGIN")
+        try:
+            bank_run = body.get("bankRun")
+            if "bankRun" in body:
+                if receipt_key is None:
+                    raise VaultError("Run the interview in this Vault viewer session.")
+                arms = [
+                    *arms,
+                    _bank_responses(db, account, study, bank_run, receipt_key),
+                ]
+            result = score_responses(db, study, arms, account_scope=account)
+            if bank_run is not None:
+                result["bank_run"] = {
+                    "arm": bank_run["arm"],
+                    "engine": bank_run["engine"],
+                }
+            return result
+        finally:
+            db.rollback()
+    verify_study(db, study, account_scope=account)
+    return {"study_sha256": study.digest, "questions": public_questions(study)}

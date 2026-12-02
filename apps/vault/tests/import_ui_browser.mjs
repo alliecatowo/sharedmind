@@ -272,7 +272,7 @@ with ZipFile(sys.argv[1], "w") as output:
       .getByRole("button", { name: "Source archive", exact: true })
       .click();
     await page.getByRole("button", { name: /Browser note/ }).click();
-    await page.getByText("note · note", { exact: true }).click();
+    await page.getByRole("button", { name: "Inspect turn · note · note", exact: true }).click();
     await page.getByText("Propose an exact passage", { exact: true }).click();
     await expect(page.getByText(/Source speaker: note/)).toBeVisible();
     const field = page.getByLabel("Select text in this original turn", {
@@ -369,4 +369,55 @@ with ZipFile(sys.argv[1], "w") as export:
   assert.equal(snapshot.provider, "gemini");
   assert.equal(snapshot.report.coverage.gemini_unindexed_zip_members, 1);
   assert.ok(requests.every((url) => new URL(url).origin === origin));
+});
+
+test("desktop chooser imports Claude Code explicitly and keeps the source out of review", async (t) => {
+  const { directory, vault, page, requests, origin } = await fixture(t, {
+    viewport: { width: 1260, height: 830 },
+  });
+  const id = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, "0")}`;
+  const record = (number, parent, type, content, extra = {}) => ({
+    type, uuid: id(number), parentUuid: parent ? id(parent) : null, sessionId: id(1),
+    message: { role: type, content }, ...extra,
+  });
+  const bytes = [
+    record(2, null, "user", "I prefer violet folders for this synthetic test."),
+    record(3, 2, "user", "Machine-only marker.", { isMeta: true }),
+    record(4, 3, "assistant", [{ type: "text", text: "The fixture is ready." }]),
+  ].map((item) => JSON.stringify(item)).join("\n");
+  const input = join(directory, "synthetic-code-session.jsonl");
+  writeFileSync(input, bytes);
+  await page.getByLabel("Source type").selectOption("claude");
+  await choose(page, [input]);
+  const submit = page.getByRole("button", { name: "Import 1 file" });
+  await expect(submit).toBeDisabled();
+  assert.deepEqual(cli(vault, "snapshots"), []);
+  await page.getByLabel("Source type").selectOption("claude-code");
+  await expect(page.getByLabel("Source files")).toHaveAttribute("accept", ".jsonl");
+  await submit.click();
+  await expect(page.getByText(/2 visible turns, 1 structural record/)).toBeVisible();
+  const [snapshot] = cli(vault, "snapshots");
+  assert.equal(snapshot.provider, "claude-code");
+  const restored = join(directory, "restored.jsonl");
+  cli(vault, "export", String(snapshot.id), restored);
+  assert.equal(readFileSync(restored, "utf8"), bytes);
+
+  const browsing = start(vault, "browse");
+  t.after(() => browsing.child.kill("SIGINT"));
+  const address = await browsing.link;
+  const viewerOrigin = new URL(address).origin;
+  await page.goto(address);
+  await expect(page.getByRole("status")).toContainText("Local vault ready");
+  await page.getByRole("button", { name: /Claude Code session/ }).click();
+  await page.getByRole("button", { name: `Inspect turn · user · ${id(2)}`, exact: true }).click();
+  await expect(page.locator("#evidence")).toContainText("Transcript line");
+  await expect(page.locator("#evidence")).toContainText("violet folders");
+  await expect(page.getByText("Propose an exact passage", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Machine-only marker.", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Review and banks", exact: true }).click();
+  await page.getByRole("button", { name: "Enable editing for browser-test" }).click();
+  await expect(page.locator("#compile-context")).toHaveText("Claude Code sessions are available in the source archive.");
+  await expect(page.locator("#compile-conversation")).toBeDisabled();
+  await expect(page.locator("#suggest-conversation")).toBeHidden();
+  assert.ok(requests.every((url) => [origin, viewerOrigin].includes(new URL(url).origin)));
 });

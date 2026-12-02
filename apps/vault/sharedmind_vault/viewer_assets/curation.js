@@ -75,6 +75,7 @@
   document.addEventListener("vault:evidence", (event) => {
     const { record, host, account } = event.detail;
     if (
+      record.provider === "claude-code" ||
       !record.active ||
       !record.visible ||
       !["user", "assistant", "activity", "note"].includes(record.speaker) ||
@@ -155,11 +156,19 @@
       const enable = action("Open local review permission", async () =>
         showView("review"),
       );
-      details.append(label, field, help, count, preview, note, propose, enable);
+      const interview = action("Use selection in a recall question", async () => {
+        const span = selectedRange(field, record.body);
+        if (account !== state.account || !span?.quote.trim() || span.end - span.start > 1200) return;
+        document.dispatchEvent(new CustomEvent("vault:interview-source", {
+          detail: { account, speaker: record.speaker, ref: record.ref, start: span.start, end: span.end, quote: span.quote }
+        }));
+      });
+      details.append(label, field, help, count, preview, note, propose, enable, interview);
       function update() {
         const selection = selectedRange(field, record.body),
           length = selection ? selection.end - selection.start : 0;
         const invalid = !selection || !selection.quote.trim() || length > 4000;
+        interview.disabled = invalid || length > 1200 || account !== state.account;
         propose.dataset.invalid = String(invalid);
         propose.disabled =
           invalid ||
@@ -562,6 +571,9 @@
       const option = element("option", "Apple on-device selection (this Mac)");
       option.value = "apple";
       $("bank-ask-engine").append(option);
+      const semantic = element("option", "English paraphrase matching (Apple Intelligence)");
+      semantic.value = "apple-semantic";
+      $("bank-ask-engine").append(semantic);
     }
   });
   document.addEventListener("vault:bank", (event) => {
@@ -599,10 +611,12 @@
       $("bank-question").disabled = true;
       $("bank-ask-engine").disabled = true;
       $("bank-answer").replaceChildren();
-      $("bank-ask-status").textContent =
-        engine === "apple"
-          ? `Selecting approved wording from ${name} with this Mac’s on-device model…`
-          : `Matching words only inside ${name}…`;
+      const loading = {
+        lookup: `Matching words inside ${name}…`,
+        apple: `Selecting approved wording from ${name} with this Mac’s on-device model…`,
+        "apple-semantic": `Matching English paraphrases inside ${name} with this Mac’s on-device model…`,
+      };
+      $("bank-ask-status").textContent = loading[engine];
       try {
         const result = await request("/api/bank-ask", {
           account,
@@ -616,18 +630,21 @@
           generation !== ask.generation
         )
           return;
-        $("bank-ask-status").textContent =
-          result.status === "no_matching_words"
-            ? "No approved wording in this bank matched those words."
-            : result.status === "insufficient_evidence"
-              ? "The local selector found insufficient evidence in this bank for the question."
-              : `${result.memories.length} ${result.engine === "apple" ? "selected" : "matching"} saved wording${result.memories.length === 1 ? "" : "s"} from ${name}.`;
+        const outcomes = {
+          no_matching_words: "No approved wording in this bank matched those words.",
+          no_semantic_candidates: "English paraphrase matching found no options in this bank. Try rephrasing or use keyword matching.",
+          insufficient_evidence: "The on-device selector did not find a note that directly answers this question.",
+          selected: `The on-device selector chose one saved note from ${name}. Check that it answers your question.`,
+          matching_memories: `${result.memories.length} matching saved ${result.memories.length === 1 ? "note" : "notes"} from ${name}.`,
+        };
+        $("bank-ask-status").textContent = outcomes[result.status];
         $("bank-answer").replaceChildren(
           ...result.memories.map((memory) => {
             const article = element("article", undefined, "bank-item");
             article.append(
               element("h4", memory.title),
               element("blockquote", memory.text, "history-wording"),
+              action("Inspect reviewed source", () => local.openCandidate(memory.id)),
             );
             return article;
           }),

@@ -43,15 +43,19 @@ class BankReader:
     account: str
     bank_id: int
 
-    def _rows(self, constraint: str = "", bindings: tuple = ()):
+    def _rows(
+        self, constraint: str = "", bindings: tuple = (), *, limit: int | None = None
+    ):
+        page = "LIMIT ?" if limit is not None else ""
+        arguments = (self.bank_id, self.account, *REVIEW_RULES, *bindings)
         return self.db.execute(
             f"""
             SELECT e.candidate,e.title,e.text,e.wording_sha256
             FROM memory_banks b JOIN current_memory_bank_entries e ON e.bank=b.id
             WHERE b.id=? AND b.account=? AND e.rules IN (?,?,?) {constraint}
-            ORDER BY e.candidate
+            ORDER BY e.candidate {page}
             """,
-            (self.bank_id, self.account, *REVIEW_RULES, *bindings),
+            (*arguments, limit) if limit is not None else arguments,
         )
 
     @staticmethod
@@ -91,7 +95,7 @@ def _closed_object(properties: dict, *required: str) -> dict:
     }
 
 
-def _run_sdk(reader: BankReader, stdin=None, stdout=None) -> None:
+def _run_sdk(reader: BankReader, stdin=None, stdout=None, *, authorized=None) -> None:
     import anyio
     from mcp.server import Server
     from mcp.server.stdio import stdio_server
@@ -166,9 +170,13 @@ def _run_sdk(reader: BankReader, stdin=None, stdout=None) -> None:
         )
 
     async def list_tools(_ctx, _params):
+        if authorized is not None and not authorized():
+            return ListToolsResult(tools=[])
         return ListToolsResult(tools=tools)
 
     async def call_tool(_ctx, params):
+        if authorized is not None and not authorized():
+            return tool_error("This local bank connection has ended.")
         args = params.arguments or {}
         try:
             if params.name == "search_memories":
@@ -199,6 +207,8 @@ def _run_sdk(reader: BankReader, stdin=None, stdout=None) -> None:
             return tool_error(str(error))
         except (OSError, sql.Error, UnicodeError):
             return tool_error("Could not read this memory bank.")
+        if authorized is not None and not authorized():
+            return tool_error("This local bank connection has ended.")
         return CallToolResult(
             content=[TextContent(type="text", text=database.encode(result))],
             structured_content=result,

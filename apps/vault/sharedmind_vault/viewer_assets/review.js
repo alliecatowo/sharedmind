@@ -50,14 +50,17 @@
     $("review-grant-note").textContent = enabled
       ? `Editing ${state.account} · until ${new Date(review.expires).toLocaleTimeString()}`
       : "";
-    const canCompile = Boolean(enabled && state.selectedVersion && state.selectedProvider !== "markdown");
+    const sourceOnly = state.selectedProvider === "claude-code";
+    const canCompile = Boolean(enabled && state.selectedVersion && state.selectedProvider !== "markdown" && !sourceOnly);
     $("compile-conversation").disabled = review.busy || !canCompile;
     $("suggest-conversation").hidden = !state.appleBankAsk || !canCompile;
     $("suggest-conversation").disabled = review.busy || !canCompile;
-    $("compile-context").textContent = state.selectedProvider === "markdown"
+    $("compile-context").textContent = sourceOnly
+      ? "Claude Code sessions are available in the source archive."
+      : state.selectedProvider === "markdown"
       ? "Propose an exact passage from the source note."
       : state.selectedVersion
-        ? `Source: ${state.selectedTitle || "Untitled conversation"}`
+        ? `Conversation to compile · ${state.selectedTitle || "Untitled conversation"}`
         : "Choose a source conversation to compile more previews.";
     $("bank-create-button").disabled = !enabled || review.busy;
     $("bank-create-name").disabled = !enabled || review.busy;
