@@ -9,7 +9,7 @@ from itertools import chain
 from pathlib import Path
 
 from . import database
-from .compiler import RULES_VERSION
+from .compiler import REVIEW_RULES
 
 BANK_FORMAT = "sharedmind.memory-bank.v1"
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -152,10 +152,10 @@ def list_banks(db, account: str) -> list[dict]:
         for row in db.execute(
             """
             SELECT b.name,COUNT(e.candidate) AS count FROM memory_banks b
-            LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules=?
+            LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?)
             WHERE b.account=? GROUP BY b.id ORDER BY b.name
             """,
-            (RULES_VERSION, _account_label(account)),
+            (*REVIEW_RULES, _account_label(account)),
         )
     ]
 
@@ -204,12 +204,12 @@ def add_to_bank(db, account: str, name: str, candidate: str) -> dict:
             """
             SELECT p.kind,p.edited_title,COALESCE(p.edited_text,p.quote) AS text,p.source
             FROM proposals p JOIN latest_versions l ON l.version=p.version
-            WHERE p.id=? AND l.account=? AND p.rules=? AND p.review='kept'
+            WHERE p.id=? AND l.account=? AND p.rules IN (?,?) AND p.review='kept'
                 AND NOT EXISTS (
                     SELECT 1 FROM memory_bank_review_required r WHERE r.candidate=p.id
                 )
             """,
-            (candidate, account, RULES_VERSION),
+            (candidate, account, *REVIEW_RULES),
         ).fetchone()
         if reviewed is None:
             raise database.VaultError(
@@ -253,10 +253,10 @@ def _bank_items(db, account: str, name: str, limit=-1, offset=0):
         db.execute(
             """
         SELECT e.candidate,e.title,e.text,e.wording_sha256,e.source FROM memory_banks b
-        LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules=?
+        LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?)
         WHERE b.account=? AND b.name=? ORDER BY e.candidate LIMIT ? OFFSET ?
         """,
-            (RULES_VERSION, account, name, limit, offset),
+            (*REVIEW_RULES, account, name, limit, offset),
         )
     ) as rows:
         first = rows.fetchone()

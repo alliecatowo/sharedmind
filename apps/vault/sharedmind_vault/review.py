@@ -2,10 +2,17 @@
 
 import json
 from collections import Counter
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from pathlib import Path
 
-from .compiler import RULES_VERSION, CompileMessage, compile_messages
+from .compiler import (
+    OWNER_EXCERPT_VERSION,
+    REVIEW_RULES,
+    RULES_VERSION,
+    CompileMessage,
+    compile_messages,
+)
 from .database import VaultError, encode, new_output, write_transaction
 from .query import conversation_nodes, evidence_ref, read_evidence
 
@@ -125,61 +132,256 @@ def candidates(db, account, status="pending", limit=30, offset=0):
         )
     result = db.execute(
         """
-        SELECT p.id,p.kind,p.quote,p.source,p.review,p.edited_title,p.edited_text,v.title AS conversation_title
+        SELECT p.id,p.kind,p.quote,p.source,p.review,p.edited_title,p.edited_text,p.rules,v.title AS conversation_title,
+               COALESCE((SELECT MAX(revision) FROM review_history WHERE candidate=p.id),0) AS revision
         FROM proposals p JOIN latest_versions l ON l.version=p.version JOIN versions v ON v.id=p.version
-        WHERE l.account=? AND p.rules=? AND p.review=? ORDER BY p.version,p.rowid LIMIT ? OFFSET ?
+        WHERE l.account=? AND p.rules IN (?,?) AND p.review=? ORDER BY p.version,p.rowid LIMIT ? OFFSET ?
     """,
-        (account, RULES_VERSION, status, limit, offset),
+        (account, *REVIEW_RULES, status, limit, offset),
     )
     return [{**dict(r), "source": json.loads(r["source"])} for r in result]
 
 
-def decide(db, account, candidate_id, decision, title=None, text=None):
+def select_excerpt(db, account, ref, start, end, *, quote_sha256=None):
+    """Create a pending owner-selected excerpt using offsets into the original turn."""
+    if type(start) is not int or type(end) is not int or not 0 < end - start <= 4000:
+        raise VaultError("Select 1–4,000 Unicode characters from one source turn.")
+    with write_transaction(db):
+        evidence = read_evidence(db, ref, account_scope=account)
+        current = db.execute(
+            "SELECT 1 FROM latest_versions WHERE version=? AND account=?",
+            (evidence["version"], account),
+        ).fetchone()
+        if (
+            not current
+            or not evidence["visible"]
+            or not evidence["active"]
+            or evidence["speaker"] not in ("user", "assistant", "activity")
+        ):
+            raise VaultError(
+                "Choose a visible turn in a current conversation's active branch."
+            )
+        body = evidence["body"]
+        if start < 0 or end > len(body):
+            raise VaultError("The selection lies outside this source turn.")
+        quote = body[start:end]
+        if not quote.strip():
+            raise VaultError("Select a passage containing text.")
+        fingerprint = sha256(quote.encode()).hexdigest()
+        if quote_sha256 is not None and fingerprint != quote_sha256:
+            raise VaultError(
+                "The selected wording differs from the source. Reload the turn."
+            )
+        source = {
+            "ref": ref,
+            "message_id": evidence["node"],
+            "role": evidence["speaker"],
+            "start": start,
+            "end": end,
+            "message_sha256": sha256(body.encode()).hexdigest(),
+            "quote_sha256": fingerprint,
+        }
+        candidate = (
+            "evidence_"
+            + sha256(encode([OWNER_EXCERPT_VERSION, source]).encode()).hexdigest()
+        )
+        db.execute(
+            "INSERT INTO compilations(version,rules,outcome) VALUES(?,?,?) ON CONFLICT(version,rules) DO NOTHING",
+            (
+                evidence["version"],
+                OWNER_EXCERPT_VERSION,
+                encode({"method": "owner_selection"}),
+            ),
+        )
+        added = db.execute(
+            """INSERT INTO proposals(id,version,rules,kind,quote,source)
+            VALUES(?,?,?,'owner_excerpt',?,?) ON CONFLICT(id) DO NOTHING RETURNING id""",
+            (
+                candidate,
+                evidence["version"],
+                OWNER_EXCERPT_VERSION,
+                quote,
+                encode(source),
+            ),
+        ).fetchone()
+    return {"id": candidate, "added": added is not None, "source": source}
+
+
+def _check_wording(decision, title, text):
     if decision not in ("kept", "dismissed", "pending"):
         raise VaultError("Choose kept, dismissed or pending.")
     if (title is not None or text is not None) and decision != "kept":
         raise VaultError("Only kept candidates take an edited title or text.")
-    if title is not None and (not title.strip() or len(title) > 100):
+    if title is not None and (
+        not isinstance(title, str) or not title.strip() or len(title) > 100
+    ):
         raise VaultError("Use a nonempty title of up to 100 characters.")
-    if text is not None and (not text.strip() or len(text) > 4000):
+    if text is not None and (
+        not isinstance(text, str) or not text.strip() or len(text) > 4000
+    ):
         raise VaultError("Use nonempty wording of up to 4,000 characters.")
+
+
+def _current_proposal(db, account, candidate, expected_revision=None):
+    row = db.execute(
+        """
+        SELECT p.*,COALESCE((SELECT MAX(revision) FROM review_history WHERE candidate=p.id),0) AS revision
+        FROM proposals p JOIN latest_versions l ON l.version=p.version
+        WHERE p.id=? AND l.account=? AND p.rules IN (?,?)
+    """,
+        (candidate, account, *REVIEW_RULES),
+    ).fetchone()
+    if row is None:
+        raise VaultError(
+            "Candidate not found in this account's current source versions."
+        )
+    if expected_revision is not None and (
+        type(expected_revision) is not int or expected_revision != row["revision"]
+    ):
+        raise VaultError("This review changed. Reload it before saving.")
+    return row
+
+
+def _record_decision(
+    db, row, decision, title, text, *, event="review", related=None, effective=None
+):
+    updated = db.execute(
+        """
+        UPDATE proposals SET review=?,edited_title=?,edited_text=?,reviewed_at=CURRENT_TIMESTAMP
+        WHERE id=? RETURNING id,kind,quote,source,review,edited_title,edited_text
+    """,
+        (decision, title, text, row["id"]),
+    ).fetchone()
+    revision = row["revision"] + 1
+    db.execute(
+        """
+        INSERT INTO review_history(candidate,revision,event,decision,title,wording,related,effective_on)
+        VALUES(?,?,?,?,?,?,?,?)
+    """,
+        (
+            row["id"],
+            revision,
+            event,
+            decision,
+            title,
+            (text or row["quote"]) if decision == "kept" else None,
+            related,
+            effective,
+        ),
+    )
+    return {
+        **dict(updated),
+        "revision": revision,
+        "source": json.loads(updated["source"]),
+    }
+
+
+def decide(
+    db,
+    account,
+    candidate_id,
+    decision,
+    title=None,
+    text=None,
+    *,
+    expected_revision=None,
+):
+    _check_wording(decision, title, text)
     with write_transaction(db):
-        row = db.execute(
-            """
-            UPDATE proposals SET review=?,edited_title=?,edited_text=?,reviewed_at=CURRENT_TIMESTAMP
-            WHERE id=? AND rules=? AND version IN (SELECT version FROM latest_versions WHERE account=?)
-            RETURNING id,kind,quote,source,review,edited_title,edited_text
-        """,
-            (decision, title, text, candidate_id, RULES_VERSION, account),
-        ).fetchone()
-        if row is None:
+        row = _current_proposal(db, account, candidate_id, expected_revision)
+        return _record_decision(db, row, decision, title, text)
+
+
+def correct(
+    db,
+    account,
+    previous_id,
+    replacement_id,
+    *,
+    effective_on=None,
+    previous_revision=None,
+    replacement_revision=None,
+):
+    if previous_id == replacement_id:
+        raise VaultError("Choose two different memories for a correction.")
+    if effective_on is not None:
+        try:
+            day = date.fromisoformat(effective_on)
+        except (ValueError, TypeError) as exc:
+            raise VaultError("Use an effective date in YYYY-MM-DD form.") from exc
+        if effective_on != day.isoformat() or day > datetime.now(UTC).date():
+            raise VaultError("Choose today's date or an earlier effective date.")
+    with write_transaction(db):
+        old = _current_proposal(db, account, previous_id, previous_revision)
+        new = _current_proposal(db, account, replacement_id, replacement_revision)
+        if old["review"] != "kept" or new["review"] != "kept":
             raise VaultError(
-                "Candidate not found in this account's current source versions."
+                "Keep and review both wordings before recording a correction."
             )
-    return {**dict(row), "source": json.loads(row["source"])}
+        retired = _record_decision(
+            db,
+            old,
+            "dismissed",
+            None,
+            None,
+            event="superseded",
+            related=replacement_id,
+            effective=effective_on,
+        )
+        replacement = _record_decision(
+            db,
+            new,
+            "kept",
+            new["edited_title"],
+            new["edited_text"],
+            event="correction",
+            related=previous_id,
+            effective=effective_on,
+        )
+    return {"previous": retired, "replacement": replacement}
+
+
+def review_history(db, account, candidate_id, limit=30, offset=0):
+    if not 1 <= limit <= 200 or offset < 0:
+        raise VaultError("Choose a limit from 1 to 200 and a nonnegative offset.")
+    exists = db.execute(
+        "SELECT 1 FROM proposals p JOIN versions v ON v.id=p.version WHERE p.id=? AND v.account=?",
+        (candidate_id, account),
+    ).fetchone()
+    if not exists:
+        raise VaultError("Candidate not found in this account.")
+    return [
+        dict(row)
+        for row in db.execute(
+            """
+        SELECT revision,event,decision,title,wording,related,effective_on,recorded_at
+        FROM review_history WHERE candidate=? ORDER BY revision DESC LIMIT ? OFFSET ?
+    """,
+            (candidate_id, limit, offset),
+        )
+    ]
 
 
 def export_reviewed(db, account, output: Path):
     rows = db.execute(
         """
-        SELECT p.id,p.kind,p.quote,p.source,p.edited_title,p.edited_text,p.reviewed_at
+        SELECT p.id,p.kind,p.quote,p.source,p.edited_title,p.edited_text,p.reviewed_at,p.rules
         FROM proposals p JOIN latest_versions l ON l.version=p.version
-        WHERE l.account=? AND p.rules=? AND p.review='kept' ORDER BY p.version,p.rowid
+        WHERE l.account=? AND p.rules IN (?,?) AND p.review='kept' ORDER BY p.version,p.rowid
     """,
-        (account, RULES_VERSION),
+        (account, *REVIEW_RULES),
     )
     total = 0
     with new_output(output) as dest:
         dest.write(b'{"format":"sharedmind.reviewed-memories.v1","memories":[')
         for r in rows:
             item = {
-                "title": r["edited_title"]
-                or r["kind"].replace("_", " ").title(),
+                "title": r["edited_title"] or r["kind"].replace("_", " ").title(),
                 "text": r["edited_text"] or r["quote"],
                 "candidateId": r["id"],
                 "source": json.loads(r["source"]),
                 "reviewedAt": r["reviewed_at"],
-                "rulesVersion": RULES_VERSION,
+                "rulesVersion": r["rules"],
             }
             if total:
                 dest.write(b",")

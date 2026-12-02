@@ -61,7 +61,7 @@ def search(
     ]
 
 
-def read_evidence(db, ref):
+def read_evidence(db, ref, *, account_scope=None):
     parts = ref.split("/")
     if (
         len(parts) != 4
@@ -72,6 +72,8 @@ def read_evidence(db, ref):
             "Use the complete evidence ref returned by search or conversation."
         )
     account, digest, node = unquote(parts[1]), parts[2], unquote(parts[3])
+    if account_scope is not None and account != account_scope:
+        raise VaultError("Evidence not found in this account.")
     row = db.execute(
         "SELECT v.id AS version,v.provider,v.conversation,v.title,n.* FROM nodes n JOIN versions v ON v.id=n.version "
         "WHERE v.account=? AND v.digest=? AND n.node=?",

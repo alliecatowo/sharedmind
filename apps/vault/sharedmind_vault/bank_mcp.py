@@ -20,7 +20,7 @@ from pathlib import Path
 from sqlcipher3 import dbapi2 as sql
 
 from . import banks, database
-from .compiler import RULES_VERSION
+from .compiler import REVIEW_RULES
 
 _ID_PATTERN = r"^evidence_[0-9a-f]{64}$"
 _MAX_QUERY = 200
@@ -45,10 +45,10 @@ class BankReader:
             f"""
             SELECT e.candidate,e.title,e.text,e.wording_sha256
             FROM memory_banks b JOIN current_memory_bank_entries e ON e.bank=b.id
-            WHERE b.id=? AND b.account=? AND e.rules=? {constraint}
+            WHERE b.id=? AND b.account=? AND e.rules IN (?,?) {constraint}
             ORDER BY e.candidate
             """,
-            (self.bank_id, self.account, RULES_VERSION, *bindings),
+            (self.bank_id, self.account, *REVIEW_RULES, *bindings),
         )
 
     @staticmethod

@@ -156,6 +156,32 @@ def arguments():
         help="Optional file containing the owner's revised wording.",
     )
     q = sub.add_parser(
+        "excerpt",
+        help="Propose a source-linked passage using Unicode character offsets.",
+    )
+    q.add_argument("ref")
+    q.add_argument("start", type=int)
+    q.add_argument("end", type=int)
+    q.add_argument("--account", default="personal")
+    q = sub.add_parser(
+        "history", help="Show owner decisions and wording changes for one candidate."
+    )
+    q.add_argument("id")
+    q.add_argument("--account", default="personal")
+    q.add_argument("--limit", type=int, default=30)
+    q.add_argument("--offset", type=int, default=0)
+    q = sub.add_parser(
+        "correct",
+        help="Replace a kept memory with another kept memory and record their relationship.",
+    )
+    q.add_argument("previous")
+    q.add_argument("replacement")
+    q.add_argument(
+        "--effective-on",
+        help="Optional owner-specified effective date in YYYY-MM-DD form.",
+    )
+    q.add_argument("--account", default="personal")
+    q = sub.add_parser(
         "export-memories",
         help="Write reviewed entries to a new private JSON file for import or inspection.",
     )
@@ -261,6 +287,24 @@ def execute(db, args):
         if args.all:
             return compile_account(db, args.account, args.rebuild)
         return compile_and_store(db, args.account, args.version)
+    if command == "excerpt":
+        from .review import select_excerpt
+
+        return select_excerpt(db, args.account, args.ref, args.start, args.end)
+    if command == "history":
+        from .review import review_history
+
+        return review_history(db, args.account, args.id, args.limit, args.offset)
+    if command == "correct":
+        from .review import correct
+
+        return correct(
+            db,
+            args.account,
+            args.previous,
+            args.replacement,
+            effective_on=args.effective_on,
+        )
     if command == "candidates":
         from .review import candidates
 

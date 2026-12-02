@@ -71,3 +71,21 @@ Choose **Memories → Import → JSON** in the hosted app to preview the exporte
 For an assistant operating directly against one local bank, use its read-only MCP connection. The owner binds the session to a bank at launch. Tool calls can read current approved wording in that bank. [Bank MCP setup](BANK_MCP.md)
 
 Read the extraction rules and synthetic evaluation before using memory recall as a quality measure. [Compiler and provenance](EVIDENCE.md) · [Measured archive evaluation](evaluation/README.md)
+
+## Keep a passage the compiler missed
+
+Choose a visible turn on the active branch of a current source. `excerpt` accepts a stable source ref and two Unicode character offsets. The first offset is included and the last is excluded. This works with any language. A selection from an assistant reply retains the assistant role. Saving a selection creates a pending proposal for your review.
+
+```sh
+pnpm vault excerpt 'SOURCE_REF' 0 25
+pnpm vault review CANDIDATE_ID kept --title "Route" --text-file ./route.txt
+pnpm vault history CANDIDATE_ID
+```
+
+Every review records the wording, decision and revision for the local owner. If a later source changes a fact, review and keep the replacement, then explicitly link the correction to the earlier memory:
+
+```sh
+pnpm vault correct EARLIER_ID REPLACEMENT_ID --effective-on 2026-01-07
+```
+
+The action withdraws the old memory from its banks immediately and records the relationship in both histories. The replacement keeps its own grants, so choose its bank separately. The effective date records when the owner says the fact changed. Audit time records when the decision was made in the vault. Unrelated exports and text already read by another assistant retain their original contents.
