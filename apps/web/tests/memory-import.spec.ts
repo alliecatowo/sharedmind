@@ -360,22 +360,29 @@ test("portable vault and hosted exports preserve stable owner references and dis
   expect(roundTrip.candidates[0].source).toEqual(exported.source);
 });
 
-test("public notebook downloads only reviewed wording on device and drops it on close", async ({ page }) => {
+test("homepage notebook downloads only reviewed wording on device and returns to the homepage", async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 667 });
   const writes: string[] = [];
   await page.route("**/api/**", async route => {
     if (route.request().method() !== "GET") writes.push(route.request().url());
     await route.fulfill({ json: { user: null } });
   });
-  await page.goto("/vault/");
+  await page.goto("/");
   const outboundNotes: string[] = [];
   page.on("request", request => {
     const payload = request.postData() ?? "";
     if (payload || new URL(request.url()).origin !== new URL(page.url()).origin)
       outboundNotes.push(request.url());
   });
-  await page.getByRole("button", { name: "Try in this browser" }).click();
+  const entry = page.getByRole("button", { name: "Try the browser notebook" });
+  await expect(entry).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await entry.click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("fictional-field-notebook.json");
+  const close = await dialog.getByRole("button", { name: "Close", exact: true }).boundingBox();
+  expect(close?.width).toBeGreaterThanOrEqual(32);
+  expect(close?.height).toBeGreaterThanOrEqual(32);
   await expect(dialog.getByRole("button", { name: "Download selected as JSON" })).toBeDisabled();
   await expect(dialog).not.toContainText("Juniper Pier");
   await dialog.getByLabel("Select excerpt 1:", { exact: false }).check();
@@ -395,9 +402,13 @@ test("public notebook downloads only reviewed wording on device and drops it on 
   await expect(dialog.getByRole("status")).toHaveText("Prepared 1 selected note for download.");
   expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Try in this browser" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL("/");
+  await expect(entry).toBeFocused();
+  await entry.click();
   await expect(dialog.getByLabel("Memory text", { exact: true })).toHaveValue("For project Tideway, we decided to use waterproof paper.");
   await expect(dialog.getByRole("button", { name: "Download selected as JSON" })).toBeDisabled();
+  expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   expect(writes).toEqual([]);
   expect(outboundNotes).toEqual([]);
 });

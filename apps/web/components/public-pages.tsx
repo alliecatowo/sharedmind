@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MemoryImport } from "@/components/memory-import";
 import { SupportForm } from "@/components/support";
 import {
   Fingerprint,
@@ -31,13 +32,22 @@ export function Landing() {
               A thoughtful way to ask, coordinate, and understand each
               other—with your permission, through your existing assistants.
             </p>
-            <div className="hero-actions">
+            <div className="hero-actions flex-wrap items-center">
               <Button asChild size="lg">
                 <Link href="/register/">Connect your assistant</Link>
               </Button>
-              <Button asChild size="lg" variant="outline">
-                <Link href="/how-it-works/">See how it works</Link>
-              </Button>
+              <MemoryImport mode="download" triggerVariant="outline" />
+            </div>
+            <p className="mt-3 !text-sm">
+              Edit and download sample notes. No account needed.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+              <Link className="text-link" href="/how-it-works/">
+                See how it works
+              </Link>
+              <Link className="text-link" href="/vault/">
+                Local Vault guide
+              </Link>
             </div>
             <div className="hero-note">
               <Fingerprint size={14} />
