@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import shlex
 import signal
 import stat
 import subprocess
@@ -12,12 +13,50 @@ import unittest
 from importlib.util import find_spec
 from pathlib import Path
 
+from sharedmind_vault.bank_mcp import _client_registration_args
 from sharedmind_vault.banks import add_to_bank, create_bank, remove_from_bank
-from sharedmind_vault.database import open_vault
+from sharedmind_vault.database import VaultError, open_vault
 from sharedmind_vault.ingest import import_file
 from sharedmind_vault.review import compile_and_store, decide
 
 PASSPHRASE = b"synthetic local MCP passphrase\n"
+
+
+class ClientConfigurationTests(unittest.TestCase):
+    def test_vendor_command_uses_project_local_scope_and_a_safe_alias(self):
+        self.assertEqual(
+            _client_registration_args("claude", "approved-bank"),
+            [
+                "claude",
+                "mcp",
+                "add",
+                "--scope",
+                "local",
+                "--transport",
+                "stdio",
+                "approved-bank",
+                "--",
+            ],
+        )
+        self.assertEqual(
+            _client_registration_args("gemini", "approved-bank"),
+            [
+                "gemini",
+                "mcp",
+                "add",
+                "--scope",
+                "project",
+                "--transport",
+                "stdio",
+                "approved-bank",
+            ],
+        )
+        for alias in ("", "with_underscore", "-flag", "first\nsecond", "a" * 49):
+            with (
+                self.subTest(alias=alias),
+                self.assertRaisesRegex(VaultError, "server name"),
+            ):
+                _client_registration_args("claude", alias)
 
 
 @unittest.skipUnless(
@@ -173,6 +212,10 @@ os.execv(sys.executable, [sys.executable, *sys.argv[2:], "--unlock-fd", str(fd)]
                 "Field Notes",
                 "--account",
                 "work",
+                "--client-config",
+                "gemini",
+                "--server-name",
+                "approved-bank",
                 "--unlock-fd",
                 str(read_fd),
                 stdin=subprocess.DEVNULL,
@@ -193,10 +236,47 @@ os.execv(sys.executable, [sys.executable, *sys.argv[2:], "--unlock-fd", str(fd)]
             endpoint = Path(notice.strip().split(": ", 1)[1])
             self.assertEqual(stat.S_IMODE(endpoint.parent.stat().st_mode), 0o700)
             self.assertEqual(stat.S_IMODE(endpoint.stat().st_mode), 0o600)
-
+            printed = (
+                (await asyncio.wait_for(owner.stderr.readline(), timeout=5))
+                .decode()
+                .strip()
+            )
+            vendor, *arguments = shlex.split(printed)
+            self.assertEqual(vendor, "gemini")
+            self.assertEqual(
+                arguments[:7],
+                [
+                    "mcp",
+                    "add",
+                    "--scope",
+                    "project",
+                    "--transport",
+                    "stdio",
+                    "approved-bank",
+                ],
+            )
+            self.assertEqual(
+                arguments[7:],
+                [
+                    sys.executable,
+                    "-m",
+                    "sharedmind_vault.cli",
+                    "bank",
+                    "attach",
+                    str(endpoint),
+                ],
+            )
+            for private in (
+                str(self.vault),
+                PASSPHRASE.decode().strip(),
+                "Field Notes",
+                self.other_account,
+                "Project timeline",
+            ):
+                self.assertNotIn(private, printed)
             params = StdioServerParameters(
-                command=sys.executable,
-                args=["-m", "sharedmind_vault.cli", "bank", "attach", str(endpoint)],
+                command=arguments[7],
+                args=arguments[8:],
             )
             async with Client(params, read_timeout_seconds=5, mode="legacy") as client:
                 self.assertFalse(endpoint.exists(), "socket must be one-use")

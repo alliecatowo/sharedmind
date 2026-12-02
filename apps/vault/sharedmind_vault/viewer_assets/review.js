@@ -3,6 +3,7 @@
   const { state, request, query, element, status, run, evidence, showView } =
     window.localVault;
   const $ = (id) => document.getElementById(id);
+  const unicodeLength = (value) => Array.from(value).length;
   const review = {
     grant: null,
     expires: 0,
@@ -14,6 +15,8 @@
     busy: false,
     generation: 0,
     drafts: new Map(),
+    dirty: false,
+    openGeneration: 0,
   };
   function permitted() {
     return Boolean(
@@ -59,12 +62,17 @@
     if (bankChoice) bankChoice.disabled = review.busy;
     document.querySelectorAll("[data-review-write]").forEach((node) => {
       node.disabled =
-        !enabled || review.busy || node.dataset.invalid === "true";
+        !enabled ||
+        review.busy ||
+        node.dataset.invalid === "true" ||
+        (Boolean(node.closest("#candidate-detail")) &&
+          (review.candidate?.stale || review.candidate?.current === false));
     });
     document.querySelectorAll("[data-review-input]").forEach((node) => {
       node.disabled =
         !enabled || review.busy || node.dataset.invalid === "true";
     });
+    document.dispatchEvent(new Event("vault:permission"));
   }
   async function mutation(path, body) {
     if (!permitted())
@@ -183,6 +191,7 @@
   }
   function renderCandidate() {
     const candidate = review.candidate;
+    review.dirty = false;
     const index = review.rows.findIndex((row) => row.id === candidate?.id);
     $("preview-previous").disabled =
       review.busy || (!review.offset && index <= 0);
@@ -211,10 +220,31 @@
     content.append(
       element(
         "p",
-        `${candidate.kind.replaceAll("_", " ")} · ${candidate.review}`,
+        `${candidate.kind.replaceAll("_", " ")} · ${candidate.review} · ${candidate.role || candidate.source.role || "user"} · revision ${candidate.revision ?? 0}`,
         "pill",
       ),
     );
+    if (candidate.current === false)
+      content.append(
+        element(
+          "p",
+          "Historical source version: this wording can be inspected but cannot be changed or added to banks.",
+          "fineprint",
+        ),
+      );
+    if (candidate.stale) {
+      const warning = element("div", undefined, "stale-review");
+      warning.append(
+        element(
+          "p",
+          "Saved wording changed elsewhere. Reload the latest review before making changes; your unsaved draft remains visible until reload.",
+        ),
+        button("Reload latest review", () =>
+          openCandidate(candidate.id, { discardDraft: true }),
+        ),
+      );
+      content.append(warning);
+    }
     const source = element("details", undefined, "candidate-evidence");
     source.append(
       element("summary", "Inspect exact source evidence"),
@@ -235,23 +265,22 @@
         ? candidate.kind
             .replaceAll("_", " ")
             .replace(/\b\w/g, (c) => c.toUpperCase())
-        : (
-            candidate.kind.replaceAll("_", " ") +
-            " · " +
-            (candidate.conversation_title || "Source excerpt")
-          ).slice(0, 100);
+        : candidate.kind.replaceAll("_", " ") +
+          " · " +
+          (candidate.conversation_title || "Source excerpt");
+    const boundedDefaultTitle = Array.from(defaultTitle).slice(0, 100).join("");
     const titleLabel = element("label", "Reviewed memory title"),
       title = element("input");
     title.id = "candidate-edit-title";
     titleLabel.htmlFor = title.id;
-    title.maxLength = 100;
+    title.maxLength = 200;
     const draft = review.drafts.get(candidate.id);
-    title.value = draft?.title ?? candidate.edited_title ?? defaultTitle;
+    title.value = draft?.title ?? candidate.edited_title ?? boundedDefaultTitle;
     const textLabel = element("label", "Reviewed memory wording"),
       text = element("textarea");
     text.id = "candidate-edit-text";
     textLabel.htmlFor = text.id;
-    text.maxLength = 4000;
+    text.maxLength = 8000;
     text.rows = 6;
     text.value = draft?.text ?? candidate.edited_text ?? candidate.quote;
     title.disabled = text.disabled = candidate.review === "dismissed";
@@ -259,17 +288,8 @@
       field.dataset.reviewInput = "true";
       field.dataset.invalid = String(candidate.review === "dismissed");
     }
-    content.append(
-      titleLabel,
-      title,
-      textLabel,
-      text,
-      element(
-        "p",
-        "Up to 100 title characters and 4,000 wording characters. Your source quote and provenance stay unchanged.",
-        "fineprint",
-      ),
-    );
+    const limitNote = element("p", undefined, "fineprint");
+    content.append(titleLabel, title, textLabel, text, limitNote);
     const note = element(
       "p",
       "Changing kept wording or reopening/dismissing a kept candidate removes its bank entries. Add the reviewed wording again when you are ready.",
@@ -313,6 +333,7 @@
         const response = await mutation("/api/banks/add", {
           name,
           candidate: candidate.id,
+          expected_revision: candidate.revision ?? 0,
         });
         if (account !== state.account) return;
         await loadBanks();
@@ -332,12 +353,14 @@
       keep.dataset.invalid = String(
         !title.value.trim() ||
           !text.value.trim() ||
-          title.value.length > 100 ||
-          text.value.length > 4000,
+          unicodeLength(title.value) > 100 ||
+          unicodeLength(text.value) > 4000,
       );
-      const savedTitle = candidate.edited_title || defaultTitle,
+      limitNote.textContent = `${unicodeLength(title.value)} / 100 title characters · ${unicodeLength(text.value)} / 4,000 wording characters. Source provenance stays unchanged.`;
+      const savedTitle = candidate.edited_title || boundedDefaultTitle,
         savedText = candidate.edited_text || candidate.quote;
       const unsaved = title.value !== savedTitle || text.value !== savedText;
+      review.dirty = unsaved;
       draftNote.hidden = !unsaved;
       add.dataset.invalid = String(
         candidate.review !== "kept" || !bank.value || unsaved,
@@ -361,6 +384,13 @@
     bank.addEventListener("change", validity);
     $("candidate-detail").append(content);
     validity();
+    const curationHost = element("div");
+    content.append(curationHost);
+    document.dispatchEvent(
+      new CustomEvent("vault:candidate", {
+        detail: { candidate, host: curationHost, account: state.account },
+      }),
+    );
   }
   function chooseCandidate(candidate) {
     if (review.busy) return;
@@ -383,6 +413,7 @@
       const { candidate: updated } = await mutation("/api/review/decide", {
         candidate: candidate.id,
         decision,
+        expected_revision: candidate.revision ?? 0,
         ...fields,
       });
       if (account !== state.account) return;
@@ -397,11 +428,33 @@
       );
     });
   }
+  async function refreshLists() {
+    await Promise.all([loadCandidates(), loadBanks()]);
+    if ($("bank-view").value) await loadBankItems();
+  }
+  async function openCandidate(id, { discardDraft = false } = {}) {
+    const account = state.account,
+      sequence = ++review.openGeneration;
+    const { candidate } = await request(
+      query("/api/candidate", { account, id }),
+    );
+    if (account !== state.account || sequence !== review.openGeneration) return;
+    if (discardDraft) review.drafts.delete(id);
+    review.candidate = candidate;
+    $("candidate-status").value = candidate.review;
+    renderCandidate();
+    showView("review");
+    await loadCandidates(true);
+    $("candidate-title").focus();
+  }
   async function loadBankItems(reset = false) {
     if (reset) review.bankOffset = 0;
     const account = state.account,
       name = $("bank-view").value,
       offset = review.bankOffset;
+    document.dispatchEvent(
+      new CustomEvent("vault:bank", { detail: { account, name } }),
+    );
     $("bank-previous").disabled = true;
     $("bank-next").disabled = true;
     if (!name) {
@@ -609,6 +662,7 @@
     review.banks = [];
     review.drafts.clear();
     review.generation++;
+    review.openGeneration++;
     $("candidate-status").value = "pending";
     $("bank-view").replaceChildren(element("option", "Choose a bank"));
     $("bank-view").firstChild.value = "";
@@ -632,4 +686,32 @@
   setInterval(() => {
     if (review.grant && !permitted()) clearGrant();
   }, 1000);
+  document.addEventListener("vault:stale-review", (event) => {
+    const body = event.detail;
+    if (
+      review.candidate &&
+      [body?.candidate, body?.previous, body?.replacement].includes(
+        review.candidate.id,
+      )
+    ) {
+      review.candidate.stale = true;
+      renderCandidate();
+    }
+  });
+  window.localReview = {
+    permitted,
+    mutation,
+    editing,
+    openCandidate,
+    refreshLists,
+    get candidate() {
+      return review.candidate;
+    },
+    get dirty() {
+      return review.dirty;
+    },
+    get busy() {
+      return review.busy;
+    },
+  };
 })();

@@ -66,7 +66,15 @@ class ViewerTests(unittest.TestCase):
             add_to_bank=record("add_bank", {"added": True}),
             remove_from_bank=record("remove_bank", {"removed": True}),
         )
-        self.server = _VaultServer(None, queries, review_api=reviews, bank_api=banks)
+        answers = SimpleNamespace(
+            ask_bank=record(
+                "ask_bank",
+                {"status": "no_matching_words", "engine": "lookup", "memories": []},
+            )
+        )
+        self.server = _VaultServer(
+            None, queries, review_api=reviews, bank_api=banks, answer_api=answers
+        )
         self.thread = threading.Thread(
             target=self.server.serve_forever,
             kwargs={"poll_interval": 0.01},
@@ -436,6 +444,7 @@ class ViewerTests(unittest.TestCase):
                     "decision": "kept",
                     "title": "Reviewed",
                     "text": "Exact reviewed text",
+                    "expected_revision": 0,
                 },
                 headers,
             )[0],
@@ -451,7 +460,7 @@ class ViewerTests(unittest.TestCase):
                     "Reviewed",
                     "Exact reviewed text",
                 ),
-                {},
+                {"expected_revision": 0},
             ),
             self.calls,
         )
@@ -463,13 +472,19 @@ class ViewerTests(unittest.TestCase):
                     "account": "Synthetic account",
                     "name": "Named bank",
                     "candidate": "test",
+                    "expected_revision": 0,
                 },
                 headers,
             )[0],
             200,
         )
         self.assertIn(
-            ("add_bank", ("Synthetic account", "Named bank", "test"), {}), self.calls
+            (
+                "add_bank",
+                ("Synthetic account", "Named bank", "test"),
+                {"expected_revision": 0},
+            ),
+            self.calls,
         )
         for body in (
             {"account": "Synthetic account", "version": True},
@@ -494,6 +509,57 @@ class ViewerTests(unittest.TestCase):
             400,
         )
         self.assertEqual(self.request("/api/candidates?account=x&limit=10000")[0], 400)
+
+    def test_bank_question_is_a_bounded_scoped_authenticated_read(self):
+        body = {
+            "account": "Synthetic account",
+            "name": "Named bank",
+            "question": "tea",
+            "engine": "lookup",
+        }
+        headers = {"Origin": self.server.origin}
+        self.assertEqual(self.request("/api/bank-ask", "POST", body, headers)[0], 401)
+        self.unlock()
+        status, _, payload = self.request("/api/bank-ask", "POST", body, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(payload)["status"], "no_matching_words")
+        self.assertIn(
+            (
+                "ask_bank",
+                ("Synthetic account", "Named bank", "tea"),
+                {"engine": "lookup", "limit": 5},
+            ),
+            self.calls,
+        )
+        self.assertEqual(
+            self.request(
+                "/api/bank-ask", "POST", body, {"Origin": "https://evil.example"}
+            )[0],
+            403,
+        )
+        self.assertEqual(
+            self.request(
+                "/api/bank-ask", "POST", {**body, "question": "x" * 801}, headers
+            )[0],
+            400,
+        )
+        self.assertEqual(
+            self.request("/api/bank-ask", "POST", {**body, "engine": "apple"}, headers)[
+                0
+            ],
+            400,
+        )
+        self.server.apple_available = True
+        self.server.answer_api.ask_bank = lambda *args, **kwargs: {
+            "status": "insufficient_evidence",
+            "engine": "apple",
+            "memories": [],
+        }
+        status, _, payload = self.request(
+            "/api/bank-ask", "POST", {**body, "engine": "apple"}, headers
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(payload)["status"], "insufficient_evidence")
 
 
 if __name__ == "__main__":

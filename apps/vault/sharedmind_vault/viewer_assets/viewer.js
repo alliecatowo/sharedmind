@@ -40,8 +40,15 @@ async function request(path, body, reviewToken) {
   const data = await response.json();
   if (data.reviewExpired)
     document.dispatchEvent(new Event("vault:review-expired"));
-  if (!response.ok)
-    throw new Error(data.error || "Unable to read this local record.");
+  if (data.staleReview)
+    document.dispatchEvent(
+      new CustomEvent("vault:stale-review", { detail: body }),
+    );
+  if (!response.ok) {
+    const error = new Error(data.error || "Unable to read this local record.");
+    error.staleReview = Boolean(data.staleReview);
+    throw error;
+  }
   return data;
 }
 function query(path, values) {
@@ -381,7 +388,14 @@ async function evidence(ref, target = "evidence") {
     compile.addEventListener("click", () => showView("review"));
     content.append(compile);
   }
+  const curationHost = element("div");
+  content.insertBefore(curationHost, content.querySelector(".metadata"));
   $(target).replaceChildren(content);
+  document.dispatchEvent(
+    new CustomEvent("vault:evidence", {
+      detail: { record, host: curationHost, account },
+    }),
+  );
   status(
     "Source evidence opened. Imported content is displayed as plain text.",
   );
@@ -402,6 +416,7 @@ async function initialize() {
     request("/api/capabilities"),
   ]);
   state.reviewMode = capabilities.reviewMode;
+  state.appleBankAsk = capabilities.appleBankAsk;
   state.snapshots = snapshots;
   const accounts = [...new Set(snapshots.map((row) => row.account))];
   $("account").replaceChildren(
@@ -490,5 +505,6 @@ window.localVault = {
   run,
   evidence,
   showView,
+  openConversation,
 };
 run(initialize);
