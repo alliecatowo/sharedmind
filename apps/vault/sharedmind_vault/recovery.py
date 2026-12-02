@@ -51,6 +51,16 @@ _BANK_SCHEMA = {
         "memory_bank_prune_after_snapshot_forget",
     ),
 }
+_PASS_SCHEMA = {
+    "table": ("compiler_passes", "compiler_pass_turns"),
+    "index": (
+        "compiler_passes_by_account",
+        "compiler_one_active_pass",
+        "compiler_pass_turns_by_node",
+        "compiler_proposals_by_turn",
+    ),
+    "trigger": ("compiler_pass_forget_account",),
+}
 _LEDGER_CHECKS = {
     "appearance_owner": """SELECT COUNT(*) FROM appearances a
         JOIN snapshots s ON s.id=a.snapshot JOIN versions v ON v.id=a.version
@@ -289,7 +299,9 @@ def _suggestion_turn_id(db, version, report, item):
     return turn["id"]
 
 
-def _verify_suggestions(db, counts, issues):
+def _verify_suggestions(db, counts, issues, has_passes):
+    from .suggestions import _EMPTY_PROGRESS
+
     issues["suggestion_batch_without_progress"] = db.execute(
         """SELECT COUNT(*) FROM compilations batch
         WHERE batch.rules GLOB ? AND NOT EXISTS (SELECT 1 FROM compilations progress
@@ -303,6 +315,17 @@ def _verify_suggestions(db, counts, issues):
     ):
         version = report["version"]
         progress = _json_object(report["outcome"])
+        if (
+            has_passes
+            and progress == _EMPTY_PROGRESS
+            and db.execute(
+                """SELECT 1 FROM proposals p JOIN compiler_pass_turns t
+               ON t.candidate=p.id WHERE p.version=? AND p.rules=? AND t.reason='proposed'
+               AND NOT EXISTS(SELECT 1 FROM compilations c WHERE c.version=p.version AND c.rules GLOB ?)""",
+                (version, _MODEL_EXCERPT, _BATCH_PREFIX + "*"),
+            ).fetchone()
+        ):
+            continue
         expected = progress.get("counts")
         after = progress.get("after")
         if (
@@ -440,11 +463,51 @@ def _verify_ledger(db, deep, counts, issues, version, has_banks):
         (OWNER_EXCERPT_VERSION, RULES_VERSION),
     ).fetchone()[0]
     _verify_originals(db, deep, counts, issues)
+    if version >= 5:
+        _verify_compiler_passes(db, counts, issues, deep)
     if deep:
         _verify_evidence(db, counts, issues)
-        _verify_suggestions(db, counts, issues)
+        _verify_suggestions(db, counts, issues, version >= 5)
     if has_banks:
         _verify_banks(db, deep, counts, issues)
+
+
+def _verify_compiler_passes(db, counts, issues, deep):
+    counts["compiler_passes"] = db.execute(
+        "SELECT COUNT(*) FROM compiler_passes"
+    ).fetchone()[0]
+    counts["compiler_pass_turns"] = db.execute(
+        "SELECT COUNT(*) FROM compiler_pass_turns WHERE reason IS NOT NULL"
+    ).fetchone()[0]
+    issues["compiler_pass_progress"] = db.execute(
+        """SELECT COUNT(*) FROM (SELECT r.id FROM compiler_passes r LEFT JOIN compiler_pass_turns t ON t.pass=r.id
+        GROUP BY r.id HAVING COUNT(t.position)!=r.planned OR MIN(t.position) IS NOT 0
+          OR MAX(t.position) IS NOT r.planned-1 OR r.conversations>r.planned
+          OR SUM(t.reason IS NULL)!=0 AND r.state='complete'
+          OR SUM(t.reason IS NULL)=0 AND r.state='ready'
+          OR MAX(CASE WHEN t.reason IS NOT NULL THEN t.position ELSE -1 END)
+             > MIN(CASE WHEN t.reason IS NULL THEN t.position ELSE r.planned END)
+          OR r.method!=? OR length(r.plan_sha256)!=64 OR r.plan_sha256 GLOB '*[^0-9a-f]*'
+          OR (r.last_issue IS NOT NULL AND (r.last_issue!='model_unavailable' OR r.failures=0))
+          OR NOT EXISTS(SELECT 1 FROM snapshots WHERE account=r.account))""",
+        (_MODEL_EXCERPT,),
+    ).fetchone()[0]
+    issues["compiler_pass_evidence"] = db.execute(
+        """SELECT COUNT(*) FROM compiler_pass_turns t JOIN compiler_passes r ON r.id=t.pass
+        LEFT JOIN nodes n ON n.id=t.node LEFT JOIN versions v ON v.id=n.version
+        LEFT JOIN proposals p ON p.id=t.candidate
+        WHERE (n.id IS NOT NULL AND (v.account IS NOT r.account OR n.speaker IS NOT 'user'
+              OR n.active!=1 OR n.visible!=1 OR v.provider IN ('markdown','claude-code')))
+           OR (t.reason IS NULL) != (t.macos IS NULL)
+           OR (t.candidate IS NOT NULL AND (t.reason IS NOT 'proposed' OR n.id IS NULL
+              OR p.version IS NOT n.version OR p.rules IS NOT r.method
+              OR CASE WHEN json_valid(p.source) THEN json_extract(p.source,'$.message_id') IS NOT n.node ELSE 1 END))
+           OR (t.reason='proposed' AND n.id IS NOT NULL AND t.candidate IS NULL)"""
+    ).fetchone()[0]
+    if deep:
+        counts["compiler_pass_proposal_refs"] = db.execute(
+            "SELECT COUNT(*) FROM compiler_pass_turns WHERE candidate IS NOT NULL"
+        ).fetchone()[0]
 
 
 def _snapshot_identity_index(db, version):
@@ -505,6 +568,10 @@ def verify_vault(db, *, deep=False):
             required.update(bank_schema)
         if version >= 3:
             required.add(("table", "review_history"))
+        if version >= 5:
+            required.update(
+                (kind, name) for kind, names in _PASS_SCHEMA.items() for name in names
+            )
         issues["required_schema"] = len(required - schema)
         hmac = db.execute("PRAGMA cipher_use_hmac").fetchone()
         if hmac is None or hmac[0] != "1":
