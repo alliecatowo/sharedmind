@@ -70,7 +70,7 @@ def arguments():
     )
     imp = sub.add_parser(
         "import",
-        help="Capture a full export ZIP or conversations JSON, then index its conversations.",
+        help="Capture an explicitly selected export or Markdown source, then index supported records.",
     )
     imp.add_argument("file", type=Path)
     imp.add_argument(
@@ -79,7 +79,9 @@ def arguments():
         help="Private label to distinguish source accounts.",
     )
     imp.add_argument(
-        "--provider", choices=("chatgpt", "claude", "gemini"), default="chatgpt"
+        "--provider",
+        choices=("chatgpt", "claude", "gemini", "markdown"),
+        default="chatgpt",
     )
     imp.add_argument(
         "--allow-multi-product",
@@ -113,9 +115,17 @@ def arguments():
     q.add_argument("--through-date", help="Last UTC calendar date of a source turn.")
     q.add_argument(
         "--role",
-        choices=("user", "assistant", "tool", "system", "developer", "activity"),
+        choices=(
+            "user",
+            "assistant",
+            "tool",
+            "system",
+            "developer",
+            "activity",
+            "note",
+        ),
     )
-    q.add_argument("--provider", choices=("chatgpt", "claude", "gemini"))
+    q.add_argument("--provider", choices=("chatgpt", "claude", "gemini", "markdown"))
     q.add_argument(
         "--at-snapshot",
         type=int,

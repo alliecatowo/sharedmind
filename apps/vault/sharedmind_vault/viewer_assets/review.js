@@ -50,13 +50,15 @@
     $("review-grant-note").textContent = enabled
       ? `Editing ${state.account} · until ${new Date(review.expires).toLocaleTimeString()}`
       : "";
-    $("compile-conversation").disabled =
-      !enabled || review.busy || !state.selectedVersion;
-    $("suggest-conversation").hidden = !state.appleBankAsk || !enabled || !state.selectedVersion;
-    $("suggest-conversation").disabled = !enabled || review.busy || !state.selectedVersion;
-    $("compile-context").textContent = state.selectedVersion
-      ? `Source: ${state.selectedTitle || "Untitled conversation"}`
-      : "Choose a source conversation to compile more previews.";
+    const canCompile = Boolean(enabled && state.selectedVersion && state.selectedProvider !== "markdown");
+    $("compile-conversation").disabled = review.busy || !canCompile;
+    $("suggest-conversation").hidden = !state.appleBankAsk || !canCompile;
+    $("suggest-conversation").disabled = review.busy || !canCompile;
+    $("compile-context").textContent = state.selectedProvider === "markdown"
+      ? "Propose an exact passage from the source note."
+      : state.selectedVersion
+        ? `Source: ${state.selectedTitle || "Untitled conversation"}`
+        : "Choose a source conversation to compile more previews.";
     $("bank-create-button").disabled = !enabled || review.busy;
     $("bank-create-name").disabled = !enabled || review.busy;
     $("account").disabled = review.busy;

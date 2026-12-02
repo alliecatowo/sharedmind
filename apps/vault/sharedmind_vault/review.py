@@ -178,7 +178,7 @@ def select_excerpt(db, account, ref, start, end, *, quote_sha256=None):
             not current
             or not evidence["visible"]
             or not evidence["active"]
-            or evidence["speaker"] not in ("user", "assistant", "activity")
+            or evidence["speaker"] not in ("user", "assistant", "activity", "note")
         ):
             raise VaultError(
                 "Choose a visible turn in a current conversation's active branch."

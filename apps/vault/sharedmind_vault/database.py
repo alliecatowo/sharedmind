@@ -13,7 +13,7 @@ from sqlcipher3 import dbapi2 as sql
 
 BLOCK = 1024 * 1024
 APPLICATION_ID = 0x534D5641
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _REVIEW_HISTORY = """
 CREATE TABLE review_history (
@@ -29,7 +29,7 @@ _SNAPSHOTS = """
 CREATE TABLE snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, provider TEXT NOT NULL DEFAULT 'chatgpt', digest TEXT NOT NULL, filename TEXT NOT NULL,
   byte_size INTEGER NOT NULL DEFAULT 0, imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  report TEXT NOT NULL DEFAULT '{}', UNIQUE(account,provider,digest)
+  report TEXT NOT NULL DEFAULT '{}', UNIQUE(account,provider,digest,filename)
 );
 """
 _VERSIONS = """
@@ -169,6 +169,7 @@ def open_vault(
                     if version == 1:
                         _upgrade_provider_tables(db)
                     _upgrade_review_history(db)
+                    _upgrade_markdown_identity(db)
         initialized = True
         yield db
     finally:
@@ -276,6 +277,48 @@ def _upgrade_review_history(db):
             FROM proposals WHERE reviewed_at IS NOT NULL
         """)
         db.execute("PRAGMA user_version=3")
+
+
+def _upgrade_markdown_identity(db):
+    """Allow byte-identical standalone notes with different explicit logical names."""
+    db.execute("PRAGMA foreign_keys=OFF")
+    db.execute("PRAGMA legacy_alter_table=ON")
+    try:
+        with write_transaction(db):
+            if db.execute("PRAGMA user_version").fetchone()[0] >= 4:
+                return
+            dependent = [
+                row[0]
+                for row in db.execute(
+                    "SELECT sql FROM sqlite_schema WHERE tbl_name='snapshots' AND type IN ('trigger','index') AND sql IS NOT NULL"
+                )
+            ]
+            high = db.execute(
+                "SELECT seq FROM sqlite_sequence WHERE name='snapshots'"
+            ).fetchone()
+            db.execute(
+                _SNAPSHOTS.replace(
+                    "CREATE TABLE snapshots", "CREATE TABLE next_snapshots", 1
+                )
+            )
+            db.execute("INSERT INTO next_snapshots SELECT * FROM snapshots")
+            db.execute("DROP TABLE snapshots")
+            db.execute("ALTER TABLE next_snapshots RENAME TO snapshots")
+            if high is not None:
+                db.execute(
+                    "UPDATE sqlite_sequence SET seq=MAX(seq,?) WHERE name='snapshots'",
+                    (high[0],),
+                )
+            for statement in dependent:
+                db.execute(statement)
+            if db.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                raise VaultError(
+                    "Could not upgrade the vault because a source reference is inconsistent."
+                )
+            db.execute("PRAGMA user_version=4")
+    finally:
+        db.execute("PRAGMA legacy_alter_table=OFF")
+        db.execute("PRAGMA foreign_keys=ON")
 
 
 class SnapshotReader(io.RawIOBase):

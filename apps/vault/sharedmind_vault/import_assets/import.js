@@ -12,7 +12,8 @@ const notice = document.querySelector("#session-status");
 const summary = document.querySelector("#batch-status");
 const list = document.querySelector("#file-list");
 const terminal = new Set(["complete", "error", "cancelled"]);
-const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const sleep = (milliseconds) =>
+  new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 let configuration;
 let files = [];
@@ -23,20 +24,34 @@ let stopped = false;
 let running = false;
 
 async function json(path, options) {
-  const response = await fetch(path, { cache: "no-store", credentials: "same-origin", ...options });
+  const response = await fetch(path, {
+    cache: "no-store",
+    credentials: "same-origin",
+    ...options,
+  });
   const body = await response.json();
-  if (!response.ok) throw new Error(body.error || "The local request did not complete.");
+  if (!response.ok)
+    throw new Error(body.error || "The local request did not complete.");
   return body;
 }
 
 function post(path, body) {
-  return json(path, body === undefined ? { method: "POST" } : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
+  return json(
+    path,
+    body === undefined
+      ? { method: "POST" }
+      : {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+  );
 }
 
 function sizeLabel(bytes) {
-  return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MiB` : `${Math.ceil(bytes / 1024)} KiB`;
+  return bytes >= 1048576
+    ? `${(bytes / 1048576).toFixed(1)} MiB`
+    : `${Math.ceil(bytes / 1024)} KiB`;
 }
 
 function element(tag, className, text) {
@@ -54,22 +69,52 @@ function fileRow(file) {
   progress.hidden = true;
   progress.setAttribute("aria-label", `Transfer progress for ${file.name}`);
   const status = element("p", "file-status");
-  item.append(element("p", "file-title", file.name), element("p", "file-size", sizeLabel(file.size)), progress, status);
+  item.append(
+    element("p", "file-title", file.name),
+    element("p", "file-size", sizeLabel(file.size)),
+    progress,
+    status,
+  );
   list.append(item);
   return { item, progress, status };
 }
 
 function syncSelection() {
+  const markdown = provider.value === "markdown";
+  picker.accept = markdown
+    ? ".md,.zip,text/markdown,application/zip"
+    : ".zip,.json,application/zip,application/json";
+  document.querySelector("#markdown-help").hidden = !markdown;
   files = Array.from(picker.files || []);
   mixed.checked = false;
-  mixedPanel.hidden = provider.value !== "gemini" || !files.some((file) => /\.zip$/i.test(file.name));
+  mixedPanel.hidden =
+    provider.value !== "gemini" ||
+    !files.some((file) => /\.zip$/i.test(file.name));
   list.replaceChildren();
   rows = files.map(fileRow);
-  const invalid = files.some((file) => file.size === 0 || file.size > configuration.maxBytes || !/\.(zip|json)$/i.test(file.name));
+  const allowed = markdown ? /\.(zip|md)$/i : /\.(zip|json)$/i;
+  const invalid = files.some(
+    (file) =>
+      file.size === 0 ||
+      file.size > configuration.maxBytes ||
+      !allowed.test(file.name),
+  );
   const tooMany = files.length > configuration.maxFiles;
-  confirm.disabled = !provider.value || files.length === 0 || invalid || tooMany;
-  confirm.textContent = files.length === 1 ? "Import 1 file" : files.length ? `Import ${files.length} files` : "Import files";
-  summary.textContent = invalid ? "Choose nonempty ZIP or JSON files within the size limit." : tooMany ? "Choose fewer files." : "";
+  confirm.disabled =
+    !provider.value || files.length === 0 || invalid || tooMany;
+  confirm.textContent =
+    files.length === 1
+      ? "Import 1 file"
+      : files.length
+        ? `Import ${files.length} files`
+        : "Import files";
+  summary.textContent = invalid
+    ? `Choose nonempty ${markdown ? "Markdown or notes ZIP" : "ZIP or JSON"} files within the size limit.`
+    : tooMany
+      ? "Choose fewer files."
+      : "";
+  document.querySelector("#limits").textContent =
+    `Choose up to ${configuration.maxFiles} files, up to ${Math.floor(configuration.maxBytes / 1048576)} MiB each.${markdown ? ` Each indexed note is limited to ${Math.floor(configuration.markdownMaxNoteBytes / 1048576)} MiB; larger originals remain captured.` : ""}`;
 }
 
 function setStatus(row, text, state = "") {
@@ -79,16 +124,23 @@ function setStatus(row, text, state = "") {
 
 function describeReceipt(row, receipt) {
   const report = receipt.report;
-  const banner = receipt.already_imported ? "Already imported" : "Saved to Vault";
-  setStatus(row, `${banner}. Snapshot ${receipt.snapshot}. ${report.conversations} conversations, ${report.nodes} turns.`, "complete");
+  const banner = receipt.already_imported
+    ? "Already imported"
+    : "Saved to Vault";
+  setStatus(
+    row,
+    `${banner}. Snapshot ${receipt.snapshot}. ${report.conversations} ${receipt.provider === "markdown" ? "notes" : "conversations"}, ${report.nodes} ${receipt.provider === "markdown" ? "source records" : "turns"}.`,
+    "complete",
+  );
   const details = element("details");
   details.append(element("summary", "", "Index coverage"));
   const facts = element("ul");
   const coverage = [
     `${report.fully_parsed_members ?? report.indexed_members ?? 0} files fully parsed of ${report.members ?? 1} captured`,
-    `${report.new_conversation_versions ?? 0} new conversation versions`,
+    `${report.new_conversation_versions ?? 0} new ${receipt.provider === "markdown" ? "note" : "conversation"} versions`,
   ];
-  for (const [reason, count] of Object.entries(report.issues || {})) coverage.push(`${reason.replaceAll("_", " ")} (${count})`);
+  for (const [reason, count] of Object.entries(report.issues || {}))
+    coverage.push(`${reason.replaceAll("_", " ")} (${count})`);
   for (const fact of coverage) facts.append(element("li", "", fact));
   details.append(facts);
   row.item.append(details);
@@ -101,7 +153,12 @@ async function reconcile(ticket) {
     try {
       const job = await json(`/api/status/${ticket.id}`);
       if (terminal.has(job.phase)) return job;
-      if (job.phase === "planned") return { phase: "error", error: "The transfer did not start. Select the file and confirm again." };
+      if (job.phase === "planned")
+        return {
+          phase: "error",
+          error:
+            "The transfer did not start. Select the file and confirm again.",
+        };
       failed = 0;
     } catch {
       failed += 1;
@@ -109,7 +166,11 @@ async function reconcile(ticket) {
     }
     await sleep(500);
   }
-  return { phase: "error", error: "Connection lost. Check your Vault snapshots for this file before retrying." };
+  return {
+    phase: "error",
+    error:
+      "Connection lost. Check your Vault snapshots for this file before retrying.",
+  };
 }
 
 function send(file, ticket, row) {
@@ -124,18 +185,32 @@ function send(file, ticket, row) {
     setStatus(row, "Transferring file to the local Vault…");
     xhr.upload.onprogress = (event) => {
       row.progress.value = event.loaded;
-      if (event.lengthComputable) setStatus(row, `Transferring ${sizeLabel(event.loaded)} of ${sizeLabel(file.size)}…`);
+      if (event.lengthComputable)
+        setStatus(
+          row,
+          `Transferring ${sizeLabel(event.loaded)} of ${sizeLabel(file.size)}…`,
+        );
     };
     xhr.upload.onload = () => {
       row.progress.removeAttribute("value");
       setStatus(row, "Indexing the encrypted snapshot…");
     };
     xhr.onload = () => {
-      if (xhr.response && terminal.has(xhr.response.phase)) resolve(xhr.response);
+      if (xhr.response && terminal.has(xhr.response.phase))
+        resolve(xhr.response);
       else if (xhr.status === 409) resolve(reconcile(ticket));
-      else resolve({ phase: "error", error: xhr.response?.error || "The local transfer did not complete. Check Vault snapshots before retrying." });
+      else
+        resolve({
+          phase: "error",
+          error:
+            xhr.response?.error ||
+            "The local transfer did not complete. Check Vault snapshots before retrying.",
+        });
     };
-    xhr.onerror = xhr.onabort = xhr.ontimeout = () => resolve(reconcile(ticket));
+    xhr.onerror =
+      xhr.onabort =
+      xhr.ontimeout =
+        () => resolve(reconcile(ticket));
     xhr.send(file);
   });
 }
@@ -145,12 +220,15 @@ cancel.addEventListener("click", async () => {
   cancel.disabled = true;
   const task = active;
   summary.textContent = "Cancelling unfinished files…";
-  await Promise.allSettled(tickets.map(async (ticket) => {
-    const job = await post(`/api/cancel/${ticket.id}`);
-    if (task?.ticket.id !== ticket.id) return;
-    if (job.phase === "receiving") task.xhr.abort();
-    if (job.phase === "committing") setStatus(task.row, "Finishing the Vault save…");
-  }));
+  await Promise.allSettled(
+    tickets.map(async (ticket) => {
+      const job = await post(`/api/cancel/${ticket.id}`);
+      if (task?.ticket.id !== ticket.id) return;
+      if (job.phase === "receiving") task.xhr.abort();
+      if (job.phase === "committing")
+        setStatus(task.row, "Finishing the Vault save…");
+    }),
+  );
 });
 
 form.addEventListener("submit", async (event) => {
@@ -187,12 +265,18 @@ form.addEventListener("submit", async (event) => {
         completed += 1;
         describeReceipt(row, job.receipt);
       } else {
-        setStatus(row, job.error || "Cancelled. This file was not saved.", job.phase);
+        setStatus(
+          row,
+          job.error || "Cancelled. This file was not saved.",
+          job.phase,
+        );
       }
     }
     summary.textContent = `${completed} of ${files.length} files are saved in this Vault.`;
   } catch (error) {
-    summary.textContent = error.message || "The local import did not complete. Check Vault snapshots.";
+    summary.textContent =
+      error.message ||
+      "The local import did not complete. Check Vault snapshots.";
   } finally {
     selection.disabled = false;
     confirm.disabled = false;
@@ -211,12 +295,14 @@ async function unlock() {
     if (secret) await post("/session", { secret });
     configuration = await json("/api/config");
     document.querySelector("#account").textContent = configuration.account;
-    document.querySelector("#limits").textContent = `Choose up to ${configuration.maxFiles} ZIP or JSON files, up to ${Math.floor(configuration.maxBytes / 1048576)} MiB each.`;
+    document.querySelector("#limits").textContent =
+      `Choose up to ${configuration.maxFiles} ZIP or JSON files, up to ${Math.floor(configuration.maxBytes / 1048576)} MiB each.`;
     notice.textContent = "";
     form.hidden = false;
     syncSelection();
   } catch {
-    notice.textContent = "This import session is locked. Open the private link from the terminal or restart the import command.";
+    notice.textContent =
+      "This import session is locked. Open the private link from the terminal or restart the import command.";
   }
 }
 
