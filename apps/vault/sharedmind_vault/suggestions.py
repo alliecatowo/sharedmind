@@ -21,6 +21,10 @@ from .query import evidence_ref
 
 _MAX_TURN = 1800
 _MAX_BATCH = 30
+# SQLite's text length stops at NUL. The byte cap bounds even imported control text.
+_BOUNDED_TURN = (
+    f"length(body)<={_MAX_TURN} AND length(CAST(body AS BLOB))<={4 * _MAX_TURN}"
+)
 _BOUNDARY = re.compile(r"(?<=[。？！])|(?<=[.!?])(?=\s)|[\r\n]+")
 # A zero-shot selector sometimes attributes other people's preferences to the owner.
 # Admit a deliberately narrow set of self-attribution forms independently of its prediction.
@@ -252,10 +256,10 @@ def suggest(db, account, version, *, limit=15, classify=_model, review_deadline=
     # Only an eligible and bounded author turn can enter Python with its text.
     rows = list(
         db.execute(
-            """SELECT id,node,speaker,active,visible,length(body)>? AS oversize,
-        CASE WHEN speaker='user' AND active=1 AND visible=1 AND length(body)<=? THEN body END AS body
+            f"""SELECT id,node,speaker,active,visible,NOT ({_BOUNDED_TURN}) AS oversize,
+        CASE WHEN speaker='user' AND active=1 AND visible=1 AND {_BOUNDED_TURN} THEN body END AS body
         FROM nodes WHERE version=? AND id>? ORDER BY id LIMIT ?""",
-            (_MAX_TURN, _MAX_TURN, version, previous["after"], limit + 1),
+            (version, previous["after"], limit + 1),
         )
     )
     if not rows:

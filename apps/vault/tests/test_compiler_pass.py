@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
-from sharedmind_vault import compiler_pass
+from sharedmind_vault import compiler_pass, database
 from sharedmind_vault.compiler import MODEL_EXCERPT_VERSION
 from sharedmind_vault.database import VaultError, forget_snapshot, open_vault
 from sharedmind_vault.demo import conversation
@@ -245,7 +245,9 @@ class CompilerPassTests(unittest.TestCase):
             self.assertEqual(len(packets), 2)
             with open_vault(self.path, _KEY) as other:
                 self.add(
-                    _OWNER, "Changing", [("user", "Je bois du thé bleu maintenant.")],
+                    _OWNER,
+                    "Changing",
+                    [("user", "Je bois du thé bleu maintenant.")],
                     db=other,
                 )
             return _selection(packets)
@@ -298,6 +300,40 @@ class CompilerPassTests(unittest.TestCase):
             {"proposed": 1},
         )
         self.assertEqual(compiler_pass.preview(self.db, _OWNER, spec)["turns"], 0)
+
+    def test_embedded_nul_cannot_hide_an_oversized_source_body(self):
+        _, version = self.add(
+            _OWNER, "Long imported turn", [("user", "Je bois du thé.\x00" + "x" * 8000)]
+        )
+        done = self.advance(self.start(self.selected(version)), classify=self.fail)
+        self.assertEqual(done["counts"], {"turn_too_long": 1})
+
+    def test_prior_vault_opens_in_review_and_preserves_the_captured_source(self):
+        earlier = self.root / "previous-release.smvault"
+        with (
+            patch.object(database, "SCHEMA_VERSION", 4),
+            open_vault(earlier, _KEY, create=True) as previous,
+        ):
+            snapshot, version = self.add(
+                _OWNER,
+                "Existing archive",
+                [("user", "Je bois du thé vert.")],
+                db=previous,
+            )
+            self.assertEqual(verify_vault(previous, deep=True)["schema_version"], 4)
+        copied = self.root / "restored.json"
+        with open_vault(earlier, _KEY) as review:
+            database.export_snapshot(review, snapshot, copied)
+            report = verify_vault(review, deep=True)
+            self.assertTrue(report["ok"], report)
+            self.assertEqual(report["schema_version"], database.SCHEMA_VERSION)
+            self.assertEqual(
+                compiler_pass.preview(review, _OWNER, self.selected(version))["turns"],
+                1,
+            )
+        self.assertEqual(
+            copied.read_bytes(), (self.root / "capture-1.json").read_bytes()
+        )
 
     def test_forgotten_source_is_never_sent_and_last_source_clears_pass_records(self):
         capture, removed = self.add(

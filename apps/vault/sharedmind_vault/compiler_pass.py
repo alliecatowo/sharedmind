@@ -10,7 +10,7 @@ from .code_transcripts import PROVIDER as CODE_PROVIDER
 from .compiler import MODEL_EXCERPT_VERSION
 from .database import VaultError, encode, write_transaction
 from .query import evidence_ref
-from .suggestions import _MAX_TURN, _MODEL_LABEL, _evaluate, _model, _store
+from .suggestions import _BOUNDED_TURN, _MODEL_LABEL, _evaluate, _model, _store
 
 MAX_CONVERSATIONS = 20
 MAX_TURNS = 120
@@ -236,9 +236,9 @@ def _pending(db, account, identifier):
         if item["excluded"] is None:
             # Authorized by this transaction's snapshot. Never load an oversized body.
             node = db.execute(
-                "SELECT id,node,speaker,active,visible,length(body)>? AS oversize, "
-                "CASE WHEN length(body)<=? THEN body END AS body FROM nodes WHERE id=?",
-                (_MAX_TURN, _MAX_TURN, item["node"]),
+                f"SELECT id,node,speaker,active,visible,NOT ({_BOUNDED_TURN}) AS oversize, "
+                f"CASE WHEN {_BOUNDED_TURN} THEN body END AS body FROM nodes WHERE id=?",
+                (item["node"],),
             ).fetchone()
             rows[item["node"]] = dict(node)
     return metadata, rows
