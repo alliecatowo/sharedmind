@@ -14,6 +14,8 @@ import simplejson
 
 from .attachments import attachment_coverage, coverage_member_names
 from .chatgpt import normalize_conversation
+from .code_transcripts import PROVIDER as CODE_PROVIDER
+from .code_transcripts import index_transcript, normalize_transcript
 from .database import BLOCK, SnapshotReader, VaultError, encode, write_transaction
 from .markdown_source import (
     index_notes,
@@ -64,6 +66,8 @@ def store_conversation(db, account, snapshot, member, ordinal, obj, report, prov
     ).hexdigest()
     if provider == "markdown":
         record = normalize_markdown(obj)
+    elif provider == CODE_PROVIDER:
+        record = normalize_transcript(obj)
     elif provider == "gemini":
         record = normalize_gemini(obj, digest)
         if record is None:
@@ -200,10 +204,23 @@ def _has_takeout_paths(entries):
 
 
 def _validate_capture_scope(data, provider, name, allow_multi_product):
+    suffix = PurePosixPath(name).suffix.casefold()
+    if provider == CODE_PROVIDER:
+        data.seek(0)
+        try:
+            if suffix != ".jsonl" or zipfile.is_zipfile(data):
+                raise VaultError("Choose a plain Claude Code session .jsonl file.")
+        finally:
+            data.seek(0)
+        return
+    if suffix == ".jsonl":
+        raise VaultError(
+            "Select --provider claude-code explicitly for a Claude Code session."
+        )
     if provider == "markdown":
         validate_markdown_scope(data, name)
         return
-    if PurePosixPath(name).suffix.casefold() == ".md":
+    if suffix == ".md":
         raise VaultError("Select --provider markdown explicitly for a Markdown note.")
     # Before plaintext member data is read, inspect the ZIP directory for scope.
     data.seek(0)
@@ -304,6 +321,20 @@ def index_snapshot(
     }
     names = []
     with _snapshot_reader(db, snapshot, size, checkpoint) as reader:
+        if provider == CODE_PROVIDER:
+            report["attachments"] = {"represented": 0, "ambiguous": 0, "unmatched": 0}
+            report["attachment_examples"] = {key: [] for key in report["attachments"]}
+            return index_transcript(
+                reader,
+                size,
+                name,
+                budget,
+                report,
+                lambda obj, member, ordinal: store_conversation(
+                    db, account, snapshot, member, ordinal, obj, report, provider
+                ),
+                report_issue,
+            )
         if provider == "markdown":
             return index_notes(
                 reader,
@@ -420,7 +451,9 @@ def import_file(
     allow_multi_product=False,
 ):
     if not source.is_file():
-        raise VaultError("Choose an export ZIP or provider JSON file.")
+        raise VaultError(
+            "Choose an export, Markdown note, or Claude Code session file."
+        )
     with source.open("rb") as data:
         return import_seekable(
             db,
@@ -452,7 +485,7 @@ def import_seekable(
             "Choose an account label of 1–100 characters and a positive indexing budget."
         )
     if provider not in PROVIDERS:
-        raise VaultError("Choose the chatgpt, claude, gemini, or markdown source.")
+        raise VaultError("Choose a supported source provider.")
     if allow_multi_product and provider != "gemini":
         raise VaultError("--allow-multi-product applies to Gemini Takeout ZIPs.")
     if checkpoint:
