@@ -6,7 +6,11 @@ const state = {
   offset: 0,
   mode: "recent",
   conversation: null,
+  selectedVersion: null,
+  selectedTitle: "",
+  reviewMode: false,
 };
+const evidenceRequests = new Map();
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = String(text);
@@ -17,7 +21,7 @@ function status(text, error = false) {
   $("status").textContent = text;
   $("status").classList.toggle("error", error);
 }
-async function request(path, body) {
+async function request(path, body, reviewToken) {
   const response = await fetch(path, {
     credentials: "same-origin",
     cache: "no-store",
@@ -25,12 +29,17 @@ async function request(path, body) {
     ...(body
       ? {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(reviewToken ? { "X-SharedMind-Review": reviewToken } : {}),
+          },
           body: JSON.stringify(body),
         }
       : {}),
   });
   const data = await response.json();
+  if (data.reviewExpired)
+    document.dispatchEvent(new Event("vault:review-expired"));
   if (!response.ok)
     throw new Error(data.error || "Unable to read this local record.");
   return data;
@@ -143,6 +152,7 @@ function renderSnapshots() {
   );
 }
 async function recent(reset = false) {
+  const account = state.account;
   if (reset) state.offset = 0;
   state.mode = "recent";
   state.conversation = null;
@@ -153,6 +163,7 @@ async function recent(reset = false) {
       offset: String(state.offset),
     }),
   );
+  if (account !== state.account) return;
   $("list-title").textContent = "Recent conversations";
   $("list-note").textContent =
     `Latest indexed versions · ${state.offset + 1}–${state.offset + conversations.length}`;
@@ -180,12 +191,14 @@ async function recent(reset = false) {
   status("Local vault ready. Search and browsing stay on this device.");
 }
 async function search() {
+  const account = state.account;
   state.mode = "search";
   state.conversation = null;
   $("paging").hidden = true;
   const { results } = await request(
     query("/api/search", { ...scope(), q: $("query").value }),
   );
+  if (account !== state.account) return;
   $("list-title").textContent = "Search results";
   $("list-note").textContent =
     `${results.length} matches shown · up to 50 · latest versions`;
@@ -203,13 +216,18 @@ async function search() {
   status("Search complete. Results are source text, not inferred memories.");
 }
 async function openConversation(version) {
+  const account = state.account;
   const { conversation } = await request(
     query("/api/conversation", {
       account: state.account,
       version: String(version),
     }),
   );
+  if (account !== state.account) return;
   state.conversation = conversation;
+  state.selectedVersion = version;
+  state.selectedTitle = conversation.title;
+  document.dispatchEvent(new Event("vault:source-selected"));
   state.mode = "conversation";
   renderConversation();
   status(
@@ -243,9 +261,26 @@ function renderConversation() {
       "No turns in this scope. Include alternate branches or hidden / system turns to inspect all indexed nodes.",
     );
 }
-async function evidence(ref) {
-  const { evidence: record } = await request(query("/api/evidence", { ref }));
-  $("evidence-title").textContent = record.title || "Source turn";
+async function evidence(ref, target = "evidence") {
+  const account = state.account;
+  const targetNode = $(target),
+    sequence = (evidenceRequests.get(target) || 0) + 1;
+  evidenceRequests.set(target, sequence);
+  const { evidence: record } = await request(
+    query("/api/evidence", { ref, account }),
+  );
+  if (
+    account !== state.account ||
+    !targetNode ||
+    $(target) !== targetNode ||
+    evidenceRequests.get(target) !== sequence
+  )
+    return;
+  if (target === "evidence")
+    $("evidence-title").textContent = record.title || "Source turn";
+  state.selectedVersion = record.version;
+  state.selectedTitle = record.title;
+  document.dispatchEvent(new Event("vault:source-selected"));
   const content = element("div", undefined, "evidence-content"),
     tags = element("div", undefined, "result-meta");
   flags(record, tags);
@@ -287,7 +322,7 @@ async function evidence(ref) {
   const source = element("div", undefined, "source-ref"),
     label = element("label", "Stable local source reference"),
     input = element("input");
-  input.id = "source-reference";
+  input.id = `${target}-source-reference`;
   input.readOnly = true;
   input.value = record.ref;
   label.htmlFor = input.id;
@@ -331,11 +366,22 @@ async function evidence(ref) {
     "quiet",
   );
   branch.type = "button";
-  branch.addEventListener("click", () =>
-    run(() => openConversation(record.version)),
-  );
+  branch.addEventListener("click", () => {
+    showView("archive");
+    run(() => openConversation(record.version));
+  });
   content.append(branch);
-  $("evidence").replaceChildren(content);
+  if (state.reviewMode && target === "evidence") {
+    const compile = element(
+      "button",
+      "Review candidates from this conversation",
+      "quiet",
+    );
+    compile.type = "button";
+    compile.addEventListener("click", () => showView("review"));
+    content.append(compile);
+  }
+  $(target).replaceChildren(content);
   status(
     "Source evidence opened. Imported content is displayed as plain text.",
   );
@@ -351,7 +397,11 @@ async function initialize() {
   const secret = location.hash.slice(1);
   history.replaceState(null, "", location.pathname);
   if (secret) await request("/session", { secret });
-  const { snapshots } = await request("/api/snapshots");
+  const [{ snapshots }, capabilities] = await Promise.all([
+    request("/api/snapshots"),
+    request("/api/capabilities"),
+  ]);
+  state.reviewMode = capabilities.reviewMode;
   state.snapshots = snapshots;
   const accounts = [...new Set(snapshots.map((row) => row.account))];
   $("account").replaceChildren(
@@ -371,6 +421,7 @@ async function initialize() {
   }
   state.account = accounts[0];
   renderSnapshots();
+  document.dispatchEvent(new Event("vault:ready"));
   await recent(true);
 }
 $("search-form").addEventListener("submit", (event) => {
@@ -379,13 +430,37 @@ $("search-form").addEventListener("submit", (event) => {
 });
 $("account").addEventListener("change", () => {
   state.account = $("account").value;
+  state.conversation = null;
+  state.selectedVersion = null;
+  state.selectedTitle = "";
+  $("results").replaceChildren(
+    element("p", "Open this account’s recent conversations.", "empty"),
+  );
   renderSnapshots();
   $("evidence-title").textContent = "Select a turn";
   $("evidence").replaceChildren(
     element("p", "Choose a source turn in this account.", "empty"),
   );
-  run(() => recent(true));
+  document.dispatchEvent(new Event("vault:account"));
+  if (!$("archive-view").hidden) run(() => recent(true));
 });
+function showView(view) {
+  const reviewing = view === "review";
+  document.body.classList.toggle("reviewing-view", reviewing);
+  if (reviewing) status(`Review candidates for ${state.account}.`);
+  $("archive-view").hidden = reviewing;
+  $("review-view").hidden = !reviewing;
+  $("archive-controls").hidden = reviewing;
+  for (const id of ["search-form", "archive-scope", "archive-scope-note"])
+    $(id).hidden = reviewing;
+  document.querySelector(".controls").classList.toggle("reviewing", reviewing);
+  $("archive-tab").setAttribute("aria-pressed", String(!reviewing));
+  $("review-tab").setAttribute("aria-pressed", String(reviewing));
+  document.dispatchEvent(new CustomEvent("vault:view", { detail: view }));
+  if (!reviewing && !state.conversation) run(() => recent(true));
+}
+$("archive-tab").addEventListener("click", () => showView("archive"));
+$("review-tab").addEventListener("click", () => showView("review"));
 $("recent").addEventListener("click", () => run(() => recent(true)));
 $("previous").addEventListener("click", () => {
   state.offset = Math.max(0, state.offset - 30);
@@ -406,4 +481,14 @@ $("theme").addEventListener("click", () => {
 });
 if (matchMedia("(prefers-color-scheme: dark)").matches)
   document.documentElement.dataset.theme = "dark";
+window.localVault = {
+  state,
+  request,
+  query,
+  element,
+  status,
+  run,
+  evidence,
+  showView,
+};
 run(initialize);

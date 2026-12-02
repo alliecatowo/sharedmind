@@ -5,17 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Local vault · SharedMind</title>
     <link rel="stylesheet" href="/viewer.css" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <script src="/viewer.js" defer></script>
+    <script src="/review.js" defer></script>
   </head>
   <body>
     <header class="topbar">
       <div class="brand">
-        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <svg viewBox="0 0 128 128" aria-hidden="true">
+          <rect class="mark-tile" width="128" height="128" rx="30" />
           <path
-            d="M17 9a8 8 0 1 0 0 14M15 9a8 8 0 1 1 0 14M10 16h12"
-            stroke="currentColor"
-            stroke-width="1.7"
-            stroke-linecap="round"
+            class="mark-first"
+            d="M28 63V50c0-12.2 9.8-22 22-22h22a13 13 0 0 1 0 26H58L42 68c-5.5 4.8-14 2.3-14-5Z"
+          />
+          <path
+            class="mark-second"
+            transform="rotate(180 64 64)"
+            d="M28 63V50c0-12.2 9.8-22 22-22h22a13 13 0 0 1 0 26H58L42 68c-5.5 4.8-14 2.3-14-5Z"
           /></svg
         ><span>SharedMind <span class="brand-sub">Local vault</span></span>
       </div>
@@ -26,21 +32,37 @@
     </header>
     <main>
       <section class="intro">
-        <p class="eyebrow">YOUR SOURCE ARCHIVE</p>
-        <h1>A record you can return to.</h1>
+        <h1>Local conversation vault</h1>
         <p>
-          Search your local conversation index and inspect the original turn and
-          branch. This viewer is read-only. Nothing is sent to SharedMind or an
-          AI provider.
+          Browse sources, review wording, and collect kept memories in named
+          banks. Everything stays on this device.
         </p>
       </section>
       <p id="status" role="status" class="status">Opening local vault…</p>
       <div id="workspace" hidden>
-        <section class="controls" aria-label="Local archive controls">
+        <div class="vault-toolbar">
+          <nav class="view-switcher" aria-label="Local vault views">
+            <button id="archive-tab" type="button" aria-pressed="true">
+              Source archive</button
+            ><button
+              id="review-tab"
+              type="button"
+              class="quiet"
+              aria-pressed="false"
+            >
+              Review and banks
+            </button>
+          </nav>
           <div class="account-field">
             <label for="account">Account label</label
             ><select id="account"></select>
           </div>
+        </div>
+        <section
+          class="controls"
+          id="archive-controls"
+          aria-label="Local archive controls"
+        >
           <form id="search-form">
             <label for="query">Search conversation text</label>
             <div class="search-row">
@@ -53,7 +75,7 @@
               /><button type="submit">Search locally</button>
             </div>
           </form>
-          <div class="scope">
+          <div class="scope" id="archive-scope">
             <label
               ><input id="alternates" type="checkbox" /> Include alternate
               branches</label
@@ -62,55 +84,189 @@
               system turns</label
             >
           </div>
-          <p class="fineprint">
+          <p class="fineprint" id="archive-scope-note">
             Search uses the latest indexed conversation version. Older versions
             remain available through their source references. Media,
             attachments, and unsupported content stay in the encrypted original
             archive; they are not all searchable.
           </p>
         </section>
-        <details class="snapshots">
-          <summary>Snapshot coverage <span id="snapshot-count"></span></summary>
-          <div id="snapshots" class="snapshot-grid"></div>
-        </details>
-        <div class="browser-grid">
-          <section class="panel archive-panel" aria-labelledby="list-title">
-            <div class="panel-heading">
-              <div>
-                <p class="eyebrow">EXPLORE</p>
-                <h2 id="list-title">Recent conversations</h2>
+        <div id="archive-view">
+          <details class="snapshots">
+            <summary>
+              Snapshot coverage <span id="snapshot-count"></span>
+            </summary>
+            <div id="snapshots" class="snapshot-grid"></div>
+          </details>
+          <div class="browser-grid">
+            <section class="panel archive-panel" aria-labelledby="list-title">
+              <div class="panel-heading">
+                <div>
+                  <h2 id="list-title">Recent conversations</h2>
+                </div>
+                <button type="button" id="recent" class="quiet">Recent</button>
               </div>
-              <button type="button" id="recent" class="quiet">Recent</button>
+              <p id="list-note" class="fineprint"></p>
+              <div id="results" class="results"></div>
+              <div id="paging" class="paging">
+                <button type="button" id="previous" class="quiet">Newer</button
+                ><button type="button" id="next" class="quiet">Earlier</button>
+              </div>
+            </section>
+            <section
+              class="panel evidence-panel"
+              aria-labelledby="evidence-title"
+            >
+              <div class="panel-heading">
+                <div>
+                  <h2 id="evidence-title">Select a turn</h2>
+                </div>
+              </div>
+              <div id="evidence">
+                <div class="empty">
+                  <span class="empty-mark" aria-hidden="true">↔</span>
+                  <h3>Every excerpt has a source.</h3>
+                  <p>
+                    Open a conversation or search result to inspect its exact
+                    wording, branch, and original mapping node.
+                  </p>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <section id="review-view" hidden aria-labelledby="review-heading">
+          <div class="review-intro">
+            <div>
+              <h2 id="review-heading">Review and memory banks</h2>
             </div>
-            <p id="list-note" class="fineprint"></p>
-            <div id="results" class="results"></div>
-            <div id="paging" class="paging">
-              <button type="button" id="previous" class="quiet">Newer</button
-              ><button type="button" id="next" class="quiet">Earlier</button>
+            <button id="find-conversation" class="quiet" type="button">
+              Find a conversation
+            </button>
+          </div>
+          <section class="review-access" aria-label="Local review permission">
+            <p id="review-mode-note"></p>
+            <form id="review-confirm-form" hidden>
+              <button id="review-confirm-button" type="submit" disabled>
+                Enable local review
+              </button>
+            </form>
+            <div id="review-granted" hidden>
+              <p id="review-grant-note"></p>
+              <button id="review-lock" class="quiet" type="button">
+                Lock local review
+              </button>
             </div>
           </section>
-          <section
-            class="panel evidence-panel"
-            aria-labelledby="evidence-title"
-          >
-            <div class="panel-heading">
-              <div>
-                <p class="eyebrow">SOURCE EVIDENCE</p>
-                <h2 id="evidence-title">Select a turn</h2>
-              </div>
+          <div class="review-toolbar">
+            <div>
+              <p id="compile-context" class="fineprint">
+                Select a conversation in the source archive to compile candidate
+                previews.
+              </p>
+              <button id="compile-conversation" type="button" disabled>
+                Compile selected conversation
+              </button>
             </div>
-            <div id="evidence">
-              <div class="empty">
-                <span class="empty-mark" aria-hidden="true">↔</span>
-                <h3>Every excerpt has a source.</h3>
-                <p>
-                  Open a conversation or search result to inspect its exact
-                  wording, branch, and original mapping node.
+            <div>
+              <label for="candidate-status">Review state</label
+              ><select id="candidate-status">
+                <option value="pending">Pending</option>
+                <option value="kept">Kept</option>
+                <option value="dismissed">Dismissed</option>
+              </select>
+            </div>
+          </div>
+          <div class="browser-grid review-grid">
+            <section class="panel" aria-labelledby="candidate-list-title">
+              <div class="panel-heading">
+                <h2 id="candidate-list-title">Candidate previews</h2>
+                <span id="candidate-page-note" class="fineprint"></span>
+              </div>
+              <div id="candidates" class="results"></div>
+              <div class="paging">
+                <button id="candidate-previous" class="quiet" type="button">
+                  Previous candidates</button
+                ><button id="candidate-next" class="quiet" type="button">
+                  Next candidates
+                </button>
+              </div>
+            </section>
+            <section
+              class="panel"
+              id="candidate-inspector"
+              aria-labelledby="candidate-title"
+            >
+              <div class="panel-heading">
+                <h2 id="candidate-title">Select a candidate</h2>
+                <div class="preview-navigation">
+                  <button
+                    id="preview-previous"
+                    aria-label="Previous preview"
+                    class="quiet"
+                    type="button"
+                    disabled
+                  >
+                    ←</button
+                  ><button
+                    id="preview-next"
+                    aria-label="Next preview"
+                    class="quiet"
+                    type="button"
+                    disabled
+                  >
+                    →
+                  </button>
+                </div>
+              </div>
+              <div id="candidate-detail">
+                <p class="empty">
+                  Choose an individual candidate to inspect its source and
+                  review its wording.
                 </p>
               </div>
+            </section>
+          </div>
+          <section class="panel bank-panel" aria-labelledby="banks-heading">
+            <div class="panel-heading">
+              <div>
+                <h2 id="banks-heading">Named memory banks</h2>
+              </div>
+            </div>
+            <div class="bank-controls">
+              <div>
+                <label for="bank-view">Inspect a named bank</label
+                ><select id="bank-view">
+                  <option value="">Choose a bank</option>
+                </select>
+              </div>
+              <form id="bank-create-form">
+                <label for="bank-create-name">Create an empty bank</label>
+                <div class="search-row">
+                  <input
+                    id="bank-create-name"
+                    maxlength="80"
+                    placeholder="For example, Everyday preferences"
+                    autocomplete="off"
+                  /><button id="bank-create-button" type="submit" disabled>
+                    Create bank
+                  </button>
+                </div>
+              </form>
+            </div>
+            <p id="bank-note" class="fineprint bank-note">
+              Choose a bank to inspect its currently kept entries.
+            </p>
+            <div id="bank-items" class="bank-items"></div>
+            <div class="paging">
+              <button id="bank-previous" class="quiet" type="button" disabled>
+                Previous bank entries</button
+              ><button id="bank-next" class="quiet" type="button" disabled>
+                Next bank entries
+              </button>
             </div>
           </section>
-        </div>
+        </section>
       </div>
       <footer>
         Encrypted archive · Local search · Owner access only

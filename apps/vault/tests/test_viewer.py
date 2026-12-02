@@ -9,7 +9,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from sharedmind_vault.viewer import SESSION_SECONDS, _VaultServer
+from sharedmind_vault.viewer import REVIEW_SECONDS, SESSION_SECONDS, _VaultServer
 
 
 class ViewerTests(unittest.TestCase):
@@ -31,7 +31,12 @@ class ViewerTests(unittest.TestCase):
                         "account": "Synthetic account",
                         "filename": "synthetic.json",
                         "report": {},
-                    }
+                    },
+                    {
+                        "account": "Other account",
+                        "filename": "other.json",
+                        "report": {},
+                    },
                 ],
             ),
             list_conversations=record(
@@ -49,7 +54,19 @@ class ViewerTests(unittest.TestCase):
                 {"body": "<script>PRIVATE SOURCE</script>", "raw": {"original": True}},
             ),
         )
-        self.server = _VaultServer(None, queries)
+        reviews = SimpleNamespace(
+            candidates=record("candidates", []),
+            compile_and_store=record("compile", {"counts": {"candidates": 1}}),
+            decide=record("decide", {"review": "kept"}),
+        )
+        banks = SimpleNamespace(
+            list_banks=record("banks", []),
+            list_bank_items=record("bank_items", []),
+            create_bank=record("create_bank", {"name": "Named bank"}),
+            add_to_bank=record("add_bank", {"added": True}),
+            remove_from_bank=record("remove_bank", {"removed": True}),
+        )
+        self.server = _VaultServer(None, queries, review_api=reviews, bank_api=banks)
         self.thread = threading.Thread(
             target=self.server.serve_forever,
             kwargs={"poll_interval": 0.01},
@@ -88,7 +105,7 @@ class ViewerTests(unittest.TestCase):
 
     def test_public_shell_has_no_secret_or_data_and_resources_are_local(self):
         secret = self.server.bootstrap.encode()
-        for path in ("/", "/viewer.js", "/viewer.css"):
+        for path in ("/", "/viewer.js", "/review.js", "/viewer.css", "/icon.svg"):
             status, headers, body = self.request(path)
             self.assertEqual(status, 200)
             self.assertEqual(headers["Cache-Control"], "no-store")
@@ -186,10 +203,20 @@ class ViewerTests(unittest.TestCase):
             self.request("/api/conversation?account=Owner&version=7")[0], 200
         )
         self.assertIn(("conversation", ("Owner", 7), {}), self.calls)
-        status, _, body = self.request("/api/evidence?ref=smvault%3Asynthetic")
+        status, _, body = self.request(
+            "/api/evidence?account=Owner&ref=smvault%3Av1/Owner/" + "a" * 64 + "/node"
+        )
         self.assertEqual(status, 200)
         self.assertEqual(
             json.loads(body)["evidence"]["body"], "<script>PRIVATE SOURCE</script>"
+        )
+        self.assertEqual(
+            self.request(
+                "/api/evidence?account=Owner&ref=smvault%3Av1/Other/"
+                + "a" * 64
+                + "/node"
+            )[0],
+            400,
         )
         for path in (
             "/api/conversations?limit=10000",
@@ -239,6 +266,234 @@ class ViewerTests(unittest.TestCase):
                 (400, 403),
             )
         self.unlock()
+
+    def confirm_review(self, account="Synthetic account"):
+        status, _, body = self.request(
+            "/api/review/confirm",
+            "POST",
+            {"account": account, "confirmation": account},
+            {"Origin": self.server.origin},
+        )
+        self.assertEqual(status, 200)
+        return json.loads(body)["reviewToken"]
+
+    def test_readonly_cannot_be_upgraded_by_any_http_review_request(self):
+        self.unlock()
+        self.assertFalse(json.loads(self.request("/api/capabilities")[2])["reviewMode"])
+        for path in (
+            "/api/review/confirm",
+            "/api/review/compile",
+            "/api/review/decide",
+            "/api/banks/create",
+            "/api/banks/add",
+            "/api/banks/remove",
+        ):
+            self.assertEqual(
+                self.request(
+                    path,
+                    "POST",
+                    {
+                        "account": "Synthetic account",
+                        "confirmation": "Synthetic account",
+                    },
+                    {"Origin": self.server.origin, "X-SharedMind-Review": "forged"},
+                )[0],
+                405,
+            )
+        self.assertEqual(self.calls, [])
+
+    def test_review_requires_separate_account_confirmation_cookie_origin_and_csrf(self):
+        self.server.review_mode = True
+        body = {"account": "Synthetic account", "version": 1}
+        self.assertEqual(
+            self.request(
+                "/api/review/compile", "POST", body, {"Origin": self.server.origin}
+            )[0],
+            401,
+        )
+        self.unlock()
+        self.assertEqual(
+            self.request(
+                "/api/review/compile", "POST", body, {"Origin": self.server.origin}
+            )[0],
+            403,
+        )
+        self.assertEqual(
+            self.request(
+                "/api/review/confirm",
+                "POST",
+                {"account": "Synthetic account", "confirmation": "wrong"},
+                {"Origin": self.server.origin},
+            )[0],
+            400,
+        )
+        token = self.confirm_review()
+        self.assertEqual(
+            self.request(
+                "/api/review/compile",
+                "POST",
+                body,
+                {"Origin": "https://evil.example", "X-SharedMind-Review": token},
+            )[0],
+            403,
+        )
+        self.assertEqual(
+            self.request(
+                "/api/review/compile",
+                "POST",
+                body,
+                {"Origin": self.server.origin, "X-SharedMind-Review": "wrong"},
+            )[0],
+            403,
+        )
+        self.assertEqual(
+            self.request(
+                "/api/review/compile",
+                "POST",
+                body,
+                {"Origin": self.server.origin, "X-SharedMind-Review": token},
+            )[0],
+            200,
+        )
+        self.assertIn(("compile", ("Synthetic account", 1), {}), self.calls)
+        self.assertEqual(
+            self.request(
+                "/api/review/compile",
+                "POST",
+                {**body, "account": "Other account"},
+                {"Origin": self.server.origin, "X-SharedMind-Review": token},
+            )[0],
+            403,
+        )
+        self.server.review_activated_at = time.monotonic() - REVIEW_SECONDS
+        self.assertEqual(
+            self.request(
+                "/api/review/compile",
+                "POST",
+                body,
+                {"Origin": self.server.origin, "X-SharedMind-Review": token},
+            )[0],
+            403,
+        )
+        second = self.confirm_review("Other account")
+        self.assertNotEqual(token, second)
+        self.assertEqual(
+            self.request(
+                "/api/review/compile",
+                "POST",
+                body,
+                {"Origin": self.server.origin, "X-SharedMind-Review": token},
+            )[0],
+            403,
+        )
+        headers = {"Origin": self.server.origin, "X-SharedMind-Review": second}
+        self.assertEqual(
+            self.request(
+                "/api/review/lock", "POST", {"account": "Other account"}, headers
+            )[0],
+            200,
+        )
+        self.assertEqual(
+            self.request(
+                "/api/review/compile",
+                "POST",
+                {"account": "Other account", "version": 1},
+                headers,
+            )[0],
+            403,
+        )
+
+    def test_candidate_bank_pagination_and_write_payloads_are_scoped_and_bounded(self):
+        self.server.review_mode = True
+        self.unlock()
+        token = self.confirm_review()
+        headers = {"Origin": self.server.origin, "X-SharedMind-Review": token}
+        self.assertEqual(
+            self.request(
+                "/api/candidates?account=Synthetic%20account&status=kept&limit=30&offset=60"
+            )[0],
+            200,
+        )
+        self.assertIn(
+            ("candidates", ("Synthetic account", "kept", 30, 60), {}), self.calls
+        )
+        self.assertEqual(
+            self.request(
+                "/api/bank-items?account=Synthetic%20account&name=Named&limit=30&offset=90"
+            )[0],
+            200,
+        )
+        self.assertIn(
+            ("bank_items", ("Synthetic account", "Named", 30, 90), {}), self.calls
+        )
+        self.assertEqual(
+            self.request(
+                "/api/review/decide",
+                "POST",
+                {
+                    "account": "Synthetic account",
+                    "candidate": "test",
+                    "decision": "kept",
+                    "title": "Reviewed",
+                    "text": "Exact reviewed text",
+                },
+                headers,
+            )[0],
+            200,
+        )
+        self.assertIn(
+            (
+                "decide",
+                (
+                    "Synthetic account",
+                    "test",
+                    "kept",
+                    "Reviewed",
+                    "Exact reviewed text",
+                ),
+                {},
+            ),
+            self.calls,
+        )
+        self.assertEqual(
+            self.request(
+                "/api/banks/add",
+                "POST",
+                {
+                    "account": "Synthetic account",
+                    "name": "Named bank",
+                    "candidate": "test",
+                },
+                headers,
+            )[0],
+            200,
+        )
+        self.assertIn(
+            ("add_bank", ("Synthetic account", "Named bank", "test"), {}), self.calls
+        )
+        for body in (
+            {"account": "Synthetic account", "version": True},
+            {"account": "Synthetic account", "version": 1, "unexpected": True},
+        ):
+            self.assertEqual(
+                self.request("/api/review/compile", "POST", body, headers)[0], 400
+            )
+        self.assertEqual(
+            self.request(
+                "/api/review/decide",
+                "POST",
+                {
+                    "account": "Synthetic account",
+                    "candidate": "test",
+                    "decision": "kept",
+                    "title": 1,
+                    "text": "text",
+                },
+                headers,
+            )[0],
+            400,
+        )
+        self.assertEqual(self.request("/api/candidates?account=x&limit=10000")[0], 400)
 
 
 if __name__ == "__main__":
