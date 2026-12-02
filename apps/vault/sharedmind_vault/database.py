@@ -102,7 +102,9 @@ def encode(value):
 
 
 @contextmanager
-def open_vault(path: Path, passphrase: str, *, create=False, readonly=False):
+def open_vault(
+    path: Path, passphrase: str, *, create=False, readonly=False, allow_legacy=False
+):
     path = path.expanduser()
     if create and readonly:
         raise VaultError("Cannot create a read-only vault.")
@@ -134,6 +136,13 @@ def open_vault(path: Path, passphrase: str, *, create=False, readonly=False):
         try:
             app = db.execute("PRAGMA application_id").fetchone()[0]
         except sql.DatabaseError as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 0xFF in (
+                sql.SQLITE_BUSY,
+                sql.SQLITE_LOCKED,
+            ):
+                raise VaultError(
+                    "The Vault is busy. Try again when writes have settled."
+                ) from exc
             raise VaultError(
                 "Could not unlock vault. Check the passphrase and file."
             ) from exc
@@ -152,13 +161,14 @@ def open_vault(path: Path, passphrase: str, *, create=False, readonly=False):
             if app != APPLICATION_ID or version not in (1, 2, SCHEMA_VERSION):
                 raise VaultError("This file is not a supported SharedMind local vault.")
             if version < SCHEMA_VERSION:
-                if readonly:
+                if readonly and not allow_legacy:
                     raise VaultError(
                         "Open this earlier vault with the snapshots command to upgrade it, then retry."
                     )
-                if version == 1:
-                    _upgrade_provider_tables(db)
-                _upgrade_review_history(db)
+                if not readonly:
+                    if version == 1:
+                        _upgrade_provider_tables(db)
+                    _upgrade_review_history(db)
         initialized = True
         yield db
     finally:

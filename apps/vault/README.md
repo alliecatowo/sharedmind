@@ -29,9 +29,24 @@ pnpm vault browse --review
 
 Choose a strong passphrase in the terminal. The default file is `~/.sharedmind-vault/personal.smvault`. To choose another file, insert `--vault /path/to/file.smvault` **before** the command. Each label separates a source account inside this owner-unlocked file. Anyone who unlocks the whole vault can read every label. Use a different encrypted file and passphrase for a separate owner.
 
-SQLCipher protects the original file, index, candidate ledger and banks together. The source export you downloaded and any JSON or ZIP you later export have their original plaintext format. Keep the passphrase and a backup of the closed encrypted vault. The app has no recovery key. For scripted runs, the explicit `--passphrase-stdin` option reads a line from standard input. Supply that line from a secret store. Avoid putting a personal passphrase in a command, environment file, or assistant configuration.
+SQLCipher protects the original file, index, candidate ledger and banks together. The source export you downloaded and any JSON or ZIP you later export have their original plaintext format. Keep the passphrase for each backup. The app has no recovery key. For scripted runs, the explicit `--passphrase-stdin` option reads a line from standard input. Supply that line from a secret store. Avoid putting a personal passphrase in a command, environment file, or assistant configuration.
 
 A tool or third party that receives released wording can retain a copy. On this Mac or another device with the private repository, `pnpm vault --help` lists every operation. After dependencies are installed, `uv run --offline --frozen --project apps/vault sharedmind-vault …` runs from the local cache.
+
+### Verify and back up a Vault
+
+```sh
+pnpm vault verify
+pnpm vault verify --deep
+pnpm vault backup /existing/private/folder/notebook-backup.smvault --new-passphrase
+pnpm vault --vault /existing/private/folder/notebook-backup.smvault verify --deep
+```
+
+`verify` checks SQLCipher page authentication, SQLite structure and foreign keys, required schema and search document records, source block layout, and review and bank records. `--deep` also streams every captured original, including empty files, and compares byte counts and SHA-256. It checks stored evidence offsets and fingerprints against the original indexed turns, and checks bank wording hashes. The JSON report gives counts and fixed issue codes. A failed check exits with status 1. Verification opens the Vault read-only and never repairs the file. [SQLCipher integrity documentation](https://www.zetetic.net/sqlcipher/sqlcipher-api/#cipher_integrity_check)
+
+`backup` takes a consistent snapshot of the live Vault and deeply verifies a separately encrypted copy before publishing it as one owner-only file. Choose a new filename in an existing directory on a filesystem that supports hard links. If a writer keeps the database busy, retry once writes settle. The copy includes the originals, indexes, review history and banks. Subsequent edits or deletions in either file are independent. Open a backup directly with `--vault PATH` and its passphrase. Both recovery commands also support older Vault schemas without upgrading the source. [SQLite Online Backup API](https://www.sqlite.org/backup.html)
+
+With `--new-passphrase`, the terminal prompts twice for the backup passphrase. Without that option, the same passphrase opens both files. Automation can opt into `backup PATH --new-passphrase-stdin`. Supply the new passphrase and its confirmation on two lines, following the source passphrase line if you also used the global `--passphrase-stdin` option. Supply them through a private pipe from a secret store.
 
 ## What an import captures
 
