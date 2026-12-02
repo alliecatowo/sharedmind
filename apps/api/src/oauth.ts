@@ -24,6 +24,7 @@ export const scopes = [
   "sharedmind:events",
 ];
 export type Principal = { userId: string; generation: string };
+export type AuthenticatedPrincipal = Principal & { tokenHash: string };
 export const tokenEndpointPath = "/oauth/token";
 const ttl = 30 * 86400;
 const chatCallback = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -164,7 +165,9 @@ export async function validateMcpToken(
   );
   if (!result) return null;
   const record = accessRecord(token, await hashOAuthToken(token), result);
-  return record && (await allowAccessToken(env.DB, record)) ? result : null;
+  return record && (await allowAccessToken(env.DB, record))
+    ? { ...result, props: { ...result.props, tokenHash: record.hash } }
+    : null;
 }
 
 function tokenEndpointError(

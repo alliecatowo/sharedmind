@@ -8,7 +8,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { OAuthResourceServer } from "@cloudflare/workers-oauth-provider";
 import { listBrokerTools, executeBrokerTool } from "./broker";
-import { scopes, validateMcpToken, type Principal } from "./oauth";
+import { scopes, validateMcpToken, type AuthenticatedPrincipal } from "./oauth";
 import type { Env } from "./env";
 import {
   EventListRequestSchema,
@@ -34,7 +34,7 @@ function publishedTool(tool: Tool) {
 }
 
 export function resourceServer(env: Env) {
-  return new OAuthResourceServer<Env, Principal>({
+  return new OAuthResourceServer<Env, AuthenticatedPrincipal>({
     requiredScopes: scopes,
     resourceMetadata: {
       resource: env.ORIGIN + "/mcp",
@@ -96,6 +96,7 @@ export function resourceServer(env: Env) {
             principal.userId,
             tool.name,
             request.params.arguments ?? {},
+            { generation: ctx.props.generation, tokenHash: ctx.props.tokenHash },
           );
         });
         const onEvent = (

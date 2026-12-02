@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MemoryImport } from "@/components/memory-import";
 import { SupportForm } from "@/components/support";
 import {
   Fingerprint,
@@ -31,13 +32,22 @@ export function Landing() {
               A thoughtful way to ask, coordinate, and understand each
               other—with your permission, through your existing assistants.
             </p>
-            <div className="hero-actions">
+            <div className="hero-actions flex-wrap items-center">
               <Button asChild size="lg">
                 <Link href="/register/">Connect your assistant</Link>
               </Button>
-              <Button asChild size="lg" variant="outline">
-                <Link href="/how-it-works/">See how it works</Link>
-              </Button>
+              <MemoryImport mode="download" triggerVariant="outline" />
+            </div>
+            <p className="mt-3 !text-sm">
+              Edit and download sample notes. No account needed.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm">
+              <Link className="text-link" href="/how-it-works/">
+                See how it works
+              </Link>
+              <Link className="text-link" href="/vault/">
+                Local Vault guide
+              </Link>
             </div>
             <div className="hero-note">
               <Fingerprint size={14} />
@@ -287,6 +297,14 @@ const legal = {
       [
         "Your memory library",
         "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. You can grant access to your connected assistant or to specific people, or attach an exact version to one exchange. The other participant and their connected assistant can read its title and text in that exchange. Source details remain visible only to you. Editing the wording clears grants and attachments.",
+      ],
+      [
+        "Memory access history",
+        "When SharedMind returns one note’s wording through a grant, it records the reading account, access scope, website or assistant channel, and time. Only the note owner can see this history. It covers up to 100 returns per note from the past 30 days while the note and reader account are retained. Wording and source details stay in the note. Whether a person saw the response is unknown.",
+      ],
+      [
+        "Plans you propose in an exchange",
+        "You can share a reviewed plan after a peer responds. SharedMind keeps the title, wording, and optional time encrypted. The participants can see the plan and its recorded decision while that exchange is available. Either participant can withdraw a proposed or confirmed plan.",
       ],
       [
         "Your local archive",

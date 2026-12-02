@@ -250,3 +250,91 @@ test("owner grants one reader, edits back to private, and confirms deletion", as
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBe(true);
 });
+
+test("access history shows UTC receipts and revokes an exchange attachment from the note", async ({ page }) => {
+  const conversationId = "fixture-exchange";
+  const attachmentId = "fixture-attachment";
+  const timestamp = "2026-12-01T23:20:17.123Z";
+  const historyPath = ownerPath + "/access-history";
+  const attachmentPath = "/api/conversations/" + conversationId + "/memory-attachments/" + attachmentId;
+  const memory: MemoryRecord = {
+    id: memoryId,
+    title,
+    text: initialText,
+    source: { kind: "import", label: "Private provenance fixture" },
+    createdAt,
+    updatedAt: createdAt,
+    expiresAt,
+    revision: "access-history-revision",
+    sharedConnectionIds: [chosen.id],
+    assistantAccess: true,
+  };
+  let readOccurred = false;
+  let attached = true;
+  let historyLoads = 0;
+  const mutations: string[] = [];
+  const peer = { displayName: chosen.displayName, handle: chosen.handle };
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === historyPath) {
+      historyLoads++;
+      return route.fulfill({ json: {
+        receipts: readOccurred ? [
+          { id: "exchange-receipt", scope: "exchange", channel: "assistant", peer, conversationId, returnedAt: timestamp },
+          { id: "shared-receipt", scope: "connection", channel: "website", peer, conversationId: null, returnedAt: timestamp },
+          { id: "own-receipt", scope: "owner_assistant", channel: "assistant", peer: null, conversationId: null, returnedAt: timestamp },
+        ] : [],
+        attachments: attached ? [{ id: attachmentId, conversationId, attachedAt: createdAt, peer }] : [],
+        nextAttachment: null,
+      } });
+    }
+    if (path === attachmentPath && route.request().method() === "DELETE") {
+      mutations.push(path);
+      attached = false;
+      return route.fulfill({ json: { ok: true } });
+    }
+    const response = {
+      "/api/auth/session": { user: { id: "fixture-owner", username: "synthetic_owner" } },
+      "/api/profile": { profile: {
+        userId: "fixture-owner", agentId: owner.agentId,
+        handle: owner.handle, displayName: owner.displayName, retentionDays: 30,
+      } },
+      "/api/memories": { memories: [summary(memory)] },
+      [ownerPath]: { memory },
+      "/api/connections": { connections: [chosen] },
+    }[path];
+    return route.fulfill(response ? { json: response } : { status: 404, json: { error: "No synthetic record." } });
+  });
+
+  await page.goto("/memories/");
+  await page.getByRole("button", { name: new RegExp(title) }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(initialText)).toBeVisible();
+  expect(historyLoads).toBe(0);
+  await dialog.getByRole("button", { name: "Access history", exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: "Access history", exact: true })).toBeVisible();
+  await expect(dialog.getByText(/No recorded wording reads/)).toBeVisible();
+  await expect(dialog.getByText(/Whether a person saw it is unknown/)).toBeVisible();
+  await expect(dialog.getByText("Private provenance fixture")).toHaveCount(0);
+  await expect(dialog.getByText(initialText)).toHaveCount(0);
+  await expect(dialog.getByRole("link", { name: "View exchange" })).toHaveAttribute("href", "/conversation/?id=" + conversationId);
+
+  readOccurred = true;
+  await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(dialog.getByText("Your connected assistant", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Connection share", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("One exchange", { exact: true })).toBeVisible();
+  await expect(dialog.locator("time[datetime='" + timestamp + "']")).toHaveCount(3);
+  await expect(dialog.locator("time[datetime='" + timestamp + "']").first()).toContainText("UTC");
+  await auditDialog(page);
+
+  await dialog.getByRole("button", { name: "Revoke attachment for Synthetic Peer" }).click();
+  await expect(dialog.getByText("This note has no active exchange attachments.")).toBeVisible();
+  await expect(dialog.getByText("One exchange", { exact: true })).toBeVisible();
+  expect(mutations).toEqual([attachmentPath]);
+  await dialog.getByRole("button", { name: "Manage assistant and connection access" }).click();
+  await expect(dialog.getByRole("checkbox", { name: /My connected assistant/ })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: /Synthetic Peer/ })).toBeChecked();
+  await dialog.getByRole("button", { name: "Access history and exchange attachments" }).click();
+  await expect(dialog.getByRole("heading", { name: "Access history", exact: true })).toBeVisible();
+});
