@@ -136,6 +136,12 @@ def main():
                     "CFBundleExecutable": "SharedMindVault",
                     "CFBundleIdentifier": IDENTIFIER,
                     "CFBundleIconFile": "Vault.icns",
+                    "CFBundleURLTypes": [
+                        {
+                            "CFBundleURLName": IDENTIFIER,
+                            "CFBundleURLSchemes": ["sharedmind-vault"],
+                        }
+                    ],
                     "CFBundleVersion": version,
                     "CFBundleShortVersionString": version,
                     "NSHighResolutionCapable": True,

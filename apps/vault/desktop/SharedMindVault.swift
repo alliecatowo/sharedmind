@@ -262,7 +262,11 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
     @StateObject private var launcher = Launcher()
     var body: some Scene {
         Window("SharedMind Vault", id: "vault") {
-            VaultWindow(app: launcher).onAppear { ApplicationDelegate.launcher = launcher }
+            VaultWindow(app: launcher)
+                .onAppear { ApplicationDelegate.launcher = launcher }
+                .onOpenURL { url in
+                    if url.absoluteString == "sharedmind-vault://demo" { launcher.start(demo: true) }
+                }
         }.windowResizability(.contentSize)
     }
 }

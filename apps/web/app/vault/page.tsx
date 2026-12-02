@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { Archive, FileSearch, NotebookPen } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { CopyButton, Footer, Header } from "@/components/shared";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -19,7 +20,12 @@ export default function VaultGuide() {
         <Card>
           <CardHeader><CardTitle>Open the sample notebook</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <p>From your SharedMind checkout with <code>uv</code> installed, run this command. It opens a temporary local vault with two fictional chats.</p>
+            <p>Open the fictional notebook on your Mac, or use the command below from your private SharedMind checkout with <code>uv</code> installed.</p>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild><a href="sharedmind-vault://demo">Open Mac demo</a></Button>
+              <Button asChild variant="outline"><a href="https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.2.0">Private alpha download</a></Button>
+            </div>
+            <p className="text-sm text-muted-foreground">The packaged Mac app includes its runtime. This build uses a local ad-hoc signature and was tested on Apple Silicon with macOS 27.</p>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted p-4">
               <code>pnpm vault:demo</code><CopyButton text="pnpm vault:demo" label="Copy demo command" />
             </div>
