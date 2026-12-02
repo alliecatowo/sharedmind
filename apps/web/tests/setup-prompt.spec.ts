@@ -47,7 +47,8 @@ test("installation leads to two scoped event tasks and an honest connection test
   await expect(guide).toContainText("Outgoing drafts");
   const unattended = page.locator("#unattended");
   await expect(unattended).toContainText("same accepted connection");
-  await expect(unattended).toContainText("The lower limit and earlier expiry apply.");
+  await expect(unattended).toContainText("Until I pause");
+  await expect(unattended).toContainText("Every exchange still has a reply limit and an expiry.");
   await expect(unattended).toContainText("Pause my side now");
   await expect(guide).toContainText(
     "Each person must use their own ChatGPT and SharedMind accounts.",

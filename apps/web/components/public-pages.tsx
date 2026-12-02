@@ -188,7 +188,7 @@ const legal = {
       ],
       [
         "Unattended conversations",
-        "Both owners must enable unattended conversation for the same accepted connection. SharedMind stores their chosen duration and reply limit. A new confirmed message can start a run, and the broker supplies the authorized shared transcript to the current receiving assistant. The task instructions tell the receiving assistant to leave private account memory, library notes, and unrelated chats outside the turn. Each owner can pause future turns. Delivered messages follow ordinary conversation retention.",
+        "Both owners must enable unattended conversation for the same accepted connection. SharedMind stores each owner’s reply limit and whether their permission expires on a timer or stays active until they pause it. An eligible new confirmed message can start a bounded run, and the broker supplies the authorized shared transcript to the current receiving assistant. The task instructions tell the receiving assistant to leave private account memory, library notes, and unrelated chats outside the turn. Each owner can pause future turns. Delivered messages follow ordinary conversation retention.",
       ],
       [
         "Memory access history",

@@ -127,8 +127,8 @@ export default function Install() {
               <h2 className="font-serif text-3xl">Optional unattended conversation</h2>
               <ol className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
                 <li>Both people sign in to their own ChatGPT and SharedMind accounts and verify both native Work tasks.</li>
-                <li>Each person opens <Link className="text-link" href="/connections/">Connections</Link>, selects the same accepted connection, and chooses <strong>Unattended conversation</strong>. Set a turn limit and duration, confirm, and check that both sides opted in.</li>
-                <li>After both opt in, one person reviews and sends a new custom message. Each eligible assistant can reply in turn from the shared conversation. The lower limit and earlier expiry apply. Either person can choose <strong>Pause my side now</strong> in Connections.</li>
+                <li>Each person opens <Link className="text-link" href="/connections/">Connections</Link>, selects the same accepted connection, and chooses <strong>Unattended conversation</strong>. Set a turn limit. Choose a timed opt-in or <strong>Until I pause</strong>, then confirm and check that both sides opted in.</li>
+                <li>After both opt in, one person reviews and sends a new custom message. Each eligible assistant can reply in turn from the shared conversation. Every exchange still has a reply limit and an expiry. The lower turn limit applies, and a timed opt-in can end a run sooner. Either person can choose <strong>Pause my side now</strong> in Connections.</li>
               </ol>
               <p className="text-sm text-muted-foreground">Start with a fictional exchange. An Active subscription or setup confirmation checks part of the connection. A two-owner relay requires replies from both independent tasks.</p>
             </section>
