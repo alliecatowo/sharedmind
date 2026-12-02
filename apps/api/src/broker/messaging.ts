@@ -5,6 +5,8 @@ import {
   type approval, type approvalDecision, type detail, type humanRequestInput, type message, type receipt, type requestInput,
   type responseInput, type summary, type topic,
 } from './contracts';
+import { channelRetry, getChannelContext, recordChannelStep, startUnattendedRunStatements, type ChannelTurn, type channelTurnInput } from './unattended';
+import type { AssistantReadProof } from './memory-access';
 import { decrypt, encrypt, fingerprint } from './crypto';
 import { activeRelationship, audit, currentPolicy, date, openStates, replyStates, requireRecord, seconds, type BrokerEnv } from './db';
 import { expireLocalReplyGrants, localApprovalActive, localReplyGrantActive, readLocalReplyGrant, type LocalReplyGrant } from './local-reply-grants';
@@ -145,10 +147,11 @@ export async function getMessage(env: BrokerEnv, userId: string, messageId: stri
     WHERE m.id = ?3 AND c.retention_at > ?1 AND ?2 IN (c.requester_user_id, c.recipient_user_id) AND ${canReadContent}
   `).bind(now, userId, messageId).first<MessageRow>(), 'Message');
   const message = await presentMessage(env, row);
+  const unattended = await getChannelContext(env,userId,messageId);
   const conversation = requireRecord(await env.DB.prepare(`
     ${conversationSelect} AND c.id = ?3 AND ${canReadContent}
   `).bind(seconds(), userId, row.conversation_id).first<ConversationRow>(), 'Message');
-  return { message, conversation: presentConversation(conversation, userId, now), kind: conversation.kind };
+  return { message, conversation: presentConversation(conversation, userId, now), kind: conversation.kind, unattended };
 }
 
 export async function listInbox(env: BrokerEnv, userId: string) {
@@ -207,7 +210,7 @@ async function dispatch(env: BrokerEnv, id: string) {
   }
 }
 
-export async function sendRequest(env: BrokerEnv, userId: string, input: RequestInput) {
+export async function sendRequest(env: BrokerEnv, userId: string, input: RequestInput, turn?: ChannelTurn) {
   const requestFormat = 'question' in input ? 'custom' : 'standard';
   const question = 'question' in input ? input.question : approvedQuestions[input.topic];
   assertShareable(question);
@@ -255,6 +258,7 @@ export async function sendRequest(env: BrokerEnv, userId: string, input: Request
     `).bind(messageId, ciphertext, now, id),
     outbox(env, eventId, 'message.received', 'recipient_user_id', messageId, now),
     audit(env, userId, 'message.sent', id, now),
+    ...(turn ? [recordChannelStep(env,turn,messageId)] : requestFormat === 'custom' ? startUnattendedRunStatements(env,id,messageId) : []),
   ]);
   if (!result[0]?.meta.changes) {
     const duplicate = await requestRetry(env, userId, input.idempotencyKey, requestHash);
@@ -359,7 +363,7 @@ function responseContent(row: ConversationRow, input: ResponseInput): { text: st
   return { text: input.answer, nextState: 'awaiting_approval', policy: row.policy_mode };
 }
 
-export async function submitResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant) {
+export async function submitResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant, turn?: ChannelTurn) {
   if (localGrant && (
     localGrant.owner_user_id !== userId || localGrant.conversation_id !== input.conversationId
     || input.decision !== 'respond' || !input.answer || input.preferenceOption
@@ -374,7 +378,11 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   ]);
   const retry = await responseRetry(env, row, input, contentHash);
   if (retry) return retry;
-  const { text, nextState, policy } = responseContent(row, input);
+  // Unattended replies are limited to the shared thread. Their separate mutual
+  // authorization is checked by recordChannelStep in the same write transaction.
+  const { text, nextState, policy } = turn && input.answer
+    ? { text: input.answer, nextState: 'responded' as const, policy: null }
+    : responseContent(row, input);
   const operationId = crypto.randomUUID();
   const eventId = crypto.randomUUID();
   const ciphertext = await encrypt(env.CONTENT_KEY, operationId, text);
@@ -409,6 +417,7 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   const statements = [update, effect, audit(env, userId, action, row.id, now)];
   const needsEvent = nextState !== 'awaiting_approval' && row.kind === 'exchange';
   if (needsEvent) statements.push(outbox(env, eventId, 'response.received', 'requester_user_id', operationId, now));
+  if (turn) statements.push(recordChannelStep(env,turn,operationId));
   const [write] = await env.DB.batch(statements);
   if (!write?.meta.changes) {
     if (localGrant) await readLocalReplyGrant(env, localGrant.accessHash);
@@ -420,6 +429,31 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   }
   if (needsEvent) await dispatch(env, eventId);
   return receiptFor(env, row.id, 'response');
+}
+
+export async function postChannelTurn(env: BrokerEnv, owner: string, input: z.infer<typeof channelTurnInput>, oauth?: AssistantReadProof) {
+  if (!oauth) throw new BrokerError(403, 'authorization_required', 'A connected assistant is required.');
+  assertShareable(input.text);
+  const turn: ChannelTurn = { parentId: input.messageId, finish: input.finish, owner, oauth };
+  const received = await getMessage(env,owner,input.messageId);
+  const retry = await channelRetry(env,turn,input.text);
+  if (retry) return retry;
+  if (!received.unattended?.canReply) throw new BrokerError(409, 'channel_inactive', 'This message has no available unattended turn.');
+  const idempotencyKey = 'channel-' + input.messageId;
+  try {
+    const result = received.message.kind === 'request'
+      ? await submitResponse(env,owner,{ conversationId: received.conversation.id, idempotencyKey, decision: 'respond', answer: input.text },undefined,turn)
+      : await sendRequest(env,owner,{ agentId: received.conversation.peer.agentId, topic: received.conversation.topic, question: input.text, idempotencyKey },turn);
+    const committed = await channelRetry(env,turn,input.text);
+    if (!committed || result.messageId !== committed.messageId) throw new BrokerError(409, 'channel_turn_taken', 'The exchange already has a different reply.');
+    return committed;
+  } catch (error) {
+    const committed = await channelRetry(env,turn,input.text);
+    if (committed) return committed;
+    if (error instanceof Error && /unattended_steps/.test(error.message + String(error.cause)))
+      throw new BrokerError(409, 'channel_inactive', 'The channel changed before the message could be sent.');
+    throw error;
+  }
 }
 
 type ApprovalRow = {

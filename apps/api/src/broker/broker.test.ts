@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
 import { sqliteBinding } from '../sqlite-test-binding';
 import { acceptInvitation, createInvitation, getAgentStatus, getProfile, revokeConnection, setProfile, updatePolicy } from './account';
+import { getChannelSettings, setChannelSettings } from './unattended';
+import { postChannelTurn } from './messaging';
 import { decrypt, encrypt } from './crypto';
 import { userText } from './contracts';
 import { createBrokerRoutes, executeBrokerTool, listBrokerTools } from './index';
@@ -32,7 +34,7 @@ let connectionId: string;
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0010_local_reply.sql']) {
+  for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0010_local_reply.sql', '0006_oauth_token_ledger.sql', '0016_unattended_channels.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = { ORIGIN: 'https://sharedmind.example', DB: sqliteBinding(db), QUEUE: { send: queue }, CONTENT_KEY: btoa('T'.repeat(32)) } as unknown as Env;
@@ -247,7 +249,7 @@ describe('interfaces and encrypted records', () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ profile: { handle: 'alice' } });
     expect(result.headers.get('cache-control')).toBe('no-store');
-    expect(listBrokerTools()).toHaveLength(19);
+    expect(listBrokerTools()).toHaveLength(20);
     expect(listBrokerTools().every((tool) => tool.inputSchema.type === 'object' && tool.outputSchema?.type === 'object')).toBe(true);
     expect(listBrokerTools().find(({ name }) => name === 'send_message')?.annotations).toMatchObject({
       readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
@@ -415,4 +417,79 @@ describe('read-only search and fetch compatibility', () => {
     const result = await executeBrokerTool(limited, 'alice', 'search', { query: 'recent food' });
     expect((result.structuredContent?.results as unknown[])).toHaveLength(20);
   });
+});
+
+describe('mutually authorized unattended channels', () => {
+  const proofs = {
+    alice: {generation:'alice-grant',tokenHash:'a'.repeat(64)},
+    bob: {generation:'bob-grant',tokenHash:'b'.repeat(64)},
+  };
+  beforeEach(() => {
+    for (const owner of ['alice','bob'] as const) {
+      const { generation, tokenHash } = proofs[owner];
+      db.prepare('INSERT INTO auth_session(id,token_hash,user_id,expires_at) VALUES(?,?,?,unixepoch()+3600)')
+        .run(owner+'-session',owner+'-cookie',owner);
+      db.prepare('INSERT INTO oauth_binding(user_id,generation,expires_at) VALUES(?,?,unixepoch()+3600)').run(owner,generation);
+      db.prepare(`INSERT INTO oauth_token_ledger(token_hash,user_id,generation,provider_grant_id,client_id,kind,expires_at)
+        VALUES(?,?,?,'fixture-grant','fixture-client','access',unixepoch()+3600)`).run(tokenHash,owner,generation);
+    }
+  });
+  const enable = (owner: 'alice'|'bob') => setChannelSettings(env,owner,owner+'-session',connectionId,
+    {enabled:true,maxTurns:owner==='alice'?8:4,durationHours:1});
+  const start = (key: string) => sendRequest(env,'alice',{agentId:bobAgentId,topic:'other',idempotencyKey:key,question:'Let’s pick a name for a fictional moon.'});
+  const reply = (owner: 'alice'|'bob', messageId: string, text: string, finish=false) =>
+    postChannelTurn(env,owner,{messageId,text,finish},proofs[owner]);
+
+  it('requires both owners and starts only on a new, released custom message', async () => {
+    expect(await getChannelSettings(env,'alice',connectionId)).toMatchObject({enabled:false,peerEnabled:false,active:false});
+    await expect(setChannelSettings(env,'bob','alice-session',connectionId,{enabled:true,maxTurns:4,durationHours:1})).rejects.toMatchObject({status:403});
+    await enable('alice');
+    const old = await start('one-owner-only');
+    await enable('bob');
+    expect((await getMessage(env,'bob',old.messageId!)).unattended).toBeNull();
+    const preset = await sendRequest(env,'alice',{agentId:bobAgentId,topic:'food',idempotencyKey:'preset-unchanged'});
+    expect((await getMessage(env,'bob',preset.messageId!)).unattended).toBeNull();
+    const fresh = await start('two-owners-opted');
+    expect((await getMessage(env,'bob',fresh.messageId!)).unattended).toMatchObject({canReply:true,remainingTurns:4});
+    await expect(reply('alice',fresh.messageId!,'Out of turn')).rejects.toMatchObject({code:'channel_inactive'});
+    await expect(getMessage(env,'casey',fresh.messageId!)).rejects.toMatchObject({status:404});
+  });
+
+  it('alternates events and speakers, deduplicates a retry, and stops at the smaller budget', async () => {
+    await enable('alice'); await enable('bob');
+    const initial = await start('lunar-writers');
+    const [first, duplicate] = await Promise.all([reply('bob',initial.messageId!,'How about Lumen?'),reply('bob',initial.messageId!,'How about Lumen?')]);
+    expect(first).toEqual(duplicate);
+    await expect(reply('bob',initial.messageId!,'Another answer')).rejects.toMatchObject({code:'channel_turn_taken'});
+    const second = await reply('alice',first.messageId,'Lumen sounds good. What color?');
+    const third = await reply('bob',second.messageId,'Pale blue.');
+    const transcript = (await getMessage(env,'alice',third.messageId)).unattended!;
+    expect(transcript.transcript.map(row=>row.speaker)).toEqual(['you','peer','you','peer']);
+    expect(transcript.remainingTurns).toBe(1);
+    const last = await reply('alice',third.messageId,'Pale blue it is.');
+    expect((await getMessage(env,'bob',last.messageId)).unattended).toMatchObject({canReply:false,remainingTurns:0});
+    await expect(reply('bob',last.messageId,'One too many')).rejects.toMatchObject({code:'channel_inactive'});
+    expect(db.prepare('SELECT event_type FROM outbox_events ORDER BY rowid').all().map(row=>row.event_type))
+      .toEqual(['message.received','response.received','message.received','response.received','message.received']);
+    expect(db.prepare('SELECT COUNT(*) AS n FROM approvals').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM unattended_runs').get()?.n).toBe(1);
+  });
+
+  it('honors finishing, pause and re-enable, expiry, and a revoked token', async () => {
+    await enable('alice'); await enable('bob');
+    const closed = await start('finished-run');
+    const closing = await reply('bob',closed.messageId!,'We’re done here.',true);
+    expect((await getMessage(env,'alice',closing.messageId)).unattended?.canReply).toBe(false);
+    const paused = await start('paused-run');
+    await setChannelSettings(env,'alice','alice-session',connectionId,{enabled:false});
+    await enable('alice');
+    expect((await getMessage(env,'bob',paused.messageId!)).unattended?.canReply).toBe(false);
+    const fresh = await start('fresh-after-pause');
+    db.prepare("UPDATE oauth_token_ledger SET revoked_at=unixepoch() WHERE user_id='bob'").run();
+    await expect(reply('bob',fresh.messageId!,'Should stay private.')).rejects.toMatchObject({code:'channel_inactive'});
+    expect((await getConversation(env,'alice',fresh.conversationId)).messages).toHaveLength(1);
+    db.prepare('UPDATE unattended_runs SET expires_at=unixepoch()-1 WHERE id=?').run(fresh.conversationId);
+    expect((await getMessage(env,'bob',fresh.messageId!)).unattended?.canReply).toBe(false);
+  });
+
 });
