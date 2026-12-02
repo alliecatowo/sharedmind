@@ -634,6 +634,83 @@ function activeAssistant(userId: string) {
   return proof;
 }
 
+function activeSession(userId: string) {
+  const id = crypto.randomUUID();
+  db.prepare('INSERT INTO auth_session (id,user_id,token_hash,expires_at) VALUES (?,?,?,unixepoch()+3600)')
+    .run(id, userId, `fixture-${id}`);
+  return id;
+}
+
+function atNextPrimaryBatch(action: () => void) {
+  const batch = env.DB.batch.bind(env.DB);
+  return vi.spyOn(env.DB, 'batch').mockImplementationOnce(async statements => {
+    action();
+    return batch(statements);
+  });
+}
+
+it.each(['my assistant', 'peer assistant', 'exchange assistant', 'peer website', 'exchange website'] as const)(
+  'does not return a title after authorizing a stale %s credential', async (scope) => {
+    const app = testApp();
+    const { memory } = await createMemory(env, 'alice', imported);
+    const conversationId = await exchange('title-fence');
+    const base = exchangePath(conversationId);
+    await attachNote(app, base, memory);
+    await replaceMemoryShares(env, 'alice', memory.id, {
+      assistantAccess: true, connectionIds: [connectionId], revision: memory.revision,
+    });
+    if (scope.endsWith('website')) {
+      const sessionId = activeSession('bob');
+      const path = scope === 'exchange website' ? base : '/connections/' + connectionId + '/shared-memories';
+      const fence = atNextPrimaryBatch(() => db.prepare('DELETE FROM auth_session WHERE id=?').run(sessionId));
+      const response = await app.request('/api' + path, {
+        headers: { 'X-Test-User': 'bob', 'X-Test-Session': sessionId },
+      }, env);
+      fence.mockRestore();
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain(memory.title);
+    } else {
+      const actor = scope === 'my assistant' ? 'alice' : 'bob';
+      const proof = activeAssistant(actor);
+      const [tool, input] = scope === 'my assistant' ? ['get_my_memories', {}]
+        : scope === 'peer assistant' ? ['get_shared_memories', { connectionId }]
+          : ['get_exchange_memories', { conversationId }];
+      const fence = atNextPrimaryBatch(() => {
+        db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch() WHERE token_hash=?').run(proof.tokenHash);
+      });
+      const response = await executeBrokerTool(env, actor, tool!, input, proof);
+      fence.mockRestore();
+      expect(response.isError).toBe(true);
+      expect(JSON.stringify(response)).not.toContain(memory.title);
+    }
+    expect(receiptCount(memory.id)).toBe(0);
+  },
+);
+
+it.each(['library', 'exchange'])('requires the owner browser session at the %s grant write', async (scope) => {
+  const app = testApp();
+  const { memory } = await createMemory(env, 'alice', imported);
+  const exchangeId = await exchange('grant-write-fence');
+  const sessionId = activeSession('alice');
+  const path = scope === 'library' ? `/memories/${memory.id}/shares` : exchangePath(exchangeId);
+  const method = scope === 'library' ? 'PUT' : 'POST';
+  const input = scope === 'library'
+    ? { revision: memory.revision, assistantAccess: true, connectionIds: [connectionId] }
+    : { revision: memory.revision, memoryId: memory.id, idempotencyKey: 'stale-session-only' };
+  const fence = atNextPrimaryBatch(() => db.prepare('DELETE FROM auth_session WHERE id=?').run(sessionId));
+  const response = await app.request('/api' + path, {
+    method, headers: { 'X-Test-User': 'alice', 'X-Test-Session': sessionId, 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  }, env);
+  fence.mockRestore();
+  expect(response.status).toBe(401);
+  expect(db.prepare('SELECT 1 FROM memory_shares').get()).toBeUndefined();
+  expect(db.prepare('SELECT 1 FROM exchange_memory_attachments').get()).toBeUndefined();
+  expect(await getMemory(env, 'alice', memory.id)).toMatchObject({
+    revision: memory.revision, assistantAccess: false, sharedConnectionIds: [],
+  });
+});
+
 it('records only exact wording returned, attributes each scope and channel, and keeps receipts owner-only', async () => {
   const app = testApp();
   const { memory } = await createMemory(env, 'alice', imported);

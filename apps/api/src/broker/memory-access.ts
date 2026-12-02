@@ -1,5 +1,6 @@
 import { requireRecord, type BrokerEnv } from './db';
 import { BrokerError } from './contracts';
+import { currentAccessTokenCondition } from '../token-ledger';
 
 type AccessEnv = Pick<BrokerEnv, 'DB'>;
 
@@ -30,12 +31,7 @@ const nowMs = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 function currentReader(access: MemoryReadAccess, userId: string) {
   if (access.channel === 'assistant' && access.oauth) {
     return {
-      sql: `WHERE EXISTS (
-        SELECT 1 FROM oauth_binding b JOIN oauth_token_ledger l
-          ON l.user_id=b.user_id AND l.generation=b.generation
-        WHERE b.user_id=? AND b.generation=? AND b.expires_at>unixepoch()
-          AND l.token_hash=? AND l.kind='access' AND l.revoked_at IS NULL AND l.expires_at>unixepoch()
-      )`,
+      sql: `WHERE ${currentAccessTokenCondition('?', '?', '?')}`,
       bindings: [userId, access.oauth.generation, access.oauth.tokenHash],
     };
   }
@@ -47,6 +43,11 @@ function currentReader(access: MemoryReadAccess, userId: string) {
   }
   // Direct broker calls use the authenticated actor supplied by their caller.
   return { sql: '', bindings: [] };
+}
+
+export function checkMemoryReader(env: AccessEnv, userId: string, access: MemoryReadAccess) {
+  const reader = currentReader(access, userId);
+  return reader.sql ? env.DB.prepare(`SELECT 1 AS allowed ${reader.sql}`).bind(...reader.bindings) : null;
 }
 
 /** Commit the receipt and recheck the exact decrypted revision on the write primary. */
