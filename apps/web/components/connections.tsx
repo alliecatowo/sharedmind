@@ -1,4 +1,6 @@
 "use client";
+
+import { UnattendedChannel } from "./unattended-channel";
 import Link from "next/link";
 import { ConnectionDisclosures } from "@/components/connection-disclosures";
 import { useRouter } from "next/navigation";
@@ -281,7 +283,7 @@ export function Connections() {
           open={Boolean(editing)}
           onOpenChange={(o) => !o && setEditing(null)}
         >
-          <DialogContent className="sm:max-w-lg workspace-dialog">
+          <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg workspace-dialog">
             <DialogHeader>
               <DialogTitle>Sharing with {editing?.displayName}</DialogTitle>
               <DialogDescription>
@@ -360,10 +362,7 @@ export function PolicyEditor({
         ))}
       </div>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Automatic replies are limited to structured, low-risk preferences.
-        Free-form responses still require review. Credentials, sensitive medical
-        or financial information, and private third-party details remain
-        restricted.
+        These permissions apply when your assistant draws on your personal context. You can also let both assistants discuss a shared conversation using the unattended setting below.
       </p>
       {error && <ErrorBox message={error} />}
       <Button
@@ -383,6 +382,7 @@ export function PolicyEditor({
       >
         Save permissions
       </Button>
+      <UnattendedChannel connection={connection} />
       <div className="border-t pt-5">
         <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
           Revoking stops future exchanges. Information already delivered may
