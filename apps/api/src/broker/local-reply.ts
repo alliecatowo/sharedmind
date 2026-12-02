@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
 import { getSession } from '../auth';
+import { isDirectoryReviewer } from '../directory-review';
 import type { Env } from '../env';
 import { BrokerError, idempotencyKey, parse, uid, userText } from './contracts';
 import { invitationHash } from './crypto';
@@ -159,6 +160,9 @@ export function createLocalReplyRoutes() {
     }
     const session = await getSession(c);
     if (!session) throw new BrokerError(401, 'authentication_required', 'Sign in to SharedMind first.');
+    if (isDirectoryReviewer(session.id)) {
+      throw new BrokerError(403, 'local_reply_unavailable', 'Local Vault access is unavailable for directory demo accounts.');
+    }
     let form: FormData;
     try {
       form = await c.req.formData();
