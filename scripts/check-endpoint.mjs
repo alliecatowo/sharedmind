@@ -38,6 +38,8 @@ const as = await (
 ).json();
 assert.equal(as.issuer, origin);
 assert.ok(as.code_challenge_methods_supported.includes("S256"));
+assert.equal(as.authorization_endpoint, origin + "/authorize");
+assert.equal(as.token_endpoint, origin + "/oauth/token");
 assert.equal(as.registration_endpoint, origin + "/oauth/register");
 const resource = await (
   await verifiedFetch(origin + "/.well-known/oauth-protected-resource/mcp")
