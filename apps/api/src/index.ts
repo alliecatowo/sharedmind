@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Env } from "./env";
 import { getSession, authRoutes } from "./auth";
+import { createChatGptSignInRoutes } from "./chatgpt-sign-in";
 import {
   authorize,
   authorization,
@@ -186,6 +187,7 @@ app.route("/reviewer", reviewerRoutes);
 app.route("/local-reply", createLocalReplyRoutes());
 app.get("/reviewer/", (c) => c.redirect("/reviewer"));
 app.route("/api/auth", authRoutes(disconnect, deleteBrokerAccount));
+app.route("/api/auth/chatgpt", createChatGptSignInRoutes());
 app.post("/api/support", async (c) => {
   const input = z
     .object({
@@ -237,6 +239,7 @@ export default {
       env.DB.prepare(
         "DELETE FROM auth_challenge WHERE expires_at<=unixepoch()",
       ),
+      env.DB.prepare("DELETE FROM auth_chatgpt_flow WHERE expires_at<=unixepoch()"),
       env.DB.prepare("DELETE FROM auth_session WHERE expires_at<=unixepoch()"),
       env.DB.prepare(
         "DELETE FROM support_ticket WHERE created_at<unixepoch()-2592000",

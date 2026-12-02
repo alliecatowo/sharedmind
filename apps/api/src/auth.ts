@@ -48,17 +48,31 @@ async function requireSession(c: C) {
   const session = await getSession(c);
   if (!session)
     throw new HTTPException(401, {
-      message: "Sign in with your passkey to continue.",
+      message: "Sign in to SharedMind to continue.",
     });
   return session;
 }
-export async function issueSession(c: C, userId: string) {
+export type ChatGptSessionIdentity = { issuer: string; clientId: string; subjectHash: string; sidHash: string | null };
+
+export async function issueSession(c: C, userId: string, identity?: ChatGptSessionIdentity) {
   const secret = token();
-  await c.env.DB.prepare(
-    "INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)",
-  )
-    .bind(crypto.randomUUID(), userId, await digest(secret), now() + 14 * 86400)
-    .run();
+  const id = crypto.randomUUID();
+  const credentials = [id, userId, await digest(secret), now() + 14 * 86400] as const;
+  if (identity) {
+    const proof = [identity.issuer, identity.clientId, identity.subjectHash] as const;
+    const [saved] = await c.env.DB.batch([
+      c.env.DB.prepare(`INSERT INTO auth_session(id,user_id,token_hash,expires_at)
+        SELECT ?1,?2,?3,?4 WHERE EXISTS (SELECT 1 FROM auth_chatgpt_identity
+          WHERE user_id=?2 AND issuer=?5 AND client_id=?6 AND subject_hash=?7)`)
+        .bind(...credentials, ...proof),
+      c.env.DB.prepare(`INSERT INTO auth_chatgpt_session(session_id,issuer,client_id,subject_hash,sid_hash)
+        SELECT ?,?,?,?,? WHERE changes()=1`).bind(id, ...proof, identity.sidHash),
+    ]);
+    if (!saved?.meta.changes) throw new HTTPException(401, { message: "This ChatGPT sign-in was removed." });
+  } else {
+    await c.env.DB.prepare("INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)")
+      .bind(...credentials).run();
+  }
   setCookie(c, sessionCookie, secret, { ...cookies, maxAge: 14 * 86400 });
 }
 interface Challenge {
@@ -99,7 +113,7 @@ async function consumeChallenge(c: C, kind: string) {
   if (!result) throw fail("Passkey request expired. Start again.");
   return result;
 }
-async function turnstile(c: C, response?: string) {
+export async function verifyRegistrationCheck(c: C, response?: string) {
   if (!c.env.TURNSTILE_SECRET) {
     if (c.env.ENVIRONMENT === "production")
       throw new HTTPException(503, {
@@ -138,7 +152,7 @@ export function authRoutes(
         turnstileToken: z.string().max(2048).nullish(),
       })
       .parse(await c.req.json());
-    await turnstile(c, turnstileToken ?? undefined);
+    await verifyRegistrationCheck(c, turnstileToken ?? undefined);
     if (
       await c.env.DB.prepare("SELECT id FROM auth_user WHERE username=?")
         .bind(username)
