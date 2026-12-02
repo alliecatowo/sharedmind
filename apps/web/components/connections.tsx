@@ -46,6 +46,7 @@ import {
   type Connection,
   type Invitation,
   type Policy,
+  type Profile,
 } from "@/lib/api";
 export function Connections() {
   const router = useRouter();
@@ -386,9 +387,13 @@ export function InvitationPage() {
   const [accepted, setAccepted] = useState<Connection | null>(null);
   const [error, setError] = useState<string | null>(null);
   const session = useResource<{ user: { id: string } | null }>("/auth/session");
+  const profile = useResource<{ profile: Profile | null }>(
+    session.data?.user ? "/profile" : null,
+  );
+  const returnTo = `/invite/?code=${encodeURIComponent(code)}`;
   return (
     <>
-      <Header />
+      <Header returnTo={returnTo} />
       <main className="max-w-xl px-5 py-20 mx-auto">
         <Card>
           <CardHeader>
@@ -456,14 +461,23 @@ export function InvitationPage() {
                 {error && <ErrorBox message={error} />}{" "}
                 {session.data?.user === null ? (
                   <Button asChild>
-                    <Link
-                      href={`/login/?next=${encodeURIComponent(`/invite/?code=${code}`)}`}
-                    >
+                    <Link href={`/login/?next=${encodeURIComponent(returnTo)}`}>
                       Sign in to accept
                     </Link>
                   </Button>
+                ) : profile.data?.profile === null ? (
+                  <Button asChild>
+                    <Link
+                      href={`/onboarding/?next=${encodeURIComponent(returnTo)}`}
+                    >
+                      Complete profile to accept
+                    </Link>
+                  </Button>
                 ) : (
-                  <Button disabled={busy || !code} type="submit">
+                  <Button
+                    disabled={busy || !code || !profile.data?.profile}
+                    type="submit"
+                  >
                     {busy ? (
                       <LoaderCircle className="animate-spin" />
                     ) : (

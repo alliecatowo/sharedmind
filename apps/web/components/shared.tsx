@@ -27,6 +27,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { api, useResource } from "@/lib/api";
+import {
+  useReturnPath,
+  withReturnPath,
+  safeReturnPath,
+} from "@/lib/navigation";
 export function Logo() {
   return (
     <Link href="/" className="logo" aria-label="SharedMind home">
@@ -53,6 +58,7 @@ export function ThemeToggle() {
     <Button
       variant="ghost"
       size="icon"
+      disabled={!mounted}
       aria-label={
         mounted && theme === "dark" ? "Use light theme" : "Use dark theme"
       }
@@ -62,7 +68,9 @@ export function ThemeToggle() {
     </Button>
   );
 }
-export function Header() {
+export function Header({ returnTo }: { returnTo?: string } = {}) {
+  const requestedNext = useReturnPath();
+  const next = safeReturnPath(returnTo ?? requestedNext);
   return (
     <header className="site-header wrap">
       <Logo />
@@ -74,11 +82,11 @@ export function Header() {
           Privacy
         </Link>
         <ThemeToggle />
-        <Link className="nav-text" href="/login/">
+        <Link className="nav-text" href={withReturnPath("/login/", next)}>
           Sign in
         </Link>
         <Button asChild>
-          <Link href="/register/">Get started</Link>
+          <Link href={withReturnPath("/register/", next)}>Get started</Link>
         </Button>
       </nav>
     </header>
@@ -293,7 +301,7 @@ export function Empty({
   return (
     <div className="empty">
       <Icon />
-      <h3>{title}</h3>
+      <p className="empty-title">{title}</p>
       <p>{description}</p>
       {action}
     </div>

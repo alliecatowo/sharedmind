@@ -53,8 +53,8 @@ export function Diagnostics() {
         <>
           <ErrorBox message={d.error} />
           <p className="text-sm text-muted-foreground mt-5">
-            Diagnostics are available only in staging or development, after
-            signing in. Production accounts cannot access this interface.
+            Diagnostics are available only in staging, after signing in.
+            Production accounts cannot access this interface.
           </p>
         </>
       ) : (

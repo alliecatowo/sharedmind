@@ -2,6 +2,12 @@
 
 The production server is [SharedMind MCP](https://sharedmind.alliecatowo.workers.dev/mcp). Keep this hostname stable across submissions. The staging server has its own identity, data, keys, queues and webhook transport. Both use DCR and exact registered redirects. The portable package is version 0.1.0. Build with `pnpm plugin`. It produces byte-reproducible production and staging ZIPs in artifacts.
 
+## Package validation
+
+Both ZIPs passed archive integrity, referenced-file and image checks, listing limits, review-case counts, HTTPS URL checks, and live OAuth discovery on their own origins. The four PNGs include square 128 px composer icons and 512 px logos in light and dark variants. The build checks the 30-character listing name and subtitle limits. Two consecutive builds produced identical bytes for each environment. [OpenAI listing and asset requirements](https://developers.openai.com/plugins/deploy/submission#automatically-provide-submission-and-review-information)
+
+The root manifest validates against the published Agent Plugins 1.0.0 schema. The published MCP schema rejects server-level `extensions`, while OpenAI’s packaging guide places OAuth configuration at `extensions["com.openai"].auth` on each server. The package retains that documented DCR configuration for ChatGPT. The transport and endpoint validate against the portable schema without the vendor extension, and the extension was checked against OpenAI’s documented structure and the live OAuth metadata. OpenAI’s portal validation remains part of submission. [Agent Plugins MCP schema](https://agent-plugins.org/schemas/1.0.0/mcp.schema.json) · [OpenAI MCP authentication packaging](https://developers.openai.com/plugins/build/plugins#configure-mcp-authentication)
+
 ## Private distribution
 
 Install the staging URL directly in ChatGPT Plugins. For a client which supports a local plugin marketplace, point its marketplace entry at the unpacked plugin directory and install the packaged setup skill. A repository-based marketplace distributes code and instructions. Private Work access, user consent and workspace write controls remain in force. [Private testing](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [Packaging](https://developers.openai.com/plugins/build/plugins)

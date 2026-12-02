@@ -4,8 +4,15 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Env } from "./env";
 import { getSession, authRoutes } from "./auth";
-import { authorize, authorization, revokeGrants } from "./oauth";
+import {
+  authorize,
+  authorization,
+  revokeGrants,
+  serveTokenEndpoint,
+  tokenEndpointPath,
+} from "./oauth";
 import { resourceServer } from "./mcp";
+import { expireTokenLedger } from "./token-ledger";
 import { reviewerRoutes } from "./reviewer";
 import {
   createBrokerRoutes,
@@ -79,7 +86,7 @@ app.use("*", async (c, next) => {
         "/oauth/register",
         "/reviewer/",
         "/reviewer",
-        "/oauth/token",
+        tokenEndpointPath,
         "/authorize",
       ].includes(path)) &&
     c.env.AUTH_LIMITER
@@ -118,6 +125,9 @@ app.get("/.well-known/openai-apps-challenge", (c) =>
     : c.notFound(),
 );
 app.on(["GET", "POST"], "/authorize", authorize);
+app.all(tokenEndpointPath, (c) =>
+  serveTokenEndpoint(c.req.raw, c.env, c.executionCtx as ExecutionContext),
+);
 app.all("/oauth/*", (c) =>
   authorization(c.env).fetch(
     c.req.raw,
@@ -205,6 +215,7 @@ export default {
   async scheduled(_event: ScheduledController, env: Env) {
     await recoverEvents(env);
     await maintainBroker(env);
+    await expireTokenLedger(env.DB);
     await env.DB.batch([
       env.DB.prepare(
         "DELETE FROM auth_challenge WHERE expires_at<=unixepoch()",

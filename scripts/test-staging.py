@@ -1,6 +1,6 @@
 """Exercise real OAuth, MCP, D1, Queue and signed HTTPS on isolated staging.
 
-Uses synthetic reviewer accounts and a verification-only receiver. No inference.
+Uses dedicated protocol probe accounts and a verification-only receiver. No inference.
 Credentials stay in process memory. Expected input filenames are ignored by git.
 """
 
@@ -87,9 +87,11 @@ class Client:
             "Content-Type", ""
         ) else content
 
-    def login(self, pw):
+    def login(self, pw, expected_user_id):
         self.request("/reviewer", {"credential": pw}, True, expected=(303,))
-        assert self.request("/api/auth/session")[1]["user"]
+        user = self.request("/api/auth/session")[1]["user"]
+        if not user or user["id"] != expected_user_id:
+            raise RuntimeError("Use the dedicated staging protocol probe accounts.")
 
     def authorize(self, client):
         self.client_id = client["client_id"]
@@ -133,6 +135,39 @@ class Client:
         self.bearer = tk["access_token"]
         self.refresh = tk["refresh_token"]
 
+    def revoke_token(self, token, hint):
+        self.request(
+            "/oauth/token",
+            {"token": token, "token_type_hint": hint, "client_id": self.client_id},
+            form=True,
+            expected=(200,),
+        )
+
+    def exchange_refresh(self, expected=(200,)):
+        return self.request(
+            "/oauth/token",
+            {
+                "grant_type": "refresh_token",
+                "client_id": self.client_id,
+                "refresh_token": self.refresh,
+                "resource": SITE + "/mcp",
+            },
+            form=True,
+            expected=expected,
+        )[1]
+
+    def assert_mcp_rejected(self):
+        headers, _ = self.request(
+            "/mcp",
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            headers={
+                "Authorization": "Bearer " + self.bearer,
+                "Accept": "application/json, text/event-stream",
+            },
+            expected=(401,),
+        )
+        assert "Bearer" in headers["WWW-Authenticate"]
+
     def rpc(self, method, params=None):
         body = {"jsonrpc": "2.0", "id": 1, "method": method}
         if params is not None:
@@ -171,6 +206,30 @@ class Client:
         )
 
 
+def verify_revocation(a, b):
+    a.revoke_token(a.bearer, "access_token")
+    a.assert_mcp_rejected()
+    assert a.request("/api/status")[1]["status"]["oauthAuthorized"]
+
+    pair = a.exchange_refresh()
+    a.bearer, a.refresh = pair["access_token"], pair["refresh_token"]
+    assert a.tool("get_profile", {})["id"]
+    print(
+        "RFC 7009 access revocation returned 401 on MCP; the original refresh credential still worked.",
+        flush=True,
+    )
+
+    a.revoke_token(a.refresh, "refresh_token")
+    a.assert_mcp_rejected()
+    assert a.exchange_refresh(expected=(400,))["error"] == "invalid_grant"
+    assert not a.request("/api/status")[1]["status"]["oauthAuthorized"]
+    assert b.tool("get_profile", {})["id"]
+    print(
+        "RFC 7009 refresh revocation returned 401 on MCP and invalid_grant on refresh. The second account stayed authorized.",
+        flush=True,
+    )
+
+
 def main():
     creds = json.loads(
         Path(
@@ -185,8 +244,8 @@ def main():
         ).read_text()
     )
     a, b = Client(), Client()
-    a.login(creds["REVIEW_CREDENTIAL_A"])
-    b.login(creds["REVIEW_CREDENTIAL_B"])
+    a.login(creds["PROBE_CREDENTIAL_A"], "probe-alpha")
+    b.login(creds["PROBE_CREDENTIAL_B"], "probe-beta")
     _, client = a.request(
         "/oauth/register",
         {
@@ -211,16 +270,16 @@ def main():
         assert len(host.rpc("tools/list")["tools"]) == 13
         assert len(host.rpc("events/list")["events"]) == 2
     print(
-        "Two independent reviewer sessions completed OAuth with S256; 13 tools and two events discovered.",
+        "Two independent probe sessions completed OAuth with S256. They discovered 13 tools and two events.",
         flush=True,
     )
     conns = a.request("/api/connections")[1]["connections"]
-    peer = b.tool("get_profile", {})["profile"]
+    peer = b.tool("get_profile", {})
     conn = next(
         (
             c
             for c in conns
-            if c["state"] == "active" and c["agentId"] == peer["agentId"]
+            if c["state"] == "active" and c["agentId"] == peer["id"]
         ),
         None,
     )
@@ -282,7 +341,7 @@ def main():
             method="PATCH",
         )
         send = {
-            "agentId": peer["agentId"],
+            "agentId": peer["id"],
             "topic": "food",
             "idempotencyKey": uuid.uuid4().hex,
         }
@@ -330,33 +389,19 @@ def main():
             f"Signed request acknowledged in {t1}s; human approval, signed response, and retrieval completed in {round(time.monotonic() - started, 1)}s total. No native ChatGPT execution in this test.",
             flush=True,
         )
-        tk = a.request(
-            "/oauth/token",
-            {
-                "grant_type": "refresh_token",
-                "client_id": a.client_id,
-                "refresh_token": a.refresh,
-                "resource": SITE + "/mcp",
-            },
-            True,
-        )[1]
-        a.bearer = tk["access_token"]
-        assert a.tool("get_profile", {})["profile"]
     finally:
         for side, params in subscriptions:
             side.rpc("events/unsubscribe", params)
         b.request(
             "/api/connections/" + conn["id"] + "/policy", old_policy, method="PATCH"
         )
-    for side in (a, b):
-        side.request("/api/auth/disconnect", {})
-        side.request(
-            "/mcp",
-            {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
-            headers={"Authorization": "Bearer " + side.bearer},
-            expected=(401,),
-        )
-    print("Refresh, unsubscribe and disconnect checks passed.", flush=True)
+    try:
+        verify_revocation(a, b)
+    finally:
+        for side in (a, b):
+            side.request("/api/auth/disconnect", {})
+            side.assert_mcp_rejected()
+    print("Subscription cleanup and website disconnect checks passed.", flush=True)
 
 
 if __name__ == "__main__":

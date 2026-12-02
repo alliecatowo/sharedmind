@@ -57,3 +57,126 @@ test("real passkey register, onboarding, sign out and login", async ({
   const session = await page.request.get("/api/auth/session");
   expect(await session.json()).toEqual({ user: null });
 });
+
+test("fresh invitation recipient keeps destination through registration and required profile", async ({
+  browser,
+  baseURL,
+}, info) => {
+  test.skip(
+    info.project.name !== "desktop",
+    "Virtual WebAuthn uses Chrome DevTools.",
+  );
+  const origin = new URL(baseURL!).origin;
+  const owner = await browser.newContext({ baseURL });
+  const recipient = await browser.newContext({ baseURL });
+  const suffix = Date.now().toString(36);
+  const ownerName = `owner_${suffix}`;
+  const recipientName = `guest_${suffix}`;
+  try {
+    for (const context of [owner, recipient]) {
+      const page = await context.newPage();
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("WebAuthn.enable");
+      await cdp.send("WebAuthn.addVirtualAuthenticator", {
+        options: {
+          protocol: "ctap2",
+          transport: "internal",
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+          automaticPresenceSimulation: true,
+        },
+      });
+    }
+    const first = owner.pages()[0];
+    await first.goto("/register/");
+    await first.getByLabel("Account username").fill(ownerName);
+    await first
+      .getByRole("button", { name: "Create account with passkey" })
+      .click();
+    await expect(first).toHaveURL(/onboarding/);
+    await first.getByLabel("Display name").fill("Synthetic Inviter");
+    await first.getByLabel("Unique handle").fill(ownerName);
+    await first
+      .getByRole("button", { name: "Save and connect ChatGPT" })
+      .click();
+    await expect(first).toHaveURL(/setup/);
+    const response = await owner.request.post("/api/invitations", {
+      headers: { Origin: origin },
+      data: {},
+    });
+    expect(response.ok()).toBe(true);
+    const { invitation } = await response.json();
+    const returnTo = `/invite/?code=${encodeURIComponent(invitation.code)}`;
+    const guest = recipient.pages()[0];
+    await guest.goto(returnTo);
+    await guest.getByRole("link", { name: "Sign in to accept" }).click();
+    await expect(guest).toHaveURL(/\/login\//);
+    expect(new URL(guest.url()).searchParams.get("next") === returnTo).toBe(
+      true,
+    );
+    await guest
+      .getByRole("link", { name: "Create an account", exact: true })
+      .click();
+    await expect(guest).toHaveURL(/\/register\//);
+    expect(new URL(guest.url()).searchParams.get("next") === returnTo).toBe(
+      true,
+    );
+    await guest
+      .getByRole("link", { name: "Sign in", exact: true })
+      .last()
+      .click();
+    await expect(guest).toHaveURL(/\/login\//);
+    expect(new URL(guest.url()).searchParams.get("next") === returnTo).toBe(
+      true,
+    );
+    await guest
+      .getByRole("link", { name: "Create an account", exact: true })
+      .click();
+    await guest.getByLabel("Account username").fill(recipientName);
+    await guest
+      .getByRole("button", { name: "Create account with passkey" })
+      .click();
+    await expect(guest).toHaveURL(/onboarding/);
+    expect(new URL(guest.url()).searchParams.get("next") === returnTo).toBe(
+      true,
+    );
+    // A session without an agent profile must still complete onboarding after login.
+    await recipient.request.post("/api/auth/logout", {
+      headers: { Origin: origin },
+      data: {},
+    });
+    await guest.goto(`/login/?next=${encodeURIComponent(returnTo)}`);
+    await guest.getByRole("button", { name: "Sign in with passkey" }).click();
+    await expect(guest).toHaveURL(/onboarding/);
+    expect(new URL(guest.url()).searchParams.get("next") === returnTo).toBe(
+      true,
+    );
+    await guest.getByLabel("Display name").fill("Synthetic Recipient");
+    await guest.getByLabel("Unique handle").fill(recipientName);
+    await guest.getByRole("button", { name: "Save and continue" }).click();
+    await expect(guest).toHaveURL(/\/invite\//);
+    expect(
+      new URL(guest.url()).searchParams.get("code") === invitation.code,
+    ).toBe(true);
+    await guest.getByRole("button", { name: "Accept invitation" }).click();
+    await expect(
+      guest.getByText("You’re connected with Synthetic Inviter.", {
+        exact: false,
+      }),
+    ).toBeVisible();
+  } finally {
+    for (const [context, username] of [
+      [owner, ownerName],
+      [recipient, recipientName],
+    ] as const) {
+      await context.request
+        .post("/api/auth/delete", {
+          headers: { Origin: origin },
+          data: { confirmation: username },
+        })
+        .catch(() => {});
+      await context.close();
+    }
+  }
+});

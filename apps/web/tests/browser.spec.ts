@@ -279,3 +279,33 @@ test("retrying an unchanged request preserves its idempotency key", async ({
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
 });
+
+test("auth switch retains valid consent destinations and rejects external returns", async ({
+  page,
+}) => {
+  await fixtures(page);
+  const destination = "/authorize?client_id=synthetic&scope=messages%3Awrite";
+  await page.goto(`/login/?next=${encodeURIComponent(destination)}`);
+  const register = page.getByRole("link", {
+    name: "Create an account",
+    exact: true,
+  });
+  await expect(register).toHaveAttribute(
+    "href",
+    `/register/?next=${encodeURIComponent(destination)}`,
+  );
+  await register.click();
+  await expect(
+    page.getByRole("link", { name: "Sign in", exact: true }).last(),
+  ).toHaveAttribute("href", `/login/?next=${encodeURIComponent(destination)}`);
+  for (const unsafe of [
+    "https://example.invalid/",
+    "//example.invalid/",
+    "/\\example.invalid/",
+  ]) {
+    await page.goto(`/login/?next=${encodeURIComponent(unsafe)}`);
+    await expect(
+      page.getByRole("link", { name: "Create an account", exact: true }),
+    ).toHaveAttribute("href", "/register/");
+  }
+});

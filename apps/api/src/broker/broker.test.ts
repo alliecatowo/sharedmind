@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
+import { sqliteBinding } from '../sqlite-test-binding';
 import { acceptInvitation, createInvitation, getAgentStatus, getProfile, revokeConnection, setProfile, updatePolicy } from './account';
 import { decrypt, encrypt } from './crypto';
 import { createBrokerRoutes, executeBrokerTool, listBrokerTools } from './index';
@@ -10,45 +11,6 @@ import { decideApproval, getConversation, getMessage, listApprovals, listInbox, 
 
 vi.mock('../oauth', () => ({ grantIsLive: vi.fn() }));
 
-function sqliteBinding(db: DatabaseSync) {
-  function prepare(sql: string, bindings: SQLInputValue[] = []) {
-    return {
-      bind: (...values: SQLInputValue[]) => prepare(sql, values),
-      first: async (column?: string) => {
-        const row = db.prepare(sql).get(...bindings);
-        return column ? row?.[column] ?? null : row ?? null;
-      },
-      all: async () => evaluate(),
-      run: async () => evaluate(),
-      raw: async () => {
-        const statement = db.prepare(sql);
-        statement.setReturnArrays(true);
-        return statement.all(...bindings);
-      },
-      evaluate,
-    };
-    function evaluate() {
-      const statement = db.prepare(sql);
-      const results = statement.columns().length ? statement.all(...bindings) : (statement.run(...bindings), []);
-      const changes = db.prepare('SELECT changes() AS count').get()?.count;
-      return { success: true, results, meta: { changes } };
-    }
-  }
-  return {
-    prepare,
-    batch: async (statements: ReturnType<typeof prepare>[]) => {
-      db.exec('BEGIN');
-      try {
-        const results = statements.map((statement) => statement.evaluate());
-        db.exec('COMMIT');
-        return results;
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  } as unknown as D1Database;
-}
 
 const now = () => Math.floor(Date.now() / 1_000);
 const queue = vi.fn();
@@ -244,7 +206,7 @@ describe('interfaces and encrypted records', () => {
     });
     expect(await executeBrokerTool(env, 'alice', 'send_message', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'valid-key', senderUserId: 'bob' }))
       .toMatchObject({ isError: true, structuredContent: { error: { code: 'invalid_input' } } });
-    expect(await executeBrokerTool(env, 'alice', 'get_profile', {})).toMatchObject({ structuredContent: { profile: { handle: 'alice' } } });
+    expect(await executeBrokerTool(env, 'alice', 'get_profile', {})).toMatchObject({ structuredContent: { nickname: 'alice' } });
     const invalid = await app.request('/api/conversations/invalid', {}, env);
     expect(invalid.status).toBe(400);
     expect(await invalid.json()).toMatchObject({ error: { code: 'invalid_input' } });

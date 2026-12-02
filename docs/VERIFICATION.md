@@ -1,0 +1,29 @@
+# Private alpha verification
+
+Tested on December 1, 2026 (Pacific). Production and staging have independent Workers, D1 databases, OAuth namespaces, queues, encryption keys and callback transports. Staging reviewer and protocol-probe accounts contain synthetic data.
+
+| Surface | Observed result |
+| --- | --- |
+| Public production and staging | Both homepages returned 200. Health reported the correct environment. OAuth discovery advertised S256, the canonical MCP audience and dynamic registration. Unauthenticated MCP returned 401 with its protected-resource metadata challenge. The approvals API required an authenticated session. |
+| Local accounts | Chromium's virtual authenticator registered a passkey, created a profile, signed out, authenticated again and deleted the account through the browser. A second test used two independent browser sessions and carried a fresh invitation through account creation, interrupted onboarding, login and acceptance. |
+| Browser presentation | Twelve static-export checks passed across desktop and mobile, including both themes, accessibility, overflow, owner approval and retry behavior. Two deployed staging checks signed a synthetic reviewer into the dashboard in desktop and mobile layouts. |
+| Broker, OAuth and callback transport | 34 Worker tests and five Node transport tests passed. The suites cover per-user access, approval, revocation races, idempotency, migration-backed D1 transactions, queue recovery, duplicate/retried events, address validation, DNS pinning and TLS. Genuine local Worker D1 and KV also passed the OAuth lifecycle and token revocation smoke test. |
+| Live signed exchange | Two independent staging principals authorized via OAuth PKCE and discovered all 13 tools and both event types. The receiver verified signed challenges and actual webhook bodies. An initial signed request arrived in 5.9 seconds and its reply was available after 12.3 seconds. A subsequent run with dedicated probe accounts measured 3.8 seconds and 8.4 seconds, respectively. Both exchanges used the owner API for exact-text approval. The synthetic receiver cannot generate a reply. These are single-run observations. |
+| Live token and subscription lifecycle | On staging, renewing a subscription preserved its ID. Revoking an access token immediately returned MCP 401 while its refresh token could still rotate. Revoking the replacement refresh returned MCP 401 and OAuth invalid_grant. The second account remained authorized until explicitly disconnected. |
+| Private ChatGPT plugin | A personal Pro account installed SharedMind Staging and discovered its OAuth configuration. The native account and task observations are recorded in [OpenAI access](OPENAI_ACCESS.md). |
+| Two real ChatGPT accounts | Offline execution, native memory use, host write confirmations, and native reply latency still need independent Work accounts with the necessary capabilities. No model or synthetic callback can establish these results. |
+| Public directory | The archives and reviewer materials are prepared. Publisher verification, a portal-issued domain challenge, a genuine native walkthrough and submission approval remain outstanding. |
+
+## Reproduce the checks
+
+Use the commands in the [root README](../README.md) and the [browser test instructions](../apps/web/README.md). The normal GitHub check builds from the frozen pnpm lockfile, checks deterministic ZIP output and runs the browser tests. The real-WebAuthn suite uses the local Worker, while staging browser and protocol checks use isolated credentials provisioned by the account owner.
+
+Run the following from the repository root for the two cloud deployments and the synthetic relay. The protected staging probe credentials and receiver signing keys must be present for the final command.
+
+```sh
+node scripts/check-endpoint.mjs staging
+node scripts/check-endpoint.mjs production
+python3 -u scripts/test-staging.py
+```
+
+Use the [two-account guide](TWO_ACCOUNT_TESTING.md) to record each ChatGPT Work event, execution, approval and observed memory result independently. [Private alpha deployment history](https://github.com/alliecatowo/sharedmind/actions/workflows/deploy.yml)
