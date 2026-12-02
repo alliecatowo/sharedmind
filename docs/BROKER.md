@@ -58,3 +58,16 @@ Each note starts private. The authenticated website owner can grant their connec
 - Each lookup rechecks expiry, revision and current authorization before returning content. Revoking a relationship clears its grants. Deleting the note removes its grants. Previously retrieved copies can remain with their readers.
 
 The website supports up to 200 live notes per owner and 30 explicitly selected connections per note. Backups, prior conversation transcripts and each provider's native account memory are separate stores.
+
+## Memories attached to one exchange
+
+On the exchange page, choose **Attach a memory**. The website names the recipient and previews the exact title and text before confirmation. An attachment applies to that exchange only. It leaves library grants and response approvals as they were, and produces no event notification.
+
+- `get_exchange_memories({conversationId})` lists opaque attachment IDs and titles shared by the other participant. Pass a listed `attachmentId` with the same `conversationId` to read its title and text. The tool uses the existing OAuth read scope.
+- The broker checks the exact exchange, its participants, the current accepted connection, the note revision, and retention before returning any wording. Source references and other note contents stay with the owner. Attachments are separate from conversation search, connection-wide shares, and own-assistant library access.
+- The website accepts up to ten live attachments per participant per exchange. A completed response keeps attachments available through retention. Decline, cancellation, expiry, connection revocation, and a note edit end that attachment's access. The note owner can also revoke it directly.
+- Confirmation binds the selected wording to an idempotency key. An old retry cannot restore a revoked attachment. The broker audits explicit grants and revocations using the opaque attachment ID. Deleting the note or exchange removes its attachment records. Readers may retain wording they already retrieved.
+
+The exchange topic describes the request. Choosing a relevant attachment and reviewing its wording are owner decisions.
+
+The owner's library download rechecks the wording revisions and retention after decryption. If a live note was added or edited during the download, retry to get the current library. Reply and approval writes check the exchange deadline when D1 executes the write. Only exact approved reply text becomes the released response.

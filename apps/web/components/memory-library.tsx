@@ -316,7 +316,7 @@ function LibraryContents() {
                           ? "Shared · " + m.sharedConnectionIds.length
                           : m.assistantAccess
                             ? "My assistant"
-                            : "Private"}
+                            : "Private in library"}
                       </span>
                       <ChevronRight />
                     </button>
