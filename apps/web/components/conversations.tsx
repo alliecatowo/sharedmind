@@ -207,7 +207,7 @@ export function ConversationDetail() {
                   <WriteOwnerReply key={c.id} conversation={c} onSent={() => { void detail.reload(); }} />
                 </div>
               )}
-              <FollowUps key={c.id} conversation={c} />
+              <FollowUps key={c.id + ":" + detailRefresh} conversation={c} />
             </>
           )}
           {c.connectionId && !!c.messages?.length && [

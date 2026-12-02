@@ -100,3 +100,18 @@ test("writes a human reply in place and keeps a follow-up linked to its existing
   await page.getByRole("button", { name: "Send this exact message" }).click();
   await expect(page.getByRole("link", { name: "Previous exchange" })).toHaveAttribute("href", `/conversation/?id=${parentId}`);
 });
+
+test("refreshing an open conversation reveals a newly released follow-up", async ({ page }) => {
+  await mocks(page);
+  const remote = { released: false };
+  await page.route(`**/api/conversations/${parentId}/follow-ups`, route => route.fulfill({
+    json: { conversations: remote.released ? [{ id: childId, createdAt: recent }] : [] },
+  }));
+  const loaded = page.waitForResponse(url => url.url().endsWith("/follow-ups"));
+  await page.goto(`/conversation/?id=${parentId}`);
+  await loaded;
+  await expect(page.getByRole("link", {name: /^Follow-up on/})).toHaveCount(0);
+  remote.released = true;
+  await page.getByRole("button", {name: "Refresh status"}).click();
+  await expect(page.getByRole("link", {name: /^Follow-up on/})).toHaveAttribute("href", `/conversation/?id=${childId}`);
+});

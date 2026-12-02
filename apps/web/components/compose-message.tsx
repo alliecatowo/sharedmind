@@ -232,7 +232,7 @@ export function WriteOwnerReply({ conversation, onSent }: { conversation: Conver
 }
 
 export function FollowUps({ conversation }: { conversation: Conversation }) {
-  const followUps = useResource<{ conversations: Conversation[] }>(`/conversations/${encodeURIComponent(conversation.id)}/follow-ups`);
+  const followUps = useResource<{ conversations: Conversation[] }>(`/conversations/${encodeURIComponent(conversation.id)}/follow-ups`, 10_000);
   return (
     <div className="flex flex-wrap items-center gap-3 my-5">
       <WriteMessageDialog previous={{ id: conversation.id, peer: conversation.peer }} />
