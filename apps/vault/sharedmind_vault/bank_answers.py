@@ -2,15 +2,10 @@
 
 import json
 import math
-import platform
 import re
-import subprocess
-import tempfile
 import unicodedata
 from collections import Counter
 from contextlib import closing
-from importlib.resources import as_file, files
-from pathlib import Path
 
 from .bank_mcp import BankReader
 from .banks import _get_bank
@@ -114,60 +109,9 @@ def ranked_options(reader, question, limit):
 
 
 def apple_choices(requests, *, timeout=120):
-    """Compile the bundled adapter in a private temporary folder; only stdin carries selected wording."""
-    if platform.system() != "Darwin" or not Path("/usr/bin/xcrun").is_file():
-        raise VaultError(
-            "Apple on-device selection requires a Mac with Foundation Models and the Swift command-line tools."
-        )
-    if subprocess.run(
-        ["/usr/bin/xcode-select", "-p"], capture_output=True, check=False, timeout=10
-    ).returncode:
-        raise VaultError(
-            "The Swift command-line tools are required for Apple on-device selection."
-        )
-    source = files("sharedmind_vault").joinpath("native", "select_memory.swift")
-    try:
-        with (
-            tempfile.TemporaryDirectory(prefix="sharedmind-selector-") as directory,
-            as_file(source) as swift,
-        ):
-            binary = Path(directory) / "selector"
-            compiled = subprocess.run(
-                [
-                    "/usr/bin/xcrun",
-                    "swiftc",
-                    "-parse-as-library",
-                    str(swift),
-                    "-o",
-                    str(binary),
-                ],
-                capture_output=True,
-                check=False,
-                timeout=90,
-            )
-            if compiled.returncode:
-                raise VaultError(
-                    "This Swift SDK could not build the local Foundation Models adapter. Use a macOS 26 or newer SDK."
-                )
-            packet = json.dumps(
-                requests, ensure_ascii=True, separators=(",", ":")
-            ).encode()
-            if len(packet) > 1024**2:
-                raise VaultError("This local model batch is too large.")
-            response = subprocess.run(
-                [str(binary)],
-                input=packet,
-                capture_output=True,
-                check=False,
-                timeout=timeout,
-            )
-            if response.returncode:
-                raise VaultError("The on-device selection process could not complete.")
-            choices = json.loads(response.stdout)
-    except subprocess.TimeoutExpired as error:
-        raise VaultError("On-device selection timed out.") from error
-    if not isinstance(choices, list) or len(choices) != len(requests):
-        raise VaultError("The on-device selection result was incomplete.")
+    from .apple_model import run_adapter
+
+    choices = run_adapter("select_memory.swift", requests, timeout=timeout)
     numbers = []
     for query, choice in zip(requests, choices, strict=True):
         if not isinstance(choice, dict) or choice.get("status") != "ok":

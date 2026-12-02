@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MemoryImport } from "@/components/memory-import";
 import Image from "next/image";
 import { Archive, FileSearch, NotebookPen } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,8 +23,9 @@ export default function VaultGuide() {
           <CardContent className="space-y-4">
             <p>Open the fictional notebook on your Mac, or use the command below from your private SharedMind checkout with <code>uv</code> installed.</p>
             <div className="flex flex-wrap gap-2">
-              <Button asChild><a href="sharedmind-vault://demo">Open Mac demo</a></Button>
-              <Button asChild variant="outline"><a href="https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.2.0">Private alpha download</a></Button>
+              <MemoryImport mode="download" />
+              <Button asChild variant="outline"><a href="sharedmind-vault://demo">Open Mac demo</a></Button>
+              <Button asChild variant="outline"><a href="https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.4.0">Private alpha download</a></Button>
             </div>
             <p className="text-sm text-muted-foreground">The packaged Mac app includes its runtime. This build uses a local ad-hoc signature and was tested on Apple Silicon with macOS 27.</p>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted p-4">

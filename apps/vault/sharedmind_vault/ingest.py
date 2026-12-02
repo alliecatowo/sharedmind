@@ -15,6 +15,13 @@ import simplejson
 from .attachments import attachment_coverage, coverage_member_names
 from .chatgpt import normalize_conversation
 from .database import BLOCK, SnapshotReader, VaultError, encode, write_transaction
+from .markdown_source import (
+    index_notes,
+    normalize_markdown,
+)
+from .markdown_source import (
+    validate_scope as validate_markdown_scope,
+)
 from .provider_sources import PROVIDERS, normalize_claude, normalize_gemini
 
 CONVERSATIONS = re.compile(r"conversations(?:[-_]\d+)?\.json", re.IGNORECASE)
@@ -55,7 +62,9 @@ def store_conversation(db, account, snapshot, member, ordinal, obj, report, prov
     digest = sha256(
         source if provider == "chatgpt" else provider.encode() + b"\x00" + source
     ).hexdigest()
-    if provider == "gemini":
+    if provider == "markdown":
+        record = normalize_markdown(obj)
+    elif provider == "gemini":
         record = normalize_gemini(obj, digest)
         if record is None:
             report["coverage"]["gemini_unindexed_activity_records"] += 1
@@ -191,6 +200,11 @@ def _has_takeout_paths(entries):
 
 
 def _validate_capture_scope(data, provider, name, allow_multi_product):
+    if provider == "markdown":
+        validate_markdown_scope(data, name)
+        return
+    if PurePosixPath(name).suffix.casefold() == ".md":
+        raise VaultError("Select --provider markdown explicitly for a Markdown note.")
     # Before plaintext member data is read, inspect the ZIP directory for scope.
     data.seek(0)
     try:
@@ -290,6 +304,18 @@ def index_snapshot(
     }
     names = []
     with _snapshot_reader(db, snapshot, size, checkpoint) as reader:
+        if provider == "markdown":
+            return index_notes(
+                reader,
+                size,
+                name,
+                budget,
+                report,
+                lambda obj, member, ordinal: store_conversation(
+                    db, account, snapshot, member, ordinal, obj, report, provider
+                ),
+                report_issue,
+            )
         archive = zipfile.is_zipfile(reader)
         reader.seek(0)
         if not archive:
@@ -426,7 +452,7 @@ def import_seekable(
             "Choose an account label of 1–100 characters and a positive indexing budget."
         )
     if provider not in PROVIDERS:
-        raise VaultError("Choose the chatgpt, claude, or gemini export provider.")
+        raise VaultError("Choose the chatgpt, claude, gemini, or markdown source.")
     if allow_multi_product and provider != "gemini":
         raise VaultError("--allow-multi-product applies to Gemini Takeout ZIPs.")
     if checkpoint:
@@ -437,9 +463,16 @@ def import_seekable(
         digest.update(chunk)
     hex_digest = digest.hexdigest()
     with write_transaction(db):
+        standalone_note = (
+            provider == "markdown"
+            and PurePosixPath(filename).suffix.casefold() == ".md"
+        )
         seen = db.execute(
-            "SELECT id,report FROM snapshots WHERE account=? AND provider=? AND digest=?",
-            (account, provider, hex_digest),
+            "SELECT id,report FROM snapshots WHERE account=? AND provider=? AND digest=?"
+            + (" AND filename=?" if standalone_note else ""),
+            (account, provider, hex_digest, filename)
+            if standalone_note
+            else (account, provider, hex_digest),
         ).fetchone()
         if seen:
             if before_commit:

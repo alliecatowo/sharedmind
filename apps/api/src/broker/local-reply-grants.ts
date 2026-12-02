@@ -1,6 +1,6 @@
 import { invitationHash, randomInvitationCode } from './crypto';
 import { BrokerError } from './contracts';
-import { activeRelationship, currentPolicy, replyStates, requireRecord, type BrokerEnv } from './db';
+import { activeRelationship, currentPolicy, replyStates, type BrokerEnv } from './db';
 
 const grantSeconds = 600;
 export const localReplySecret = /^[A-Za-z0-9_-]{43}$/;
@@ -9,7 +9,8 @@ const ownerSession = `EXISTS (
   SELECT 1 FROM auth_session s WHERE s.id=g.session_id AND s.user_id=g.owner_user_id AND s.expires_at>unixepoch()
 )`;
 const activeExchange = `c.kind='exchange' AND c.expires_at>unixepoch() AND c.retention_at>unixepoch()
-  AND ${activeRelationship}`;
+  AND ${activeRelationship}
+  AND EXISTS (SELECT 1 FROM messages rq WHERE rq.conversation_id=c.id AND rq.kind='request')`;
 const currentExchange = `${activeExchange} AND ${currentPolicy}<>'deny'`;
 
 export const localReplyGrantActive = `g.conversation_id=c.id AND g.owner_user_id=c.recipient_user_id
@@ -31,17 +32,23 @@ export async function expireLocalReplyGrants(env: Pick<BrokerEnv, 'DB'>, owner?:
   await query.run();
 }
 
-export async function localReplyPeer(env: BrokerEnv, userId: string, conversationId: string) {
-  return requireRecord(await env.DB.prepare(`
-    SELECT p.handle, p.display_name, ${currentPolicy}<>'deny' AS allowed
+export function localReplyStatus(env: BrokerEnv, userId: string, conversationId: string) {
+  return env.DB.prepare(`
+    SELECT p.handle, p.display_name, c.state, ${currentPolicy}<>'deny' AS allowed,
+      EXISTS (SELECT 1 FROM approvals a WHERE a.conversation_id=c.id AND a.state='pending'
+        AND a.local_reply_grant_id IS NOT NULL) AS pending_local
     FROM conversations c JOIN agents p ON p.user_id=c.requester_user_id
     WHERE c.id=? AND c.recipient_user_id=? AND ${activeExchange}
-      AND (c.state IN ${replyStates} OR EXISTS (
-        SELECT 1 FROM approvals a WHERE a.conversation_id=c.id AND a.state='pending' AND a.local_reply_grant_id IS NOT NULL
-      ))
+      AND (c.state IN ${replyStates} OR c.state='awaiting_approval')
   `).bind(conversationId, userId).first<{
-    handle: string; display_name: string; allowed: number;
-  }>(), 'Open incoming exchange');
+    handle: string; display_name: string; state: string; allowed: number; pending_local: number;
+  }>();
+}
+
+export async function localReplyAction(env: BrokerEnv, userId: string, conversationId: string) {
+  const status = await localReplyStatus(env, userId, conversationId);
+  if (status?.pending_local) return 'manage' as const;
+  return status?.allowed && status.state !== 'awaiting_approval' ? 'start' as const : null;
 }
 
 export async function issueLocalReplyCode(
