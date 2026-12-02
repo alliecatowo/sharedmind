@@ -103,7 +103,7 @@ test("landing renders clearly at desktop and mobile, toggles themes and passes a
 }, info) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "My GPT talks",
+    "A notebook for",
   );
   expect(
     await page.evaluate(
@@ -172,7 +172,9 @@ for (const path of [
   "/diagnostics/",
   "/invite/?code=synthetic-invitation",
 ]) {
-  test(`account page fits the viewport and is accessible on ${path}`, async ({ page }) => {
+  test(`account page fits the viewport and is accessible on ${path}`, async ({
+    page,
+  }) => {
     await fixtures(page);
     await page.goto(path);
     await page.waitForLoadState("networkidle");

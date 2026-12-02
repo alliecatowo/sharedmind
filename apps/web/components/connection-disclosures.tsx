@@ -138,9 +138,9 @@ function DisclosurePage({
       {page && !resource.error && !resource.loading ? (
         <>
           {page.disclosures.length ? (
-            <ul className="space-y-2">
+            <ul className="workspace-disclosure-list">
               {page.disclosures.map(item => (
-                <li key={item.id} className="space-y-2 rounded-lg border border-border p-3">
+                <li key={item.id} className="workspace-disclosure-row">
                   <h3 className="break-words text-sm font-semibold">{item.title}</h3>
                   <DisclosureContext item={item} checkedAt={page.checkedAt} />
                   <Button type="button" variant="outline" size="sm" aria-label={"Open wording for " + item.title}
@@ -185,7 +185,7 @@ export function ConnectionDisclosures({ peer }: { peer: Connection }) {
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">Preview shares</Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg workspace-dialog">
         <DialogHeader>
           <DialogTitle className="break-words">What {peer.displayName} can read</DialogTitle>
           <DialogDescription>Preview the notes you chose to share with this connection.</DialogDescription>
