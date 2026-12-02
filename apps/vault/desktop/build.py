@@ -121,7 +121,12 @@ def main():
         )
         helpers = contents / "Helpers"
         helpers.mkdir()
-        for name in ("select_memory", "propose_memory", "rank_memories"):
+        for name in (
+            "select_memory",
+            "propose_memory",
+            "rank_memories",
+            "recognize_text",
+        ):
             helper = helpers / name
             run(
                 "xcrun",

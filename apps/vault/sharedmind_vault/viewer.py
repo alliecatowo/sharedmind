@@ -38,6 +38,7 @@ class _VaultServer(HTTPServer):
         coverage_api=None,
         answer_api=None,
         apple_available=False,
+        ocr_api=None,
         vault_error=(),
     ):
         self.db = db
@@ -45,6 +46,7 @@ class _VaultServer(HTTPServer):
         self.review_mode = review_mode
         self.coverage_api = coverage_api
         self.answer_api, self.apple_available = answer_api, apple_available
+        self.ocr_api = ocr_api
         self.review_api, self.bank_api, self.vault_error = (
             review_api,
             bank_api,
@@ -67,6 +69,7 @@ class _VaultServer(HTTPServer):
             "/review.js": ("review.js", "text/javascript; charset=utf-8"),
             "/curation.js": ("curation.js", "text/javascript; charset=utf-8"),
             "/changes.js": ("changes.js", "text/javascript; charset=utf-8"),
+            "/attachments.js": ("attachments.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
         }
 
@@ -192,7 +195,29 @@ class _Handler(BaseHTTPRequestHandler):
                     "reviewMode": self.server.review_mode,
                     "reviewDurationSeconds": REVIEW_SECONDS,
                     "appleBankAsk": self.server.apple_available,
+                    "appleImageText": bool(
+                        self.server.ocr_api and self.server.ocr_api.available()
+                    ),
                 }
+            elif parsed.path in ("/api/attachments", "/api/attachment-image"):
+                if not self.server.ocr_api or not account:
+                    raise ValueError("Image inspection unavailable")
+                snapshot = int(params.get("snapshot", ["0"])[0])
+                if parsed.path == "/api/attachments":
+                    payload = self.server.ocr_api.inventory(
+                        self.server.db,
+                        account,
+                        snapshot,
+                        params.get("query", [""])[0],
+                        int(params.get("limit", ["30"])[0]),
+                        int(params.get("offset", ["0"])[0]),
+                    )
+                else:
+                    image, proof = self.server.ocr_api.read_image(
+                        self.server.db, account, snapshot, params.get("member", [""])[0]
+                    )
+                    self._send(200, image, "image/" + proof["format"])
+                    return
             elif parsed.path == "/api/candidate":
                 payload = {
                     "candidate": self.server.review_api.get_candidate(
@@ -351,6 +376,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "A same-origin session exchange is required."})
             return
         path = urlsplit(self.path).path
+        if path == "/api/attachment-ocr":
+            self._attachment_ocr()
+            return
         if path == "/api/bank-ask":
             self._bank_ask()
             return
@@ -434,6 +462,44 @@ class _Handler(BaseHTTPRequestHandler):
                 str(exc)
                 if isinstance(exc, self.server.vault_error)
                 else "Unable to read approved wording from this bank."
+            )
+            self._json(400, {"error": message})
+
+    def _attachment_ocr(self):
+        if not self._authenticated():
+            return
+        try:
+            body = self._body(8192)
+            if (
+                urlsplit(self.path).query
+                or not self.server.ocr_api
+                or set(body) != {"account", "snapshot", "member"}
+                or not isinstance(body["account"], str)
+                or not 1 <= len(body["account"]) <= 100
+                or type(body["snapshot"]) is not int
+                or body["snapshot"] < 1
+                or not isinstance(body["member"], str)
+                or not 1 <= len(body["member"]) <= 1024
+            ):
+                raise ValueError("Choose one local image")
+            result = self.server.ocr_api.recognize(
+                self.server.db, body["account"], body["snapshot"], body["member"]
+            )
+            # Compilation/recognition can outlast a local session; do not release
+            # results after its deadline, even though no database write took place.
+            if not self._authenticated():
+                return
+            self._json(200, result)
+        except (ValueError, TypeError, UnicodeError):
+            self._json(
+                400,
+                {"error": "Choose one selected account, snapshot and PNG/JPEG member."},
+            )
+        except Exception as exc:  # noqa: BLE001 - do not expose private SQL/native diagnostics.
+            message = (
+                str(exc)
+                if isinstance(exc, self.server.vault_error)
+                else "Unable to recognize this local image."
             )
             self._json(400, {"error": message})
 
@@ -734,7 +800,7 @@ def serve(
     db_path: Path, passphrase: str, *, open_browser: bool = True, review: bool = False
 ) -> None:
     """Browse read-only by default; review still needs scoped browser consent."""
-    from . import bank_answers, banks, coverage, query
+    from . import bank_answers, banks, coverage, ocr, query
     from . import review as review_api
     from .database import VaultError, open_vault
 
@@ -751,6 +817,7 @@ def serve(
             coverage_api=coverage,
             answer_api=bank_answers,
             apple_available=sys.platform == "darwin",
+            ocr_api=ocr,
             vault_error=VaultError,
         )
         link = f"{server.origin}/#{server.bootstrap}"
