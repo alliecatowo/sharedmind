@@ -366,18 +366,19 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   const retry = await responseRetry(env, row, input, contentHash);
   if (retry) return retry;
   const { text, nextState, policy } = responseContent(row, input);
-  const now = seconds();
   const operationId = crypto.randomUUID();
   const eventId = crypto.randomUUID();
   const ciphertext = await encrypt(env.CONTENT_KEY, operationId, text);
+  const now = seconds();
   const update = env.DB.prepare(`
     UPDATE conversations AS c SET state = ?1, response_operation_id = ?2, response_key = ?3,
       response_fingerprint = ?4, updated_at = ?5
-    WHERE c.id = ?6 AND c.recipient_user_id = ?7 AND c.expires_at > ?5 AND c.retention_at > ?5
+    WHERE c.id = ?6 AND c.recipient_user_id = ?7
+      AND c.expires_at > unixepoch() AND c.retention_at > unixepoch()
       AND c.state IN ${replyStates} AND c.response_key IS NULL AND ${activeRelationship}
       AND (?8 IS NULL OR ${currentPolicy} = ?8)
       AND (c.kind <> 'setup' OR EXISTS (SELECT 1 FROM oauth_binding b
-        WHERE b.user_id = ?7 AND b.generation = c.setup_grant_id AND b.expires_at > ?5))
+        WHERE b.user_id = ?7 AND b.generation = c.setup_grant_id AND b.expires_at > unixepoch()))
   `).bind(nextState, operationId, input.idempotencyKey, contentHash, now, row.id, userId, policy);
   const effect = nextState === 'awaiting_approval'
     ? env.DB.prepare(`
@@ -455,24 +456,25 @@ export async function decideApproval(env: BrokerEnv, userId: string, id: string,
     : declineAnswer;
   const ciphertext = await encrypt(env.CONTENT_KEY, messageId, text);
   const nextState = decision === 'approve' ? 'responded' : 'declined';
+  const writtenAt = seconds();
   const [write] = await env.DB.batch([
     env.DB.prepare(`
       UPDATE conversations AS c SET state = ?1, updated_at = ?2, response_operation_id = ?3
-      WHERE c.id = ?4 AND c.recipient_user_id = ?5 AND c.state = 'awaiting_approval' AND c.expires_at > ?2
-        AND c.retention_at > ?2 AND ${activeRelationship}
+      WHERE c.id = ?4 AND c.recipient_user_id = ?5 AND c.state = 'awaiting_approval'
+        AND c.expires_at > unixepoch() AND c.retention_at > unixepoch() AND ${activeRelationship}
         AND (?1 = 'declined' OR ${currentPolicy} <> 'deny')
         AND EXISTS (SELECT 1 FROM approvals a WHERE a.id = ?6 AND a.conversation_id = c.id AND a.owner_user_id = ?5 AND a.state = 'pending')
-    `).bind(nextState, now, messageId, row.conversation_id, userId, id),
+    `).bind(nextState, writtenAt, messageId, row.conversation_id, userId, id),
     env.DB.prepare(`
       UPDATE approvals AS a SET state = ?1, proposed_ciphertext = NULL, decided_at = ?2
       WHERE a.id = ?3 AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = a.conversation_id AND c.response_operation_id = ?4)
-    `).bind(approvalState, now, id, messageId),
-    audit(env, userId, `approval.${approvalState}`, id, now),
+    `).bind(approvalState, writtenAt, id, messageId),
+    audit(env, userId, `approval.${approvalState}`, id, writtenAt),
     env.DB.prepare(`
       INSERT INTO messages (id, conversation_id, sender_user_id, kind, ciphertext, created_at)
       SELECT ?1, id, recipient_user_id, 'response', ?2, ?3 FROM conversations WHERE id = ?4 AND response_operation_id = ?1
-    `).bind(messageId, ciphertext, now, row.conversation_id),
-    outbox(env, eventId, 'response.received', 'requester_user_id', messageId, now),
+    `).bind(messageId, ciphertext, writtenAt, row.conversation_id),
+    outbox(env, eventId, 'response.received', 'requester_user_id', messageId, writtenAt),
   ]);
   if (!write?.meta.changes) {
     const refreshed = await env.DB.prepare(`${approvalSelect} AND a.id = ?3`).bind(seconds(), userId, id).first<ApprovalRow>();

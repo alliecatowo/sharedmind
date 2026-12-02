@@ -162,20 +162,18 @@ test("authenticated synthetic workflow renders and approvals submit exact decisi
   await page.getByRole("button", { name: "Approve this exact reply" }).click();
   expect((await submitted).postDataJSON()).toEqual({ decision: "approve" });
 });
-test("every account page remains within the viewport and is accessible", async ({
-  page,
-}) => {
-  await fixtures(page);
-  for (const path of [
-    "/setup/",
-    "/onboarding/",
-    "/conversations/",
-    "/conversation/?id=test-conversation",
-    "/permissions/",
-    "/settings/",
-    "/diagnostics/",
-    "/invite/?code=synthetic-invitation",
-  ]) {
+for (const path of [
+  "/setup/",
+  "/onboarding/",
+  "/conversations/",
+  "/conversation/?id=test-conversation",
+  "/permissions/",
+  "/settings/",
+  "/diagnostics/",
+  "/invite/?code=synthetic-invitation",
+]) {
+  test(`account page fits the viewport and is accessible on ${path}`, async ({ page }) => {
+    await fixtures(page);
     await page.goto(path);
     await page.waitForLoadState("networkidle");
     expect(
@@ -193,8 +191,8 @@ test("every account page remains within the viewport and is accessible", async (
       `${path} dark`,
     ).toEqual([]);
     await page.getByRole("button", { name: "Use light theme" }).click();
-  }
-});
+  });
+}
 test("public auth and legal pages are accessible and support sends a real-shaped ticket", async ({
   page,
 }) => {

@@ -1,0 +1,180 @@
+import { z } from 'zod';
+import { assertShareable, BrokerError, idempotencyKey, uid } from './contracts';
+import { activeRelationship, audit, openStates, requireRecord, seconds, type BrokerEnv } from './db';
+import { getMemory, readMemoryContent } from './memories';
+
+const liveLimit = 10;
+const retryLimit = 200;
+const visibleSummary = z.strictObject({ id: uid, title: z.string().max(100) });
+
+export const exchangeAttachmentInput = z.strictObject({
+  memoryId: uid, revision: uid, idempotencyKey,
+});
+export const exchangeMemoriesInput = z.strictObject({ conversationId: uid, attachmentId: uid.optional() });
+export const exchangeMemoriesOutput = z.strictObject({
+  attachments: z.array(visibleSummary).max(liveLimit).optional(),
+  attachment: visibleSummary.extend({ text: z.string().max(4_000) }).optional(),
+});
+
+const liveExchange = `c.kind = 'exchange' AND c.retention_at > unixepoch() AND ${activeRelationship}
+  AND (c.state = 'responded' OR (c.state IN ${openStates} AND c.expires_at > unixepoch()))
+  AND EXISTS (SELECT 1 FROM messages request WHERE request.conversation_id = c.id AND request.kind = 'request')`;
+const participant = '?2 IN (c.requester_user_id, c.recipient_user_id)';
+const currentMemory = 'g.revoked_at IS NULL AND m.content_revision = g.content_revision AND m.retention_at > unixepoch()';
+const attachmentJoin = `FROM exchange_memory_attachments g
+  JOIN conversations c ON c.id = g.conversation_id
+  JOIN memories m ON m.id = g.memory_id AND m.owner_user_id = g.owner_user_id`;
+
+type ExchangeEnv = Pick<BrokerEnv, 'DB' | 'CONTENT_KEY'>;
+type AttachmentRow = { id: string; owner_user_id: string; memory_id: string; ciphertext: string; content_revision: string };
+type RetryRow = { id: string; conversation_id: string; memory_id: string; request_revision: string; active: number };
+type AttachInput = z.output<typeof exchangeAttachmentInput>;
+
+function exchangeScope(env: ExchangeEnv, conversationId: string, userId: string) {
+  return env.DB.prepare(`
+    SELECT c.id FROM conversations c WHERE c.id = ?1 AND ${participant} AND ${liveExchange}
+  `).bind(conversationId, userId);
+}
+
+function visibleAttachments(
+  env: ExchangeEnv, conversationId: string, userId: string, peerOnly: boolean,
+  columns: string, suffix = '', ...values: string[]
+) {
+  return env.DB.prepare(`
+    SELECT ${columns} ${attachmentJoin}
+    WHERE c.id = ?1 AND ${participant} AND ${liveExchange} AND ${currentMemory}
+      AND g.owner_user_id IN (c.requester_user_id, c.recipient_user_id)
+      AND (?3 = 0 OR g.owner_user_id <> ?2) ${suffix}
+  `).bind(conversationId, userId, Number(peerOnly), ...values);
+}
+
+function loadWording(env: ExchangeEnv, row: AttachmentRow) {
+  return readMemoryContent(env, { id: row.memory_id, ciphertext: row.ciphertext });
+}
+
+const details = 'g.id, g.owner_user_id, g.memory_id, m.ciphertext, m.content_revision';
+
+async function listAttachments(env: ExchangeEnv, userId: string, conversationId: string, peerOnly: boolean) {
+  const query = (columns: string, suffix = '') =>
+    visibleAttachments(env, conversationId, userId, peerOnly, columns, suffix);
+  const { results } = await query(details, 'ORDER BY g.created_at, g.id').all<AttachmentRow>();
+  const rows = await Promise.all(results.map(async row => ({
+    id: row.id, title: (await loadWording(env, row)).title, mine: row.owner_user_id === userId,
+    contentRevision: row.content_revision,
+  })));
+  const [current, scope] = await env.DB.batch<{ id: string; content_revision: string }>([
+    query('g.id, m.content_revision'), exchangeScope(env, conversationId, userId),
+  ]);
+  requireRecord(scope?.results[0], 'Exchange');
+  const revisions = new Map(current?.results.map(row => [row.id, row.content_revision]));
+  return rows.filter(row => revisions.get(row.id) === row.contentRevision)
+    .map(({ id, title, mine }) => ({ id, title, mine }));
+}
+
+export function listWebsiteExchangeAttachments(env: ExchangeEnv, userId: string, conversationId: string) {
+  return listAttachments(env, userId, conversationId, false);
+}
+
+export async function readExchangeAttachment(
+  env: ExchangeEnv, userId: string, conversationId: string, attachmentId: string, peerOnly = false,
+) {
+  const query = (columns: string, suffix: string, ...values: string[]) =>
+    visibleAttachments(env, conversationId, userId, peerOnly, columns, suffix, ...values);
+  const row = requireRecord(
+    await query(details, 'AND g.id = ?4', attachmentId).first<AttachmentRow>(),
+    'Exchange attachment',
+  );
+  const { title, text } = await loadWording(env, row);
+  requireRecord(
+    await query('g.id', 'AND g.id = ?4 AND m.content_revision = ?5', attachmentId, row.content_revision).first(),
+    'Exchange attachment',
+  );
+  return { id: row.id, title, text };
+}
+
+export async function readExchangeMemories(
+  env: ExchangeEnv, userId: string, { conversationId, attachmentId }: z.output<typeof exchangeMemoriesInput>,
+) {
+  if (attachmentId) return { attachment: await readExchangeAttachment(env, userId, conversationId, attachmentId, true) };
+  const rows = await listAttachments(env, userId, conversationId, true);
+  return { attachments: rows.map(({ id, title }) => ({ id, title })) };
+}
+
+function retryLookup(env: ExchangeEnv, userId: string, key: string) {
+  return env.DB.prepare(`
+    SELECT g.id, g.conversation_id, g.memory_id, g.request_revision,
+      (${currentMemory} AND ${liveExchange}
+        AND g.owner_user_id IN (c.requester_user_id, c.recipient_user_id)) AS active
+    ${attachmentJoin} WHERE g.owner_user_id = ?1 AND g.request_key = ?2
+  `).bind(userId, key);
+}
+
+function retryResult(row: RetryRow, conversationId: string, input: AttachInput, created = false) {
+  if (row.conversation_id !== conversationId || row.memory_id !== input.memoryId || row.request_revision !== input.revision) {
+    throw new BrokerError(409, 'idempotency_conflict', 'This retry key belongs to another attachment request.');
+  }
+  if (row.active !== 1) {
+    throw new BrokerError(409, 'attachment_unavailable', 'This attachment ended. Review the current wording before sharing again.');
+  }
+  return { attachmentId: row.id, deduplicated: !created };
+}
+
+function assertReviewedRevision(revision: string, input: AttachInput) {
+  if (revision !== input.revision) {
+    throw new BrokerError(409, 'memory_changed', 'This memory changed. Reopen the preview and review the current wording.');
+  }
+}
+
+export async function attachExchangeMemory(env: BrokerEnv, userId: string, conversationId: string, input: AttachInput) {
+  const lookup = retryLookup(env, userId, input.idempotencyKey);
+  const previous = await lookup.first<RetryRow>();
+  if (previous) return retryResult(previous, conversationId, input);
+
+  const scope = exchangeScope(env, conversationId, userId);
+  requireRecord(await scope.first(), 'Exchange');
+  const memory = await getMemory(env, userId, input.memoryId);
+  assertReviewedRevision(memory.revision, input);
+  assertShareable(memory.title + '\n' + memory.text);
+  const id = crypto.randomUUID();
+  const [insert, , retry, exchange] = await env.DB.batch<RetryRow>([
+    env.DB.prepare(`
+      INSERT INTO exchange_memory_attachments
+        (id, conversation_id, owner_user_id, memory_id, content_revision, request_revision, request_key, created_at)
+      SELECT ?3, c.id, m.owner_user_id, m.id, m.content_revision, m.revision, ?6, unixepoch()
+      FROM conversations c JOIN memories m ON m.id = ?4 AND m.owner_user_id = ?2
+      WHERE c.id = ?1 AND ${participant} AND ${liveExchange} AND m.revision = ?5 AND m.retention_at > unixepoch()
+        AND (SELECT count(*) FROM exchange_memory_attachments existing
+          JOIN memories current ON current.id = existing.memory_id AND current.content_revision = existing.content_revision
+          WHERE existing.conversation_id = c.id AND existing.owner_user_id = ?2 AND existing.revoked_at IS NULL
+            AND current.retention_at > unixepoch()) < ?7
+        AND (SELECT count(*) FROM exchange_memory_attachments
+          WHERE conversation_id = c.id AND owner_user_id = ?2) < ?8
+      ON CONFLICT DO NOTHING
+    `).bind(conversationId, userId, id, input.memoryId, input.revision, input.idempotencyKey, liveLimit, retryLimit),
+    audit(env, userId, 'exchange_memory.attached', id, seconds()),
+    lookup,
+    scope,
+  ]);
+  const saved = retry?.results[0];
+  if (saved) return retryResult(saved, conversationId, input, !!insert?.meta.changes);
+  requireRecord(exchange?.results[0], 'Exchange');
+  assertReviewedRevision((await getMemory(env, userId, input.memoryId)).revision, input);
+  throw new BrokerError(409, 'attachment_conflict', 'This note is already attached or the exchange reached its attachment limit.');
+}
+
+export async function revokeExchangeMemory(env: BrokerEnv, userId: string, conversationId: string, attachmentId: string) {
+  const ownership = `g.id = ?1 AND g.conversation_id = ?2 AND g.owner_user_id = ?3
+    AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = g.conversation_id
+      AND c.kind = 'exchange' AND ?3 IN (c.requester_user_id, c.recipient_user_id))`;
+  const [, , found] = await env.DB.batch([
+    env.DB.prepare(`
+      UPDATE exchange_memory_attachments AS g SET revoked_at = unixepoch()
+      WHERE ${ownership} AND g.revoked_at IS NULL
+    `).bind(attachmentId, conversationId, userId),
+    audit(env, userId, 'exchange_memory.revoked', attachmentId, seconds()),
+    env.DB.prepare(`
+      SELECT g.id FROM exchange_memory_attachments g WHERE ${ownership}
+    `).bind(attachmentId, conversationId, userId),
+  ]);
+  requireRecord(found?.results[0], 'Exchange attachment');
+}
