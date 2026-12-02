@@ -1,0 +1,512 @@
+import {
+  test,
+  expect,
+  type Page,
+} from "../../web/node_modules/@playwright/test";
+import AxeBuilder from "../../web/node_modules/@axe-core/playwright";
+import { spawn } from "node:child_process";
+import { join, resolve } from "node:path";
+
+async function launch(page: Page, editing: boolean) {
+  const root = resolve(__dirname, "..");
+  const child = spawn(
+    join(root, ".venv", "bin", "python"),
+    ["tests/launch_review_viewer.py", ...(editing ? ["--review"] : [])],
+    { cwd: root, env: { ...process.env, PYTHONPATH: root } },
+  );
+  const url = await new Promise<string>((resolve, reject) => {
+    let output = "";
+    const timer = setTimeout(
+      () => reject(new Error("Synthetic curation viewer did not start.")),
+      15000,
+    );
+    child.stdout.on("data", (chunk) => {
+      output += String(chunk);
+      const match = output.match(/http:\/\/127\.0\.0\.1:\d+\/#[A-Za-z0-9_-]+/);
+      if (match) {
+        clearTimeout(timer);
+        resolve(match[0]);
+      }
+    });
+    child.on("exit", () => {
+      clearTimeout(timer);
+      reject(new Error("Synthetic curation viewer exited early."));
+    });
+  });
+  const origin = new URL(url).origin,
+    errors: string[] = [],
+    external: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    if (new URL(request.url()).origin !== origin) external.push(request.url());
+  });
+  await page.goto(url);
+  await expect(page.getByRole("status")).toContainText("Local vault ready");
+  await page
+    .getByLabel("Account label", { exact: true })
+    .selectOption("Review account");
+  await expect(page.locator("#results")).toContainText(
+    "Multilingual exact source",
+  );
+  return { child, origin, errors, external };
+}
+async function source(page: Page) {
+  await page
+    .getByRole("button", { name: "Source archive", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Recent", exact: true }).click();
+  await page.getByRole("button", { name: /Multilingual exact source/ }).click();
+  await page.getByText("assistant · visible", { exact: true }).click();
+  await page.getByText("Propose an exact passage", { exact: true }).click();
+  const field = page.getByLabel("Select text in this original turn", {
+    exact: true,
+  });
+  await field.evaluate((node: HTMLTextAreaElement) => {
+    node.focus();
+    node.setSelectionRange(2, node.value.indexOf("。") + 1);
+    node.dispatchEvent(new Event("select"));
+  });
+  return field;
+}
+
+test("curation preserves Unicode source offsets and speaker, fences stale edits, and records paged linked corrections", async ({
+  page,
+}, testInfo) => {
+  const { child, origin, errors, external } = await launch(page, true);
+  let token = "";
+  try {
+    page.on("response", async (response) => {
+      if (
+        new URL(response.url()).pathname === "/api/review/confirm" &&
+        response.ok()
+      )
+        token = (await response.json()).reviewToken;
+    });
+    await page
+      .getByRole("button", { name: "Review and banks", exact: true })
+      .click();
+    await page
+      .getByRole("button", {
+        name: "Enable editing for Review account",
+        exact: true,
+      })
+      .click();
+    await expect(page.getByRole("status")).toContainText(
+      "Local review enabled",
+    );
+    await page.getByLabel("Review state", { exact: true }).selectOption("kept");
+    await expect(page.locator("#candidate-detail .pill").first()).toContainText(
+      "revision 36",
+    );
+    await page
+      .getByText("Review history · revision 36", { exact: true })
+      .click();
+    await expect(page.locator(".history-entry")).toHaveCount(30);
+    await page
+      .getByRole("button", { name: "Next history", exact: true })
+      .click();
+    await expect(page.locator(".history-entry")).toHaveCount(6);
+    const field = await source(page);
+    const original = "🙂🌿\r\n引用: 私は緑茶が好きです。大阪で会いましょう。";
+    const quote = original.slice(2, original.indexOf("。") + 1);
+    await expect(page.locator(".selected-quote")).toHaveText(quote);
+    await page
+      .locator(".passage-selector")
+      .screenshot({ path: testInfo.outputPath("exact-passage.png") });
+    const selected = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/review/select-excerpt",
+    );
+    await page
+      .getByRole("button", { name: "Propose selected passage", exact: true })
+      .click();
+    const selectedResponse = await selected;
+    expect(selectedResponse.ok()).toBe(true);
+    const receipt = (await selectedResponse.json()).selection;
+    const posted = selectedResponse.request().postDataJSON();
+    expect(posted.start).toBe(1);
+    expect(posted.end).toBe(
+      Array.from(original.slice(0, original.indexOf("。") + 1)).length,
+    );
+    expect(posted).not.toHaveProperty("text");
+    expect(posted).not.toHaveProperty("quote");
+    await expect(page.getByRole("status")).toContainText(
+      "Passage proposed for review",
+    );
+    await expect(page.locator("#candidate-detail .pill").first()).toContainText(
+      "assistant · revision 0",
+    );
+    const getCandidate = async (id: string, account = "Review account") =>
+      (
+        await page.request.get(
+          origin + "/api/candidate?" + new URLSearchParams({ account, id }),
+        )
+      ).json();
+    let candidate = (await getCandidate(receipt.id)).candidate;
+    expect(candidate.quote).toBe(quote);
+    expect(candidate.source.role).toBe("assistant");
+    expect(candidate.review).toBe("pending");
+    await source(page);
+    await page
+      .getByRole("button", { name: "Propose selected passage", exact: true })
+      .click();
+    await expect(page.getByRole("status")).toContainText(
+      "already has a candidate",
+    );
+    await page
+      .getByLabel("Reviewed memory title", { exact: true })
+      .fill("😀".repeat(100));
+    await page
+      .getByLabel("Reviewed memory wording", { exact: true })
+      .fill("😀".repeat(4000));
+    await expect(
+      page.getByRole("button", { name: "Keep this wording", exact: true }),
+    ).toBeEnabled();
+    await page
+      .getByLabel("Reviewed memory wording", { exact: true })
+      .evaluate((node: HTMLTextAreaElement) => {
+        node.value = "😀".repeat(4001);
+        node.dispatchEvent(new Event("input"));
+      });
+    await expect(
+      page.getByRole("button", { name: "Keep this wording", exact: true }),
+    ).toBeDisabled();
+    await page
+      .getByLabel("Reviewed memory title", { exact: true })
+      .fill("Japanese quotation");
+    await page
+      .getByLabel("Reviewed memory wording", { exact: true })
+      .fill("日本語の引用です。");
+    await page
+      .getByRole("button", { name: "Keep this wording", exact: true })
+      .click();
+    await expect(page.getByRole("status")).toContainText("Candidate kept");
+    await page
+      .getByLabel("Choose a bank for this candidate", { exact: true })
+      .selectOption("Everyday");
+    await page
+      .getByRole("button", { name: "Add kept wording to bank", exact: true })
+      .click();
+    await expect(page.getByRole("status")).toContainText("added to Everyday");
+    const headers = { Origin: origin, "X-SharedMind-Review": token };
+    candidate = (await getCandidate(receipt.id)).candidate;
+    const concurrent = await page.request.post(origin + "/api/review/decide", {
+      headers,
+      data: {
+        account: "Review account",
+        candidate: receipt.id,
+        decision: "kept",
+        title: "Current quotation",
+        text: "Current saved wording from another tab.",
+        expected_revision: candidate.revision,
+      },
+    });
+    expect(concurrent.status()).toBe(200);
+    await page
+      .getByLabel("Reviewed memory wording", { exact: true })
+      .fill("Stale draft must not overwrite current wording.");
+    await page
+      .getByRole("button", { name: "Save reviewed wording", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Reload latest review", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Reviewed memory wording", { exact: true }),
+    ).toHaveValue("Stale draft must not overwrite current wording.");
+    expect(
+      (
+        await page.request.post(origin + "/api/banks/add", {
+          headers,
+          data: {
+            account: "Review account",
+            name: "Everyday",
+            candidate: receipt.id,
+            expected_revision: candidate.revision,
+          },
+        })
+      ).status(),
+    ).toBe(409);
+    await page
+      .getByRole("button", { name: "Reload latest review", exact: true })
+      .click();
+    await expect(
+      page.getByLabel("Reviewed memory wording", { exact: true }),
+    ).toHaveValue("Current saved wording from another tab.");
+    await page
+      .getByText("Use this kept wording as a correction", { exact: true })
+      .click();
+    const previous = page.getByLabel("Previous kept wording to retire", {
+      exact: true,
+    });
+    await expect(previous.locator("option")).not.toHaveCount(1);
+    const previousId = (await previous
+      .locator("option")
+      .nth(1)
+      .getAttribute("value"))!;
+    await previous.selectOption(previousId);
+    await expect(page.locator(".correction-pair")).toContainText(
+      "For topic 0, I prefer green tea.",
+    );
+    await expect(page.locator(".correction-pair")).toContainText(
+      "Current saved wording from another tab.",
+    );
+    const prior = (await getCandidate(previousId)).candidate;
+    candidate = (await getCandidate(receipt.id)).candidate;
+    const correction = {
+      account: "Review account",
+      previous: previousId,
+      replacement: receipt.id,
+      previous_revision: prior.revision,
+      replacement_revision: candidate.revision,
+    };
+    expect(
+      (
+        await page.request.post(origin + "/api/review/correct", {
+          headers,
+          data: { ...correction, previous_revision: prior.revision - 1 },
+        })
+      ).status(),
+    ).toBe(409);
+    expect(
+      (
+        await page.request.post(origin + "/api/review/correct", {
+          headers,
+          data: { ...correction, effective_on: "2999-01-01" },
+        })
+      ).status(),
+    ).toBe(400);
+    await page
+      .locator(".correction-flow")
+      .screenshot({ path: testInfo.outputPath("correction-preview.png") });
+    await page
+      .getByRole("button", { name: "Record this correction", exact: true })
+      .click();
+    await expect(page.getByRole("status")).toContainText("Correction recorded");
+    expect((await getCandidate(previousId)).candidate.review).toBe("dismissed");
+    expect((await getCandidate(receipt.id)).candidate.revision).toBe(3);
+    await page
+      .getByText("Review history · revision 3", { exact: true })
+      .click();
+    await expect(page.locator(".history-entry").first()).toContainText(
+      "correction",
+    );
+    await page
+      .getByRole("button", { name: "Open linked review", exact: true })
+      .click();
+    await expect(page.locator("#candidate-detail .pill").first()).toContainText(
+      "dismissed",
+    );
+    await page
+      .getByLabel("Inspect a named bank", { exact: true })
+      .selectOption("Large bank");
+    await expect(
+      page.getByLabel("Inspect a named bank", { exact: true }),
+    ).toContainText("Large bank (60)");
+    await page
+      .getByLabel("Question for this bank", { exact: true })
+      .fill("green tea");
+    await page
+      .getByRole("button", { name: "Ask this bank", exact: true })
+      .click();
+    await expect(page.locator("#bank-ask-status")).toContainText(
+      "matching saved wordings",
+    );
+    await expect(
+      page.locator("#bank-answer .history-wording").first(),
+    ).toContainText("I prefer green tea.");
+    await page
+      .locator("#bank-ask")
+      .screenshot({ path: testInfo.outputPath("ask-bank.png") });
+    await page
+      .getByLabel("Question for this bank", { exact: true })
+      .fill("nonexistentword12345");
+    await page
+      .getByRole("button", { name: "Ask this bank", exact: true })
+      .click();
+    await expect(page.locator("#bank-ask-status")).toContainText(
+      "No approved wording",
+    );
+    const other = (
+      await (
+        await page.request.get(
+          origin + "/api/candidates?account=Other%20account",
+        )
+      ).json()
+    ).candidates[0];
+    const badSelections = [
+      {
+        account: "Other account",
+        ref: other.source.ref,
+        start: 0,
+        end: 1,
+        quote_sha256: "0".repeat(64),
+      },
+      {
+        account: "Review account",
+        ref: other.source.ref,
+        start: 0,
+        end: 1,
+        quote_sha256: "0".repeat(64),
+      },
+      {
+        account: "Review account",
+        ref: receipt.source.ref,
+        start: 1,
+        end: 4,
+        quote_sha256: "0".repeat(64),
+      },
+    ];
+    for (const [i, data] of badSelections.entries())
+      expect(
+        (
+          await page.request.post(origin + "/api/review/select-excerpt", {
+            headers,
+            data,
+          })
+        ).status(),
+      ).toBe(i === 0 ? 403 : 400);
+    for (const suffix of ["alternate", "hidden"]) {
+      const ref = receipt.source.ref.replace(/\/visible$/, "/" + suffix);
+      expect(
+        (
+          await page.request.post(origin + "/api/review/select-excerpt", {
+            headers,
+            data: {
+              account: "Review account",
+              ref,
+              start: 0,
+              end: 1,
+              quote_sha256: "0".repeat(64),
+            },
+          })
+        ).status(),
+      ).toBe(400);
+    }
+    expect(
+      (
+        await page.request.get(
+          origin +
+            "/api/review/history?" +
+            new URLSearchParams({ account: "Other account", id: receipt.id }),
+        )
+      ).status(),
+    ).toBe(400);
+    expect(
+      (
+        await page.request.post(origin + "/api/bank-ask", {
+          headers: { Origin: origin, Cookie: "" },
+          data: {
+            account: "Review account",
+            name: "Large bank",
+            question: "tea",
+            engine: "lookup",
+          },
+        })
+      ).status(),
+    ).toBe(401);
+    expect(
+      (
+        await page.request.post(origin + "/api/bank-ask", {
+          headers: { Origin: "https://evil.example" },
+          data: {
+            account: "Review account",
+            name: "Large bank",
+            question: "tea",
+            engine: "lookup",
+          },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await page.request.post(origin + "/api/bank-ask", {
+          headers: { Origin: origin },
+          data: {
+            account: "Other account",
+            name: "Large bank",
+            question: "tea",
+            engine: "lookup",
+          },
+        })
+      ).status(),
+    ).toBe(400);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.screenshot({
+      path: testInfo.outputPath("curation-review.png"),
+      fullPage: true,
+    });
+    await page
+      .getByRole("button", { name: "Source archive", exact: true })
+      .click();
+    await page.getByText("Index and review coverage", { exact: true }).click();
+    await expect(page.locator("#coverage-summary")).toContainText(
+      "current source versions",
+    );
+    await expect(page.locator("#coverage-items")).toContainText(
+      "Multilingual exact source",
+    );
+    expect(external).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    child.kill("SIGINT");
+  }
+});
+
+test("read-only owner can ask one bank but cannot propose or correct passages", async ({
+  page,
+}) => {
+  const { child, origin, errors, external } = await launch(page, false);
+  try {
+    const selectionField = await source(page);
+    await selectionField.press("ControlOrMeta+a");
+    await selectionField.press("ArrowLeft");
+    await selectionField.press("Shift+ArrowRight");
+    await expect(page.locator(".selected-quote")).toHaveText("🙂");
+    await expect(
+      page.getByRole("button", {
+        name: "Propose selected passage",
+        exact: true,
+      }),
+    ).toBeDisabled();
+    for (const path of ["/api/review/select-excerpt", "/api/review/correct"])
+      expect(
+        (
+          await page.request.post(origin + path, {
+            headers: { Origin: origin },
+            data: { account: "Review account" },
+          })
+        ).status(),
+      ).toBe(405);
+    await page
+      .getByRole("button", { name: "Review and banks", exact: true })
+      .click();
+    await page
+      .getByLabel("Inspect a named bank", { exact: true })
+      .selectOption("Large bank");
+    await page
+      .getByLabel("Question for this bank", { exact: true })
+      .fill("tea");
+    await page
+      .getByRole("button", { name: "Ask this bank", exact: true })
+      .click();
+    await expect(page.locator("#bank-answer .bank-item")).toHaveCount(5);
+    expect(
+      (
+        await page.request.post(origin + "/api/bank-ask", {
+          headers: { Origin: origin },
+          data: {
+            account: "Review account",
+            name: "Large bank",
+            question: "x".repeat(801),
+            engine: "lookup",
+          },
+        })
+      ).status(),
+    ).toBe(400);
+    expect(external).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    child.kill("SIGINT");
+  }
+});

@@ -73,4 +73,77 @@ with tempfile.TemporaryDirectory(prefix="sharedmind-review-test-") as directory:
                 item["quote"],
             )
             banks.add_to_bank(db, "Review account", "Large bank", item["id"])
+        first = review.candidates(db, "Review account", "kept", limit=1)[0]
+        for _ in range(35):
+            review.decide(
+                db,
+                "Review account",
+                first["id"],
+                "kept",
+                first["edited_title"],
+                first["edited_text"],
+            )
+        multilingual = root / "multilingual.json"
+        multilingual.write_text(
+            json.dumps(
+                [
+                    {
+                        "id": "zz-curation-source",
+                        "title": "Multilingual exact source",
+                        "current_node": "visible",
+                        "mapping": {
+                            "visible": {
+                                "id": "visible",
+                                "parent": None,
+                                "children": [],
+                                "message": {
+                                    "id": "assistant-quote",
+                                    "author": {"role": "assistant"},
+                                    "content": {
+                                        "content_type": "text",
+                                        "parts": [
+                                            "🙂🌿\r\n引用: 私は緑茶が好きです。大阪で会いましょう。"
+                                        ],
+                                    },
+                                },
+                            },
+                            "alternate": {
+                                "id": "alternate",
+                                "parent": None,
+                                "children": [],
+                                "message": {
+                                    "id": "alternate-message",
+                                    "author": {"role": "user"},
+                                    "content": {
+                                        "content_type": "text",
+                                        "parts": [
+                                            "Alternate source must not be proposed."
+                                        ],
+                                    },
+                                },
+                            },
+                            "hidden": {
+                                "id": "hidden",
+                                "parent": None,
+                                "children": [],
+                                "message": {
+                                    "id": "hidden-message",
+                                    "author": {"role": "user"},
+                                    "metadata": {
+                                        "is_visually_hidden_from_conversation": True
+                                    },
+                                    "content": {
+                                        "content_type": "text",
+                                        "parts": [
+                                            "Hidden source must not be proposed."
+                                        ],
+                                    },
+                                },
+                            },
+                        },
+                    }
+                ]
+            )
+        )
+        import_file(db, multilingual, "Review account")
     serve(path, "synthetic review fixture only", open_browser=False, review=args.review)
