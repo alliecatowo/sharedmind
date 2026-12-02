@@ -89,7 +89,10 @@ def _parse_span(value):
 
 
 def load_study(path: Path):
-    value = _load(path)
+    return parse_study(_load(path))
+
+
+def parse_study(value):
     if (
         not _keys(value, ("format", "questions"))
         or value["format"] != "sharedmind.interview.v1"
@@ -152,7 +155,7 @@ def public_questions(study):
     ]
 
 
-def verify_study(db, study):
+def verify_study(db, study, *, account_scope=None):
     """Verify each pinned slice against a visible, active indexed source with an appearance."""
     verified = {}
     for question in study.questions:
@@ -160,7 +163,7 @@ def verify_study(db, study):
         accepted = [_normalize(variant) for variant in question.variants]
         contains_variant = False
         for span in question.sources:
-            evidence = read_evidence(db, span.ref)
+            evidence = read_evidence(db, span.ref, account_scope=account_scope)
             body = evidence["body"]
             if not (evidence["active"] and evidence["visible"] and evidence["sources"]):
                 raise VaultError(
@@ -192,7 +195,10 @@ def verify_study(db, study):
 
 
 def load_arm(path: Path, question_ids):
-    value = _load(path)
+    return parse_arm(_load(path), question_ids)
+
+
+def parse_arm(value, question_ids):
     if not _keys(value, ("arm", "answers")):
         raise VaultError(
             "Each response file needs an anonymous arm ID and an answers array."
@@ -249,11 +255,15 @@ def _answer_outcome(question, response):
 
 
 def score_arms(db, study, paths):
-    verify_study(db, study)
+    return score_responses(db, study, (_load(path) for path in paths))
+
+
+def score_responses(db, study, response_files, *, account_scope=None):
+    verify_study(db, study, account_scope=account_scope)
     question_ids = {question.id for question in study.questions}
     arms = {}
-    for path in paths:
-        arm, responses = load_arm(path, question_ids)
+    for data in response_files:
+        arm, responses = parse_arm(data, question_ids)
         if arm in arms:
             raise VaultError("Use a separate anonymous ID for each response file.")
         arms[arm] = _score_arm(study.questions, responses)
@@ -316,3 +326,70 @@ def _score_arm(questions, responses):
             }
         )
     return {"counts": dict(counts), "questions": rows}
+
+
+def _bank_responses(db, account, study, run):
+    from .bank_mcp import BankReader
+    from .banks import _get_bank
+    from .review import candidate_evidence
+
+    if not _keys(run, ("bank", "arm", "selections")) or not _text(run["bank"], 80):
+        raise VaultError("Choose a bank for the local responses.")
+    if not isinstance(run["arm"], str) or not ARM_ID.fullmatch(run["arm"]):
+        raise VaultError(
+            "Choose an anonymous identifier such as L1 for the local bank."
+        )
+    selections = run["selections"]
+    if not isinstance(selections, list) or len(selections) != len(study.questions):
+        raise VaultError("Finish the local bank interview before scoring.")
+    reader = BankReader(db, account, _get_bank(db, account, run["bank"])["id"])
+    answers = []
+    for question, picked in zip(study.questions, selections, strict=True):
+        if picked is None:
+            answers.append({"id": question.id, "answer": None})
+            continue
+        if not _keys(picked, ("candidate", "sha256")) or not _text(
+            picked["candidate"], 128
+        ):
+            raise VaultError("Repeat this interview with current bank notes.")
+        memory = reader.read(picked["candidate"])["memory"]
+        if _sha256(memory["text"]) != picked["sha256"]:
+            raise VaultError("A bank answer changed. Run the interview again.")
+        source = candidate_evidence(db, account, memory["id"])["source"]
+        answers.append(
+            {"id": question.id, "answer": memory["text"], "citations": [source["ref"]]}
+        )
+    return {"arm": run["arm"], "answers": answers}
+
+
+def viewer_interview(db, body):
+    """Verify the key locally before releasing questions or grading answers."""
+    action, account = body.get("action"), body.get("account")
+    if action not in ("verify", "score") or not _text(account, 100):
+        raise VaultError("Choose one account and an interview action.")
+    if not _keys(
+        body,
+        {"action", "account", "study"} | ({"arms"} if action == "score" else set()),
+        {"bankRun"} if action == "score" else set(),
+    ):
+        raise VaultError("Check the interview fields.")
+    study = parse_study(body["study"])
+    if len(study.questions) > 40 or any(
+        len(q.sources) > 4 or len(q.variants) > 12 for q in study.questions
+    ):
+        raise VaultError(
+            "Use up to 40 questions, four source passages and 12 answer variants per question."
+        )
+    if action == "score":
+        arms = body["arms"]
+        if not isinstance(arms, list) or not 1 <= len(arms) + ("bankRun" in body) <= 4:
+            raise VaultError("Compare one to four sets of answers.")
+        db.execute("BEGIN")
+        try:
+            if "bankRun" in body:
+                arms = [*arms, _bank_responses(db, account, study, body["bankRun"])]
+            return score_responses(db, study, arms, account_scope=account)
+        finally:
+            db.rollback()
+    verify_study(db, study, account_scope=account)
+    return {"study_sha256": study.digest, "questions": public_questions(study)}

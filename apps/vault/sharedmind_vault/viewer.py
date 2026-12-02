@@ -67,6 +67,7 @@ class _VaultServer(HTTPServer):
             "/viewer.css": ("viewer.css", "text/css; charset=utf-8"),
             "/review.js": ("review.js", "text/javascript; charset=utf-8"),
             "/curation.js": ("curation.js", "text/javascript; charset=utf-8"),
+            "/interview.js": ("interview.js", "text/javascript; charset=utf-8"),
             "/reply.js": ("reply.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
         }
@@ -335,6 +336,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "A same-origin session exchange is required."})
             return
         path = urlsplit(self.path).path
+        if path == "/api/interview":
+            self._interview()
+            return
         if path == "/api/bank-ask":
             self._bank_ask()
             return
@@ -376,6 +380,28 @@ class _Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             raise TypeError("Expected object")
         return body
+
+    def _interview(self):
+        from .interview import viewer_interview
+
+        if not self._authenticated():
+            return
+        try:
+            if urlsplit(self.path).query:
+                raise ValueError("Unexpected interview query")
+            body = self._body(384 * 1024)
+            self._json(200, viewer_interview(self.server.db, body))
+        except (ValueError, TypeError, UnicodeError):
+            self._json(
+                400, {"error": "Choose a bounded interview and valid response files."}
+            )
+        except Exception as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, self.server.vault_error)
+                else "The interview could not be verified."
+            )
+            self._json(400, {"error": message})
 
     def _bank_ask(self):
         if not self._authenticated():

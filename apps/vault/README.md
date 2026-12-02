@@ -133,3 +133,10 @@ On a supported Mac, choose one current conversation from `pnpm vault conversatio
 The model sees only bounded visible, active user messages with supported first-person wording. Each message starts a new on-device session. It can select one exact sentence, label it, or abstain. The vault verifies the source range and fingerprints, then adds the suggestion to the pending review list. Keeping, editing and granting the note to a bank are separate owner actions. The label is a suggestion and can be wrong. Run the ordinary English compiler for its recognized patterns. You can manually select passages in any language.
 
 The current admission rules recognize some English, French, Spanish and Japanese forms. Long, quoted, ambiguous and unsupported cases appear in the coverage report. Read the [fictional model trial](evaluation/proposals/README.md) for exact recall, false proposals and examples.
+
+
+## Test a memory against its source
+
+In **Source archive**, open a turn, select a passage and choose **Use selection in a recall question**. Add a question, enter the accepted short answer and include a second question the assistant should decline to answer. **Download questions only** produces a packet for the assistants you choose. **Save private answer key** writes a separate plaintext file containing the answers and evidence, suitable for repeating the experiment locally.
+
+Under **Compare answers**, open the assistants’ response files or choose **Include answers from a local memory bank**. Keyword matching takes the first result. On a supported Mac, Apple on-device selection can also abstain. SharedMind passes each question to the selected method without the key, then verifies the bank’s answers against current membership and archived sources before scoring. The report separates correct answers, unsupported answers, abstentions and citations. Equivalent paraphrases may need human review. The installed wheel also includes `sharedmind-interview` for the same file format. [Interview file format and scoring](evaluation/interview/README.md)

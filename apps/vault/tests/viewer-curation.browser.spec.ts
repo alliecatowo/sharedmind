@@ -4,6 +4,7 @@ import {
   type Page,
 } from "../../web/node_modules/@playwright/test";
 import AxeBuilder from "../../web/node_modules/@axe-core/playwright";
+import { readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 
@@ -504,6 +505,113 @@ test("read-only owner can ask one bank but cannot propose or correct passages", 
         })
       ).status(),
     ).toBe(400);
+    expect(external).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    child.kill("SIGINT");
+  }
+});
+
+test("an owner builds a blinded source interview, compares responses and clears it on switching accounts", async ({
+  page,
+}) => {
+  const { child, origin, errors, external } = await launch(page, false);
+  try {
+    await source(page);
+    await page
+      .getByRole("button", { name: "Use selection in a recall question" })
+      .click();
+    const q = page.getByLabel("Interview question", { exact: true });
+    await q.fill("Which tea preference did the archived speaker mention?");
+    await page
+      .getByLabel("Accepted short answers, one per line")
+      .fill("私は緑茶が好きです");
+    await page
+      .getByRole("button", { name: "Add question", exact: true })
+      .click();
+    await expect(page.locator("#interview-questions li")).toHaveCount(1);
+    await q.fill("Which bag did the speaker bring?");
+    await page
+      .getByRole("button", { name: "Add question", exact: true })
+      .click();
+    await expect(page.locator("#interview-questions li")).toHaveCount(2);
+    async function download(name: string) {
+      const wait = page.waitForEvent("download");
+      await page.getByRole("button", { name, exact: true }).click();
+      const dl = await wait;
+      return JSON.parse(await readFile((await dl.path())!, "utf8"));
+    }
+    const packet = await download("Download questions only");
+    expect(packet.questions).toHaveLength(2);
+    expect(Object.keys(packet.questions[0]).sort()).toEqual(["id", "question"]);
+    expect(JSON.stringify(packet)).not.toContain("緑茶");
+    const key = await download("Save private answer key");
+    expect(key.questions[0].sources[0].quote).toContain("緑茶");
+    const wrongScope = await page.request.post(origin + "/api/interview", {
+      headers: { Origin: origin },
+      data: { account: "Other account", action: "verify", study: key },
+    });
+    expect(wrongScope.status()).toBe(400);
+    const bankRequests: Record<string, unknown>[] = [];
+    page.on("request", (r) => {
+      if (new URL(r.url()).pathname === "/api/bank-ask")
+        bankRequests.push(r.postDataJSON());
+    });
+    await page.getByText("Compare answers", { exact: true }).click();
+    const response = (arm: string, correct: boolean) => ({
+      name: arm + ".json",
+      mimeType: "application/json",
+      buffer: Buffer.from(
+        JSON.stringify({
+          arm,
+          answers: [
+            {
+              id: packet.questions[0].id,
+              answer: correct ? "私は緑茶が好きです" : "coffee",
+              citations: [key.questions[0].sources[0].ref],
+            },
+            { id: packet.questions[1].id, answer: correct ? null : "canvas" },
+          ],
+        }),
+      ),
+    });
+    await page
+      .getByLabel("Completed response files")
+      .setInputFiles([response("B2", false), response("A1", true)]);
+    await page
+      .getByRole("button", { name: "Score against source passages" })
+      .click();
+    await expect(page.locator("#interview-results section")).toHaveCount(2);
+    await expect(
+      page.locator("#interview-results section").first(),
+    ).toContainText("1 correct · 0 incorrect · 1 expected abstention");
+    await expect(
+      page.locator("#interview-results section").last(),
+    ).toContainText("1 unsupported answer");
+    await page.getByLabel("Include answers from a local memory bank").check();
+    await page.getByLabel("Bank to interview").selectOption("Large bank");
+    await page
+      .getByRole("button", { name: "Score against source passages" })
+      .click();
+    await expect(page.locator("#interview-results section")).toHaveCount(3);
+    await expect(
+      page.locator("#interview-results section").last(),
+    ).toContainText("Assistant L1");
+    expect(bankRequests).toHaveLength(2);
+    for (const sent of bankRequests) {
+      expect(Object.keys(sent).sort()).toEqual([
+        "account",
+        "engine",
+        "name",
+        "question",
+      ]);
+      expect(JSON.stringify(sent)).not.toContain("緑茶");
+    }
+    await page
+      .getByLabel("Account label", { exact: true })
+      .selectOption("Other account");
+    await expect(page.locator("#interview-questions li")).toHaveCount(0);
+    await expect(page.locator("#interview-results section")).toHaveCount(0);
     expect(external).toEqual([]);
     expect(errors).toEqual([]);
   } finally {

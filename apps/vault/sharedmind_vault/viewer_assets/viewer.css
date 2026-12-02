@@ -1277,3 +1277,39 @@ main {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.interview-panel {
+  padding: 18px 22px;
+  margin: 18px 0;
+}
+.interview-panel summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.interview-panel > p,
+.interview-panel form,
+.interview-panel details,
+.interview-panel li {
+  margin: 12px 0;
+}
+.interview-panel input,
+.interview-panel textarea {
+  width: 100%;
+}
+.interview-panel label {
+  display: block;
+  margin-top: 12px;
+}
+.interview-panel button {
+  margin: 8px 8px 0 0;
+}
+#interview-questions li button {
+  margin-left: 10px;
+}
+#interview-passage {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#interview-results h3 {
+  margin-top: 16px;
+}

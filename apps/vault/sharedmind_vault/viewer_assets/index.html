@@ -10,6 +10,7 @@
     <script src="/review.js" defer></script>
     <script src="/curation.js" defer></script>
     <script src="/reply.js" defer></script>
+    <script src="/interview.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -160,6 +161,125 @@
               </div>
             </section>
           </div>
+          <details class="panel interview-panel" id="interview-panel">
+            <summary>Test what an assistant remembers</summary>
+            <p class="fineprint">
+              Build an interview from your archive. Save the private answer key
+              before switching accounts or closing this tab. Give each assistant
+              the same questions, then compare their answers here against your
+              original passages.
+            </p>
+            <form id="interview-add">
+              <label for="interview-question">Interview question</label>
+              <input
+                id="interview-question"
+                required
+                maxlength="1200"
+                autocomplete="off"
+              />
+              <label for="interview-expect">Expected result</label>
+              <select id="interview-expect">
+                <option value="unknown">
+                  The assistant should say it does not know
+                </option>
+                <option value="known">
+                  An answer supported by a source passage
+                </option>
+              </select>
+              <div id="interview-evidence" hidden>
+                <p id="interview-passage" class="interview-quote"></p>
+                <label for="interview-answer"
+                  >Accepted short answers, one per line</label
+                >
+                <textarea
+                  id="interview-answer"
+                  rows="2"
+                  maxlength="4000"
+                  spellcheck="false"
+                ></textarea>
+              </div>
+              <button type="submit">Add question</button>
+            </form>
+            <ol id="interview-questions"></ol>
+            <div class="interview-actions">
+              <button type="button" id="interview-packet" disabled>
+                Download questions only
+              </button>
+              <button type="button" id="interview-key" class="quiet" disabled>
+                Save private answer key
+              </button>
+              <label
+                >Open a saved answer key<input
+                  type="file"
+                  id="interview-load"
+                  accept="application/json,.json"
+              /></label>
+            </div>
+            <p class="fineprint">
+              The questions file contains the question IDs and text. The private
+              answer key also contains your answers and source excerpts. Anyone
+              with either file can read its contents.
+            </p>
+            <details id="interview-score-panel">
+              <summary>Compare answers</summary>
+              <p class="fineprint">
+                Give each assistant a label such as A1 or B2. Download the blank
+                response form, fill it with the assistant’s actual answers, and
+                open up to four completed files. A null answer means the
+                assistant explicitly said it did not know. Remove the row if it
+                skipped the question.
+              </p>
+              <button
+                id="interview-template"
+                type="button"
+                class="quiet"
+                disabled
+              >
+                Download blank response form
+              </button>
+              <label
+                >Completed response files<input
+                  type="file"
+                  id="interview-arms"
+                  accept="application/json,.json"
+                  multiple
+              /></label>
+              <label
+                ><input type="checkbox" id="interview-use-bank" /> Include
+                answers from a local memory bank</label
+              >
+              <div id="interview-bank-settings" hidden>
+                <label for="interview-bank">Bank to interview</label>
+                <select id="interview-bank"></select>
+                <label for="interview-method">Local answer method</label>
+                <select id="interview-method">
+                  <option value="lookup">First keyword match</option>
+                </select>
+                <label for="interview-arm-label"
+                  >Local bank’s anonymous label</label
+                >
+                <input
+                  id="interview-arm-label"
+                  value="L1"
+                  maxlength="4"
+                  autocomplete="off"
+                />
+                <p class="fineprint">
+                  Only the questions go to the selected local method. Scoring
+                  rechecks the bank’s current wording and original evidence.
+                </p>
+              </div>
+              <button id="interview-score" type="button" disabled>
+                Score against source passages
+              </button>
+              <p class="fineprint">
+                Scoring ignores differences in case and spacing. An equivalent
+                answer phrased differently may need your review.
+              </p>
+              <div id="interview-results"></div>
+            </details>
+            <p id="interview-status" aria-live="polite" class="fineprint"></p>
+          </details>
         </div>
         <section id="review-view" hidden aria-labelledby="review-heading">
           <div class="review-intro">

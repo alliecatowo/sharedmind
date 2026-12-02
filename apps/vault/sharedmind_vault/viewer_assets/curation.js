@@ -155,11 +155,19 @@
       const enable = action("Open local review permission", async () =>
         showView("review"),
       );
-      details.append(label, field, help, count, preview, note, propose, enable);
+      const interview = action("Use selection in a recall question", async () => {
+        const span = selectedRange(field, record.body);
+        if (account !== state.account || !span?.quote.trim() || span.end - span.start > 1200) return;
+        document.dispatchEvent(new CustomEvent("vault:interview-source", {
+          detail: { account, speaker: record.speaker, ref: record.ref, start: span.start, end: span.end, quote: span.quote }
+        }));
+      });
+      details.append(label, field, help, count, preview, note, propose, enable, interview);
       function update() {
         const selection = selectedRange(field, record.body),
           length = selection ? selection.end - selection.start : 0;
         const invalid = !selection || !selection.quote.trim() || length > 4000;
+        interview.disabled = invalid || length > 1200 || account !== state.account;
         propose.dataset.invalid = String(invalid);
         propose.disabled =
           invalid ||

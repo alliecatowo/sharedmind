@@ -10,6 +10,7 @@ dependencies = [
 ]
 
 [project.scripts]
+sharedmind-interview = "sharedmind_vault.interview_cli:main"
 sharedmind-vault = "sharedmind_vault.cli:main"
 
 [project.optional-dependencies]
