@@ -158,7 +158,7 @@ export async function confirmOutgoingDraft(env: BrokerEnv, userId: string, id: s
   const view: DraftAccess = authority.channel === 'website' ? authority : { channel: 'assistant', oauth: authority };
   const { row, text } = await readDraft(env, userId, id, view);
   await checkRevision(env, row, revision);
-  if (row.sent_conversation_id) return { conversationId: row.sent_conversation_id };
+  if (row.sent_conversation_id && authority.channel === 'website') return { conversationId: row.sent_conversation_id };
   if (row.state !== 'pending' || !text) throw new BrokerError(409, 'draft_unavailable', 'This message draft is no longer pending.');
   try {
     const receipt = await sendRequest(env, userId, {
@@ -171,7 +171,7 @@ export async function confirmOutgoingDraft(env: BrokerEnv, userId: string, id: s
     if (cause instanceof BrokerError && cause.code === 'message_limit') {
       const current = await readDraft(env, userId, id, view);
       await checkRevision(env, current.row, revision);
-      if (current.row.sent_conversation_id) return { conversationId: current.row.sent_conversation_id };
+      if (current.row.sent_conversation_id && authority.channel === 'website') return { conversationId: current.row.sent_conversation_id };
       if (current.row.state !== 'pending' || (authority.channel === 'app' && authority.expiresAt <= seconds())) {
         throw new BrokerError(409, 'draft_unavailable', 'This message draft is no longer pending.');
       }

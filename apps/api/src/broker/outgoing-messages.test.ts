@@ -134,6 +134,7 @@ describe('owner-authored outgoing messages', () => {
     env.DB = originalDb;
     db.exec('UPDATE oauth_token_ledger SET revoked_at=NULL');
     expect(await confirmOutgoingDraft(env, 'alice', initial.id, current.revision, card)).toMatchObject({ conversationId: expect.any(String) });
+    await expect(confirmOutgoingDraft(env, 'alice', initial.id, current.revision, card)).rejects.toMatchObject({ status: 409 });
     expect(enqueue).toHaveBeenCalledTimes(1);
   });
 

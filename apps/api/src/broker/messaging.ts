@@ -262,7 +262,10 @@ export async function sendRequest(env: BrokerEnv, userId: string, input: Request
   const requestHash = await fingerprint(env.CONTENT_KEY, ['exchange', input.agentId, input.topic, requestFormat, question,
     ...(draft ? [draft.previousConversationId] : [])]);
   const retry = await requestRetry(env, userId, input.idempotencyKey, requestHash);
-  if (retry) return retry;
+  if (retry) {
+    if (draft?.authority.channel === 'app') throw new BrokerError(409, 'draft_unavailable', 'This confirmation has already been used.');
+    return retry;
+  }
 
   const now = seconds();
   const id = crypto.randomUUID();
@@ -316,7 +319,10 @@ export async function sendRequest(env: BrokerEnv, userId: string, input: Request
   ]);
   if (!result[0]?.meta.changes) {
     const duplicate = await requestRetry(env, userId, input.idempotencyKey, requestHash);
-    if (duplicate) return duplicate;
+    if (duplicate) {
+      if (draft?.authority.channel === 'app') throw new BrokerError(409, 'draft_unavailable', 'This confirmation has already been used.');
+      return duplicate;
+    }
     const stillActive = await env.DB.prepare('SELECT 1 FROM connections WHERE id = ? AND state = \'active\'')
       .bind(target.connection_id).first();
     if (!stillActive) throw new BrokerError(409, 'connection_revoked', 'This connection has been revoked.');
