@@ -265,7 +265,9 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
             VaultWindow(app: launcher)
                 .onAppear { ApplicationDelegate.launcher = launcher }
                 .onOpenURL { url in
-                    if url.absoluteString == "sharedmind-vault://demo" { launcher.start(demo: true) }
+                    if ["sharedmind-vault://demo", "sharedmind-vault://demo/"].contains(url.absoluteString) {
+                        launcher.start(demo: true)
+                    }
                 }
         }.windowResizability(.contentSize)
     }
