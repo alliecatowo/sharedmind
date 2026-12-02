@@ -81,6 +81,17 @@ test("reviewer can play a captioned walkthrough with honest host provenance and 
       name: "16. Native ChatGPT: exact-wording review",
     }),
   ).toBeVisible();
+  await video.evaluate(async (element: HTMLVideoElement) => {
+    element.src = "/review/media/sharedmind-messaging.webm";
+    element.load();
+    await element.play();
+  });
+  await expect
+    .poll(() =>
+      video.evaluate((element: HTMLVideoElement) => element.currentTime),
+    )
+    .toBeGreaterThan(0);
+  await video.evaluate((element: HTMLVideoElement) => element.pause());
   const response = await page.request.get(
     "/review/media/sharedmind-messaging-receipts.json",
   );

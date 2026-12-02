@@ -1,10 +1,10 @@
 # Reviewer walkthrough provenance
 
-The intended public URL is `https://sharedmind.alliecatowo.workers.dev/review/walkthrough/`. It is a static page with a locally hosted MP4, English captions, a full text transcript, two native stills, and sanitized test receipts. This document and the assets are prepared for review; committing them does not publish them.
+The intended public URL is `https://sharedmind.alliecatowo.workers.dev/review/walkthrough/`. It is a static page with a locally hosted MP4 with a WebM fallback, English captions, a full text transcript, two native stills, and sanitized test receipts. This document and the assets are prepared for review; committing them does not publish them.
 
 ## Recording
 
-The 116-second, silent H.264 recording contains fourteen edited local browser segments with assertion-verified still holds followed by two clearly labeled native ChatGPT stills. It is 1.12 MiB, 1280 × 1036, with the MP4 index at the front for progressive playback. Captions are printed into the recording and supplied separately as WebVTT. There is no autoplay, external media embed, analytics, or sign-in requirement on the page.
+The 116-second, silent H.264 recording contains fourteen edited local browser segments with assertion-verified still holds followed by two clearly labeled native ChatGPT stills. It is approximately 1.13 MiB, 1280 × 1036, with the MP4 index at the front for progressive playback. Captions are printed into the recording and supplied separately as WebVTT. There is no autoplay, external media embed, analytics, or sign-in requirement on the page.
 
 The local capture was made on December 2, 2026 UTC from a checkout based on `7d0dd7c` (the 0.4.1 OAuth packaging correction). Its messaging interface and broker are the released 0.4.0 implementation. Package 0.4.2 adds the recording URL, changes the directory category to Communication, and updates factual contact copy; it does not introduce new messaging semantics.
 
@@ -58,6 +58,7 @@ The assembler needs ffmpeg with libx264 and drawtext. Its default font path is m
 | Asset | SHA-256 |
 | --- | --- |
 | `sharedmind-messaging.mp4` | `ce3c23eb90d7a74f5cf2a8686a22c2a2f4a5a007ca86476c4894aca443396de3` |
+| `sharedmind-messaging.webm` | `2beca15804452ccc1fe3205bcc6e00d59c102d2c549e12030013b0dd24419c0c` |
 | `sharedmind-messaging-receipts.json` | `c762ddb0fda3619746596207f34be365254c180916369333fb600667765ca200` |
 | `native-reviewed-exchange-and-draft.png` | `d551f41ea1ad91dc5c77f66074e36fd21744456eb19fc4ad537296258ea9fc91` |
 | `native-approval-card.png` | `ccc43f5b73124ceb7a8d11cdd366673a1cf635b5a4c85de14a09d0a645d7fc03` |

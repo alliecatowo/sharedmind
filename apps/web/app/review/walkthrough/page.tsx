@@ -48,6 +48,7 @@ export default function ReviewerWalkthrough() {
             className="w-full max-h-[78vh] rounded-sm border bg-[#20291f]"
           >
             <source src={`${media}.mp4`} type="video/mp4" />
+            <source src={`${media}.webm`} type="video/webm" />
             <track
               default
               kind="captions"

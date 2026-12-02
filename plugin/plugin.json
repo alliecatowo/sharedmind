@@ -95,7 +95,7 @@
         "demo_recording_url": "https://sharedmind.alliecatowo.workers.dev/review/walkthrough/"
       },
       "publication": {
-        "release_notes": "Adds explicit OAuth endpoint discovery, a captioned reviewer walkthrough with synthetic-host provenance and test receipts, and current public support information. Messaging, exact-wording review, and mutual bounded assistant conversations remain available."
+        "release_notes": "Adds a captioned reviewer walkthrough and Communication listing category, updates public support information, and declares the in-chat approval tool’s irreversible send effect. Retains explicit OAuth endpoints, exact-wording reviews, and mutual bounded assistant conversations."
       }
     }
   },

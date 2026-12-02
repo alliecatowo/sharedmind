@@ -79,6 +79,7 @@ segments = args.output / 'segments.txt'
 segments.write_text('\n'.join(f"file '{i:02}.mp4'" for i in range(len(scenes))) + '\n')
 run(['-f', 'concat', '-safe', '0', '-i', str(segments), '-c', 'copy', '-movflags', '+faststart', str(args.output / 'sharedmind-messaging.mp4')])
 run(['-ss', '10', '-i', str(args.output / 'sharedmind-messaging.mp4'), '-frames:v', '1', str(args.output / 'sharedmind-messaging-poster.webp')])
+run(['-i', str(args.output / 'sharedmind-messaging.mp4'), '-an', '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '35', '-cpu-used', '5', '-row-mt', '1', str(args.output / 'sharedmind-messaging.webm')])
 (args.output / 'sharedmind-messaging.vtt').write_text('\n'.join(vtt))
 (args.output / 'transcript.json').write_text(json.dumps(transcript, indent=2, ensure_ascii=False) + '\n')
 # Verify every synthetic chapter's held image against its assertion-verified
