@@ -85,6 +85,12 @@ class Client:
             r = self.http.open(req, timeout=65)
         except HTTPError as e:
             r = e
+        if path == "/mcp":
+            serving = r.headers.get("X-SharedMind-Version")
+            previous = getattr(self, "mcp_version", None)
+            if not serving or (previous and serving != previous):
+                raise RuntimeError(f"MCP release changed from {previous or 'unknown'} to {serving or 'unknown'}.")
+            self.mcp_version = serving
         content = r.read().decode()
         if r.code not in expected:
             detail = (
