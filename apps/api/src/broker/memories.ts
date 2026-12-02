@@ -74,12 +74,21 @@ export async function listMemories(env: MemoryEnv, userId: string) {
 
 export async function exportMemoryLibrary(env: MemoryEnv, userId: string) {
   const { results } = await env.DB.prepare(`
-    SELECT id,ciphertext,updated_at FROM memories WHERE owner_user_id=? AND retention_at>unixepoch()
+    SELECT id,ciphertext,updated_at,content_revision FROM memories WHERE owner_user_id=? AND retention_at>unixepoch()
     ORDER BY created_at,id
-  `).bind(userId).all<{ id: string; ciphertext: string; updated_at: number }>();
-  const memories = await Promise.all(results.map(async row => ({
+  `).bind(userId).all<{ id: string; ciphertext: string; updated_at: number; content_revision: string }>();
+  const decoded = await Promise.all(results.map(async row => ({
     ...(await readMemoryContent(env, row)), recordId: row.id, updatedAt: date(row.updated_at),
   })));
+  const current = await env.DB.prepare(`
+    SELECT id,content_revision FROM memories WHERE owner_user_id=? AND retention_at>unixepoch()
+  `).bind(userId).all<{ id: string; content_revision: string }>();
+  const initial = new Map(results.map(({ id, content_revision }) => [id, content_revision]));
+  if (current.results.some(row => initial.get(row.id) !== row.content_revision)) {
+    throw new BrokerError(409, 'memory_library_changed', 'Your library changed during the download. Download it again to get the current wording.');
+  }
+  const retained = new Set(current.results.map(row => row.id));
+  const memories = decoded.filter(memory => retained.has(memory.recordId));
   return { format: 'sharedmind.memory-library.v1', memories };
 }
 

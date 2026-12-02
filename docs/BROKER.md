@@ -69,3 +69,5 @@ On the exchange page, choose **Attach a memory**. The website names the recipien
 - Confirmation binds the selected wording to an idempotency key. An old retry cannot restore a revoked attachment. The broker audits explicit grants and revocations using the opaque attachment ID. Deleting the note or exchange removes its attachment records. Readers may retain wording they already retrieved.
 
 The exchange topic describes the request. Choosing a relevant attachment and reviewing its wording are owner decisions.
+
+The owner's library download rechecks the wording revisions and retention after decryption. If a live note was added or edited during the download, retry to get the current library. Reply and approval writes check the exchange deadline when D1 executes the write. Only exact approved reply text becomes the released response.

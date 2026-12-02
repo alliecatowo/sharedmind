@@ -176,8 +176,9 @@ export function createBrokerRoutes() {
   app.get('/invitations', async (c) => c.json({ invitations: await listInvitations(c.env, c.get('userId')) }));
   app.get('/memories', async (c) => c.json({ memories: await listMemories(c.env, c.get('userId')) }));
   app.get('/memories/export', async (c) => {
+    const library = await exportMemoryLibrary(c.env, c.get('userId'));
     c.header('Content-Disposition', 'attachment; filename="sharedmind-memories.json"');
-    return c.json(await exportMemoryLibrary(c.env, c.get('userId')));
+    return c.json(library);
   });
   app.get('/memories/:id', async (c) => c.json({ memory: await getMemory(c.env, c.get('userId'), parse(uid, c.req.param('id'))) }));
   app.post('/memories', async (c) => {
