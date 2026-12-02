@@ -1,0 +1,52 @@
+# Use one local memory bank from an MCP host
+
+Create a bank for the context you want the host to use, such as Personal or Professional. Add each item explicitly by its kept candidate ID. The bank reader opens the encrypted vault read-only and resolves the selected account and bank to one bank ID for the life of the process. Each tool call checks current membership and review state again.
+
+The reader offers two tools. `search_memories` finds up to 20 matching IDs and approved titles in the selected bank. `read_memory` takes an ID from that bank and returns its approved title and wording. The tools accept no account or bank arguments. They expose no archive search, source transcript, file metadata, or bank export.
+
+An MCP host can send tool results to the model it uses. Connect a bank only to a host you want reading those particular entries. Removing a bank item stops future reads. Copies already received by the host are outside the vault.
+
+## Install
+
+From `apps/vault`, install the optional MCP extra once. The installed command can then start locally without invoking the package manager. [Official MCP Python SDK stdio guide](https://py.sdk.modelcontextprotocol.io/run/)
+
+```sh
+uv sync --locked --extra mcp
+```
+
+Use the absolute path to `apps/vault/.venv/bin/sharedmind-vault` as the host's subprocess command. A direct launch uses an owner-controlled terminal, while a desktop host can connect through a one-use socket on macOS or Linux.
+
+## Launch from a host with a controlling terminal
+
+Configure the local MCP subprocess with these arguments. Change the vault path, account label, and bank name to match the context you intend to disclose.
+
+```text
+--vault /absolute/path/personal.smvault bank serve "Professional" --account personal
+```
+
+When the host starts the subprocess, its controlling terminal prompts for the vault passphrase without echo. Standard input and output carry MCP messages. A trusted launcher can instead pass a single passphrase line through a separate inherited pipe and specify its descriptor number as `--unlock-fd N`. Keep the passphrase out of subprocess arguments, environment variables, and host configuration.
+
+## Connect a desktop host without a terminal
+
+Unlock the chosen bank in your own terminal first. Leave this command running.
+
+```sh
+/path/to/apps/vault/.venv/bin/sharedmind-vault --vault /absolute/path/personal.smvault bank connect "Professional" --account personal
+```
+
+Copy the socket path printed by the terminal. In a local host that accepts a subprocess command and argument array, use a configuration like this, substituting the displayed path and your installed command.
+
+```json
+{
+  "mcpServers": {
+    "sharedmind-professional": {
+      "command": "/path/to/apps/vault/.venv/bin/sharedmind-vault",
+      "args": ["bank", "attach", "/tmp/smvault-EXAMPLE/mcp.sock"]
+    }
+  }
+}
+```
+
+Reload the host so it launches the subprocess within five minutes. The random socket sits in a directory accessible only to your OS user. The first connection consumes the socket. The desktop subprocess forwards MCP traffic across it and receives no passphrase. Another launch or a switch of bank requires a fresh foreground `bank connect` and its new path. Stop the foreground process to end access.
+
+The socket is for a host running on the same machine as the vault, under the same OS account and with permission to reach the socket path. [Official MCP Python SDK local host setup](https://py.sdk.modelcontextprotocol.io/get-started/real-host/)

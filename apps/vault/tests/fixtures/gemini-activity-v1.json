@@ -1,0 +1,28 @@
+[
+  {
+    "header": "Gemini Apps",
+    "products": ["Gemini Apps"],
+    "title": "Prompted For tea, I prefer synthetic jasmine.",
+    "time": "2025-05-14T12:00:00.543219Z",
+    "details": [{"name": "unindexedgeminidetail"}],
+    "response": {"html": "<p>unindexedgeminireply</p>"}
+  },
+  {
+    "header": "Bard",
+    "title": "Used Gemini rehearsalledger",
+    "time": "2025-05-15T03:20:02-04:00"
+  },
+  {
+    "header": "Search",
+    "products": ["Search"],
+    "title": "Prompted unrelatedsearchmarker"
+  },
+  {
+    "header": "Gemini Apps",
+    "products": ["Gemini Apps", "YouTube"],
+    "title": "Prompted mixedlabelmarker"
+  },
+  {
+    "title": "Prompted missingproductmarker"
+  }
+]

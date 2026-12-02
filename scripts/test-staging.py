@@ -269,6 +269,13 @@ def verify_vault(owner, peer, connection_id):
             "revision": created["revision"], "connectionIds": [connection_id], "assistantAccess": True,
         }, method="PUT")[1]["memory"]
         expected = {"id": mid, "title": body["title"], "text": body["text"]}
+        exported = owner.request("/api/memories/export")[1]
+        assert exported["format"] == "sharedmind.memory-library.v1"
+        [entry] = [v for v in exported["memories"] if v["recordId"] == mid]
+        assert entry["text"] == body["text"] and entry["source"] == body["source"]
+        assert set(entry) == {"recordId", "title", "text", "source", "updatedAt"}
+        peer_export = peer.request("/api/memories/export")[1]
+        assert mid not in {v["recordId"] for v in peer_export["memories"]}
         assert owner.tool("get_my_memories", {"memoryId": mid})["memory"] == expected
         assert peer.tool("get_shared_memories", peer_args)["memory"] == expected
         assert peer.request("/api/connections/" + connection_id + "/shared-memories/" + mid)[1]["memory"] == expected

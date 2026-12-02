@@ -1,0 +1,73 @@
+# SharedMind Local Vault
+
+Keep the original export on your computer, find the turn behind a memory, and choose the wording an assistant can read. This is a separate desktop tool in the private SharedMind repository. The hosted memory library works with an ordinary account in the browser.
+
+## Try the fictional notebook
+
+From the repository root, run:
+
+```sh
+pnpm vault:demo
+```
+
+The demo requires `uv` on your PATH. The first run installs the locked Python dependencies. A browser opens on this computer, showing two fictional conversations. Search **footbridge**, open the original turn, then select **Review and banks**. The Fieldwork bank contains one deliberately kept project decision. Other suggestions are waiting for review. Closing the terminal process with Ctrl-C removes the temporary demo vault.
+
+## Bring your own export
+
+```sh
+pnpm vault init
+pnpm vault import ~/Downloads/chatgpt-export.zip --account personal
+pnpm vault snapshots
+pnpm vault search "field notebook"
+pnpm vault compile --all
+pnpm vault browse --review
+```
+
+Choose a strong passphrase in the terminal. The default file is `~/.sharedmind-vault/personal.smvault`. To choose another file, insert `--vault /path/to/file.smvault` **before** the command. Each label separates a source account inside this owner-unlocked file. Anyone who unlocks the whole vault can read every label. Use a different encrypted file and passphrase for a separate owner.
+
+SQLCipher protects the original file, index, candidate ledger and banks together. The source export you downloaded and any JSON or ZIP you later export have their original plaintext format. Keep the passphrase and a backup of the closed encrypted vault. The app has no recovery key. For scripted runs, the explicit `--passphrase-stdin` option reads a line from standard input. Supply that line from a secret store. Avoid putting a personal passphrase in a command, environment file, or assistant configuration.
+
+A tool or third party that receives released wording can retain a copy. On this Mac or another device with the private repository, `pnpm vault --help` lists every operation. After dependencies are installed, `uv run --offline --frozen --project apps/vault sharedmind-vault …` runs from the local cache.
+
+## What an import captures
+
+| Source | Capture and retrieval |
+| --- | --- |
+| ChatGPT | Choose the ZIP or a conversations JSON array. The exact input, archived files, parent/child links, alternate branches, roles, timestamps and raw mapping nodes are retained when present. |
+| Claude | Add `--provider claude` to import a supported conversation export. The index recognizes human/assistant text and records structural limitations. Ambiguous branch selection is excluded from automatic proposals. |
+| Gemini Apps | Add `--provider gemini` for supported Google Takeout activity JSON or a Gemini-only ZIP. Activity entries are searchable historical records. They carry the activity role and do not enter the preference compiler. A mixed-product Takeout ZIP requires explicit `--allow-multi-product` to retain the whole input locally. Only supported Gemini activity is indexed. |
+
+Inspect the coverage report after each import. It records parsed members, mapping issues, attachment references, and unsupported or skipped input. An unknown file retained as bytes can still be recovered. Importing identical bytes with the same provider and account reuses the snapshot. New exports can add versions of the same conversation. The most recently imported version supplies the default search and review view. Older versions retain their source references until their last snapshot is forgotten.
+
+```sh
+pnpm vault conversations --limit 20
+pnpm vault conversation 1
+pnpm vault search "footbridge" --include-alternates
+pnpm vault members 1 --query field
+pnpm vault export-member 1 assets/field-log.txt ./field-log-copy.txt
+pnpm vault export 1 ./recovered-export.zip
+```
+
+Snapshot and version numbers above are examples. Commands report the numbers from your vault. Search uses terms from visible turns on the active branch. Include hidden/system turns with `--include-hidden`. Use the returned `smvault:v1/…` ref with `pnpm vault show 'REF'` to open the stored node and its original file location. Restoring a snapshot verifies its SHA-256 and requires a new destination. Reindex a retained snapshot with `pnpm vault reindex 1 --index-mib 4096`. Forget one snapshot with `pnpm vault forget 1 --confirm-snapshot 1`. This removes local records that no surviving snapshot references. Copied files and backups have independent lifetimes.
+
+## Review, correct and release
+
+`pnpm vault browse` opens a read-only source browser on a random loopback port. `browse --review` additionally allows local decisions after you select and confirm an account. The one-time link opens a local session. Keep it private and stop the foreground process when finished.
+
+`pnpm vault compile --all` runs repeatable English extraction rules over current conversations. It proposes explicit preferences, instructions, and project decisions, records a reason for each turn, and flags possible corrections. The compiler can miss implicit, multilingual or ambiguous material. Every proposal starts pending. Inspect its exact quote and original turn, then keep, rewrite, dismiss or reopen it. A bank holds the exact version of the wording you explicitly add. Changing a kept item's wording or decision invalidates its existing bank membership. Updated source versions also require another review before bank disclosure.
+
+```sh
+pnpm vault candidates
+pnpm vault show CANDIDATE_ID
+pnpm vault review CANDIDATE_ID kept --title "Tea preference" --text-file ./reviewed-wording.txt
+pnpm vault bank create Travel
+pnpm vault bank add Travel CANDIDATE_ID
+pnpm vault bank show Travel
+pnpm vault bank export Travel ./travel-memories.json
+```
+
+Choose **Memories → Import → JSON** in the hosted app to preview the exported wording. Select the individual entries to save. Their opaque evidence IDs let you find the original quote locally with `pnpm vault show CANDIDATE_ID --account personal`. The hosted app receives each selected note and the opaque ID. Private transcripts, account labels and the bank’s source filenames stay on this computer during that transfer. Notes saved online start private. You can grant assistant or connection access afterward. **Export my memories** downloads your own live hosted notes with source references. Exporting or importing creates an independent copy.
+
+For an assistant operating directly against one local bank, use its read-only MCP connection. The owner binds the session to a bank at launch. Tool calls can read current approved wording in that bank. [Bank MCP setup](BANK_MCP.md)
+
+Read the extraction rules and synthetic evaluation before using memory recall as a quality measure. [Compiler and provenance](EVIDENCE.md) · [Measured archive evaluation](evaluation/README.md)

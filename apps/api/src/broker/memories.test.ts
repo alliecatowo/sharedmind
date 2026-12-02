@@ -243,3 +243,20 @@ it('hides expired memory before cleanup and cascades retention, deletion, and ac
   }
   await expect(readSharedMemories(env, 'bob', { connectionId })).rejects.toBeInstanceOf(BrokerError);
 });
+
+it('downloads only live, owner-authored records with provenance and no grants', async () => {
+  const app = testApp();
+  await createMemory(env, 'bob', { ...imported, title: 'Other library', text: 'other-owner' });
+  const { memory } = await createMemory(env, 'alice', imported);
+  await replaceMemoryShares(env, 'alice', memory.id, { revision: memory.revision, connectionIds: [connectionId], assistantAccess: true });
+  const { memory: expired } = await createMemory(env, 'alice', { ...imported, title: 'Expired note' });
+  db.prepare('UPDATE memories SET retention_at = 1 WHERE id = ?').run(expired.id);
+  expect((await http(app, '', '/memories/export')).status).toBe(401);
+  const result = await http(app, 'alice', '/memories/export');
+  expect(result.status).toBe(200);
+  expect(result.headers.get('Cache-Control')).toBe('no-store');
+  expect(result.headers.get('Content-Disposition')).toContain('attachment');
+  expect(await result.json()).toEqual({ format: 'sharedmind.memory-library.v1', memories: [
+    { ...imported, recordId: memory.id, updatedAt: expect.any(String) },
+  ] });
+});

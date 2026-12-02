@@ -289,6 +289,10 @@ const legal = {
         "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. If you grant access, your connected assistant or the specific people you select can retrieve the title and text. Source details remain visible only to you. Editing resets sharing so you can review the new wording.",
       ],
       [
+        "Your local archive",
+        "The optional desktop vault encrypts your selected export and its search index on your own computer. Browsing and compiling the archive take place there. A file exported from a bank contains the wording and provenance you selected. Importing selected entries into the hosted library sends the selected wording with an opaque evidence reference. Downloaded copies and backups remain under your control.",
+      ],
+      [
         "What travels through the bridge",
         "Messages and authorized responses pass through SharedMind’s server. Events primarily carry opaque identifiers; authenticated tools retrieve the actual content. This is a centralized service and does not provide end-to-end encryption. Your receiving assistant runs in your own ChatGPT environment, subject to that provider’s terms and settings.",
       ],

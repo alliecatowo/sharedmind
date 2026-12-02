@@ -346,3 +346,16 @@ test("browser rejects oversized files, confirms Gemini format, and caps explicit
   ).toBeDisabled();
   expect(posts).toBe(0);
 });
+
+test("portable vault and hosted exports preserve stable owner references and discard grants and raw evidence", () => {
+  const id = "evidence_" + "9".repeat(64);
+  const record = { title: "Tea", text: "Jasmine.", candidateId: id, source: { ref: "private-source-id", raw: "PRIVATE THREAD" }, grants: ["other-person"] };
+  for (const format of ["sharedmind.reviewed-memories.v1", "sharedmind.memory-bank.v1"]) {
+    const parsed = parseMemoryImport(JSON.stringify({ format, memories: [record] }), "json", "sensitive-filename.json");
+    expect(parsed.candidates[0].source).toEqual({ kind: "import", label: "SharedMind local vault", reference: id });
+    expect(JSON.stringify(parsed)).not.toMatch(/PRIVATE THREAD|private-source-id|other-person|sensitive-filename/);
+  }
+  const exported = { ...record, recordId: "fe811e97-62db-44f2-ba08-df7d9c79a0e2", source: { kind: "import", label: "SharedMind local vault", reference: id } };
+  const roundTrip = parseMemoryImport(JSON.stringify({ format: "sharedmind.memory-library.v1", memories: [exported] }), "json", "library.json");
+  expect(roundTrip.candidates[0].source).toEqual(exported.source);
+});

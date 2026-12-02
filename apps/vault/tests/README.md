@@ -1,0 +1,15 @@
+Local vault checks use synthetic fixtures only.
+
+Run Python coverage from the repository root:
+
+```sh
+pnpm test:vault
+```
+
+The optional browser regression requires the web workspace's development dependencies, Chromium for Playwright, and `apps/vault/.venv` (created by `uv sync --frozen --project apps/vault`). Run:
+
+```sh
+pnpm --filter @sharedmind/web exec playwright test --config ../vault/tests/playwright.config.ts
+```
+
+It creates and deletes disposable encrypted vaults and starts the actual viewer in default read-only and explicitly opted-in review modes. Coverage includes desktop/mobile source search, exact evidence, alternate/hidden branches, plain-text rendering, candidate and bank pagination, keep/edit/dismiss/reopen, explicit bank membership and revocation, account isolation, Origin/CSRF/session checks, keyboard use, light/dark accessibility, and no outbound browser requests. The review entry screen also checks that candidate wording is visible at 1190×840 and 390×664. One-use access links and review tokens stay in test memory; tracing is disabled. Synthetic screenshots go to the system temporary directory under `sharedmind-viewer-playwright`.

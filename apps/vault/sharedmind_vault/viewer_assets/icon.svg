@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>SharedMind</title>
+  <style>
+    .tile { fill: #194a3a; }
+    .first { fill: #f5f7e8; }
+    .second { fill: #d8edab; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #d8edab; }
+      .first { fill: #173e32; }
+      .second { fill: #27634d; }
+    }
+  </style>
+  <rect class="tile" width="128" height="128" rx="30"/>
+  <path class="first" d="M28 63V50c0-12.2 9.8-22 22-22h22a13 13 0 0 1 0 26H58L42 68c-5.5 4.8-14 2.3-14-5Z"/>
+  <path class="second" transform="rotate(180 64 64)" d="M28 63V50c0-12.2 9.8-22 22-22h22a13 13 0 0 1 0 26H58L42 68c-5.5 4.8-14 2.3-14-5Z"/>
+</svg>
