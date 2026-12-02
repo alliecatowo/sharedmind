@@ -281,3 +281,13 @@ class InterviewTests(unittest.TestCase):
             {"arm": "B6", "answers": [{"id": "absent", "answer": None}]},
         )
         self.assertIn("distinct question ID", self.cli("score", rejected, expected=1))
+
+    def test_malformed_json_uses_a_content_free_cli_error(self):
+        invalid = self.root / "invalid.json"
+        for malformed in (b"[" * 4000, b'{"private":"\xff"}'):
+            with self.subTest(length=len(malformed)):
+                invalid.write_bytes(malformed)
+                self.assertEqual(
+                    self.cli("packet", source=invalid, expected=1),
+                    "Interview error: Choose a readable interview JSON file.\n",
+                )

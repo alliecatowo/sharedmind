@@ -434,6 +434,7 @@ async function initialize() {
   ]);
   state.reviewMode = capabilities.reviewMode;
   state.appleBankAsk = capabilities.appleBankAsk;
+  state.demoInterview = capabilities.demoInterview;
   state.appleImageText = capabilities.appleImageText;
   state.snapshots = snapshots;
   const accounts = [...new Set(snapshots.map((row) => row.account))];

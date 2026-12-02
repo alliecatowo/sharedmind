@@ -33,6 +33,7 @@ class _VaultServer(HTTPServer):
         query_api,
         *,
         review_mode=False,
+        demo_mode=False,
         review_api=None,
         bank_api=None,
         coverage_api=None,
@@ -44,6 +45,7 @@ class _VaultServer(HTTPServer):
         self.db = db
         self.query_api = query_api
         self.review_mode = review_mode
+        self.demo_mode = demo_mode
         self.coverage_api = coverage_api
         self.answer_api, self.apple_available = answer_api, apple_available
         self.ocr_api = ocr_api
@@ -52,11 +54,15 @@ class _VaultServer(HTTPServer):
             bank_api,
             vault_error,
         )
+        from .reply_viewer import ReplyViewer
+
+        self.reply = ReplyViewer()
         self.review_account = None
         self.review_token = None
         self.review_activated_at = None
         self.bootstrap = secrets.token_urlsafe(32)
         self.session = secrets.token_urlsafe(32)
+        self.interview_receipt_key = secrets.token_bytes(32)
         self.activated_at = None
         super().__init__(("127.0.0.1", 0), _Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
@@ -68,10 +74,15 @@ class _VaultServer(HTTPServer):
             "/viewer.css": ("viewer.css", "text/css; charset=utf-8"),
             "/review.js": ("review.js", "text/javascript; charset=utf-8"),
             "/curation.js": ("curation.js", "text/javascript; charset=utf-8"),
+            "/interview.js": ("interview.js", "text/javascript; charset=utf-8"),
+            "/reply.js": ("reply.js", "text/javascript; charset=utf-8"),
             "/changes.js": ("changes.js", "text/javascript; charset=utf-8"),
             "/attachments.js": ("attachments.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
         }
+
+    def service_actions(self):
+        self.reply.expire()
 
     def handle_error(self, request, client_address):
         # Never write request metadata, a credential, or private content to logs.
@@ -194,6 +205,7 @@ class _Handler(BaseHTTPRequestHandler):
                 payload = {
                     "reviewMode": self.server.review_mode,
                     "reviewDurationSeconds": REVIEW_SECONDS,
+                    "demoInterview": self.server.demo_mode,
                     "appleBankAsk": self.server.apple_available,
                     "appleImageText": bool(
                         self.server.ocr_api and self.server.ocr_api.available()
@@ -376,11 +388,14 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "A same-origin session exchange is required."})
             return
         path = urlsplit(self.path).path
+        if path == "/api/interview":
+            self._interview()
+            return
         if path == "/api/attachment-ocr":
             self._attachment_ocr()
             return
-        if path == "/api/bank-ask":
-            self._bank_ask()
+        if path in ("/api/bank-ask", "/api/interview-answer"):
+            self._bank_ask(interview=path == "/api/interview-answer")
             return
         if path != "/session":
             self._review_post(path)
@@ -421,15 +436,55 @@ class _Handler(BaseHTTPRequestHandler):
             raise TypeError("Expected object")
         return body
 
-    def _bank_ask(self):
+    def _interview(self):
+        from .interview import viewer_interview
+
+        if not self._authenticated():
+            return
+        try:
+            if urlsplit(self.path).query:
+                raise ValueError("Unexpected interview query")
+            body = self._body(384 * 1024)
+            if body.get("action") == "example":
+                from .demo import sample_interview
+
+                if not self.server.demo_mode or body != {
+                    "action": "example",
+                    "account": "Demo",
+                }:
+                    raise ValueError("Open the fictional demo notebook.")
+                self._json(200, sample_interview(self.server.db))
+                return
+            self._json(
+                200,
+                viewer_interview(
+                    self.server.db, body, receipt_key=self.server.interview_receipt_key
+                ),
+            )
+        except (ValueError, TypeError, UnicodeError):
+            self._json(
+                400, {"error": "Choose a bounded interview and valid response files."}
+            )
+        except Exception as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, self.server.vault_error)
+                else "The interview could not be verified."
+            )
+            self._json(400, {"error": message})
+
+    def _bank_ask(self, *, interview=False):
         if not self._authenticated():
             return
         try:
             if urlsplit(self.path).query:
                 raise ValueError("Unexpected bank query")
             body = self._body(8192)
+            required = {"account", "name", "question", "engine"}
+            if interview:
+                required.add("questionId")
             if (
-                set(body) != {"account", "name", "question", "engine"}
+                set(body) != required
                 or any(not isinstance(body.get(key), str) for key in body)
                 or not 1 <= len(body["account"]) <= 100
                 or not 1 <= len(body["name"]) <= 80
@@ -441,6 +496,13 @@ class _Handler(BaseHTTPRequestHandler):
                 )
             ):
                 raise ValueError("Choose a bank and bounded local question")
+            if interview:
+                from .banks import _get_bank
+                from .interview import QUESTION_ID, bank_answer_receipt
+
+                if not QUESTION_ID.fullmatch(body["questionId"]):
+                    raise ValueError("Choose a short interview question identifier")
+                bank_id = _get_bank(self.server.db, body["account"], body["name"])["id"]
             result = self.server.answer_api.ask_bank(
                 self.server.db,
                 body["account"],
@@ -449,6 +511,21 @@ class _Handler(BaseHTTPRequestHandler):
                 engine=body["engine"],
                 limit=5,
             )
+            if interview:
+                selection = bank_answer_receipt(
+                    self.server.interview_receipt_key,
+                    body["account"],
+                    bank_id,
+                    body["questionId"],
+                    body["question"],
+                    result,
+                )
+                memory = next(iter(result["memories"]), None)
+                result = {
+                    "engine": result["engine"],
+                    "selection": selection,
+                    "wording": memory["text"] if memory is not None else None,
+                }
             self._json(200, result)
         except (ValueError, TypeError, UnicodeError):
             self._json(
@@ -512,6 +589,7 @@ class _Handler(BaseHTTPRequestHandler):
         allowed = {
             "/api/review/confirm",
             "/api/review/lock",
+            "/api/review/local-reply",
             "/api/review/compile",
             "/api/review/suggest",
             "/api/review/decide",
@@ -543,6 +621,7 @@ class _Handler(BaseHTTPRequestHandler):
                     or account not in accounts
                 ):
                     raise ValueError("Confirm selected account")
+                self.server.reply.clear()
                 self.server.review_account = account
                 self.server.review_token = secrets.token_urlsafe(32)
                 self.server.review_activated_at = time.monotonic()
@@ -574,10 +653,20 @@ class _Handler(BaseHTTPRequestHandler):
                 )
                 return
             if path == "/api/review/lock":
+                self.server.reply.clear()
                 self.server.review_token = None
                 self.server.review_account = None
                 self.server.review_activated_at = None
                 payload = {"ok": True}
+            elif path == "/api/review/local-reply":
+                payload = self.server.reply.handle(
+                    self.server.db,
+                    body,
+                    min(
+                        self.server.review_activated_at + REVIEW_SECONDS,
+                        self.server.activated_at + SESSION_SECONDS,
+                    ),
+                )
             elif path == "/api/review/compile":
                 if (
                     set(body) != {"account", "version"}
@@ -797,7 +886,12 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def serve(
-    db_path: Path, passphrase: str, *, open_browser: bool = True, review: bool = False
+    db_path: Path,
+    passphrase: str,
+    *,
+    open_browser: bool = True,
+    review: bool = False,
+    demo_mode: bool = False,
 ) -> None:
     """Browse read-only by default; review still needs scoped browser consent."""
     from . import bank_answers, banks, coverage, ocr, query
@@ -812,6 +906,7 @@ def serve(
             db,
             query,
             review_mode=review,
+            demo_mode=demo_mode,
             review_api=review_api,
             bank_api=banks,
             coverage_api=coverage,

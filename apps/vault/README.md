@@ -8,7 +8,7 @@ Open the [vault guide](https://sharedmind.alliecatowo.workers.dev/vault/) and ch
 
 ## Open the Mac app
 
-Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.3.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
+Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.4.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
 
 ## Try the fictional notebook
 
@@ -118,6 +118,8 @@ Choose **Memories → Import → JSON** in the hosted app to preview the exporte
 
 For an assistant operating directly against one local bank, use its read-only MCP connection. The owner binds the session to a bank at launch. Tool calls can read current approved wording in that bank. [Bank MCP setup](BANK_MCP.md)
 
+To use one local bank note to answer an incoming SharedMind exchange, prepare a draft in the terminal and approve its exact wording on the website. [Reply from a local Vault bank](LOCAL_REPLY.md)
+
 Read the extraction rules and synthetic evaluation before using memory recall as a quality measure. [Compiler and provenance](EVIDENCE.md) · [Measured archive evaluation](evaluation/README.md)
 
 ## Keep a passage the compiler missed
@@ -158,3 +160,10 @@ The model sees only bounded visible, active user messages with supported first-p
 The current admission rules recognize some English, French, Spanish and Japanese forms. Long, quoted, ambiguous and unsupported cases appear in the coverage report. Read the [fictional model trial](evaluation/proposals/README.md) for exact recall, false proposals and examples.
 
 For English paraphrases in one reviewed bank, choose **English paraphrase matching (Apple Intelligence)** in the local bank workspace or use `pnpm vault bank ask Fieldwork "What keeps the diary legible when wet?" --engine apple-semantic`. This option needs the Apple English sentence embedding and an available Apple Intelligence model. It scans up to 1,500 approved notes and 3 million characters per bank. It returns approved wording or abstains. Use **Inspect reviewed source** to check the saved wording against the underlying passage. [Measured recall and mistakes](evaluation/semantic/README.md)
+
+
+## Test a memory against its source
+
+In **Source archive**, open a turn, select a passage and choose **Use selection in a recall question**. Add a question, enter the accepted short answer and include a second question the assistant should decline to answer. **Download questions only** produces a packet for the assistants you choose. **Save private answer key** writes a separate plaintext file containing the answers and evidence, suitable for repeating the experiment locally.
+
+Under **Compare answers**, open the assistants’ response files or choose **Include answers from a local memory bank**. Keyword matching takes the first result. On a supported Mac, Apple on-device selection can also abstain. SharedMind passes each question to the selected method without the key, then checks an in-memory viewer-session receipt and verifies current bank membership, wording and archived sources before scoring. The report identifies the actual local method and lets you inspect the full saved wording it scored. It separates correct answers, unsupported answers, abstentions and citations. Short answer variants and equivalent paraphrases may need human review. The installed wheel also includes `sharedmind-interview` for the same file format. [Interview file format and scoring](evaluation/interview/README.md)

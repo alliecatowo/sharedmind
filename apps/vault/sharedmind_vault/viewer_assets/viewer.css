@@ -1251,6 +1251,69 @@ main {
     width: 100%;
   }
 }
+
+#reply-panel summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+#reply-panel form,
+#reply-panel section {
+  margin: 12px 0;
+}
+#reply-panel input {
+  width: 100%;
+}
+#reply-panel button {
+  margin: 8px 6px 4px 0;
+}
+#reply-panel a {
+  color: var(--ink);
+  text-decoration: underline;
+}
+#reply-panel blockquote {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.interview-panel {
+  padding: 18px 22px;
+  margin: 18px 0;
+}
+.interview-panel summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.interview-panel > p,
+.interview-panel form,
+.interview-panel details,
+.interview-panel li {
+  margin: 12px 0;
+}
+.interview-panel input,
+.interview-panel textarea {
+  width: 100%;
+}
+.interview-panel label {
+  display: block;
+  margin-top: 12px;
+}
+.interview-panel button {
+  margin: 8px 8px 0 0;
+}
+#interview-questions li button {
+  margin-left: 10px;
+}
+#interview-passage {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#interview-results h3 {
+  margin-top: 16px;
+}
+
 :root .attachment-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;

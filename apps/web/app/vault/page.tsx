@@ -25,7 +25,7 @@ export default function VaultGuide() {
             <div className="flex flex-wrap gap-2">
               <MemoryImport mode="download" />
               <Button asChild variant="outline"><a href="sharedmind-vault://demo">Open Mac demo</a></Button>
-              <Button asChild variant="outline"><a href="https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.3.0">Private alpha download</a></Button>
+              <Button asChild variant="outline"><a href="https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.4.0">Private alpha download</a></Button>
             </div>
             <p className="text-sm text-muted-foreground">The packaged Mac app includes its runtime. This build uses a local ad-hoc signature and was tested on Apple Silicon with macOS 27.</p>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted p-4">

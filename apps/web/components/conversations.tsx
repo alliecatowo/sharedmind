@@ -283,7 +283,7 @@ export function ConversationDetail() {
     () => new URLSearchParams(window.location.search).get("id"),
     () => null,
   );
-  const detail = useResource<{ conversation: Conversation }>(
+  const detail = useResource<{ conversation: Conversation; localReply?: "start" | "manage" | null }>(
     id ? `/conversations/${encodeURIComponent(id)}` : null,
   );
   const [busy, setBusy] = useState(false);
@@ -358,6 +358,13 @@ export function ConversationDetail() {
                 Review proposed response
               </Link>
             )}
+            {detail.data?.localReply && (
+              <a className="text-link block mt-3" href={`/local-reply?exchange=${encodeURIComponent(c.id)}`}>
+                {detail.data.localReply === "manage"
+                  ? "Manage local Vault draft"
+                  : "Reply from a Vault on this computer"}
+              </a>
+            )}
           </div>
           {[
             "queued",
@@ -409,7 +416,7 @@ export function Approvals() {
     <AppShell active="Approvals">
       <PageHeading
         title="The final word is yours."
-        description="Review exactly what your assistant proposes to share. Approval applies only to this reply."
+        description="Review the exact wording before sending. Approval applies only to this reply."
       />
       {pending.error && <ErrorBox message={pending.error} />}
       <div className="space-y-5">

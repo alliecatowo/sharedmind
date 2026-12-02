@@ -128,7 +128,12 @@ def open_vault(
             isolation_level=None,
             timeout=15,
         )
-        db.set_key(passphrase.encode("utf-8"))
+        try:
+            db.set_key(passphrase.encode("utf-8"))
+        finally:
+            # The live SQLCipher handle keeps its derived key. Release the Python
+            # passphrase reference instead of holding it in the context generator.
+            passphrase = ""
         db.row_factory = sql.Row
         db.execute("PRAGMA temp_store=MEMORY")
         db.execute("PRAGMA foreign_keys=ON")
