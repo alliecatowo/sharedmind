@@ -13,6 +13,7 @@ import {
 } from "./oauth";
 import { resourceServer } from "./mcp";
 import { expireTokenLedger } from "./token-ledger";
+import { expireGrantState } from "./oauth-grant-store";
 import { reviewerRoutes } from "./reviewer";
 import {
   createBrokerRoutes,
@@ -216,6 +217,7 @@ export default {
     await recoverEvents(env);
     await maintainBroker(env);
     await expireTokenLedger(env.DB);
+    await expireGrantState(env.DB);
     await env.DB.batch([
       env.DB.prepare(
         "DELETE FROM auth_challenge WHERE expires_at<=unixepoch()",

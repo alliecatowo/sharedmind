@@ -28,6 +28,7 @@ const {
   serveTokenEndpoint,
   validateMcpToken,
 } = await import("./oauth");
+const { consistentGrantStore } = await import("./oauth-grant-store");
 hooks.deregister();
 
 const origin = "http://localhost:8787";
@@ -52,6 +53,7 @@ class OAuthKv {
   readonly entries = new Map<string, { value: string; metadata?: unknown }>();
   readonly hidden = new Set<string>();
   retainDeletedValues = false;
+  retainFirstGrant = false;
   beforePut?: (key: string) => Promise<void>;
 
   async get(key: string, options?: { type?: string }) {
@@ -62,6 +64,12 @@ class OAuthKv {
 
   async put(key: string, value: string, options?: { metadata?: unknown }) {
     await this.beforePut?.(key);
+    if (
+      this.retainFirstGrant &&
+      key.startsWith("grant:") &&
+      this.entries.has(key)
+    )
+      return;
     this.entries.set(key, { value, metadata: options?.metadata });
   }
 
@@ -87,7 +95,11 @@ let cleanup: Promise<unknown>[];
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  for (const migration of ["0001_auth.sql", "0006_oauth_token_ledger.sql"]) {
+  for (const migration of [
+    "0001_auth.sql",
+    "0006_oauth_token_ledger.sql",
+    "0007_oauth_grant_state.sql",
+  ]) {
     db.exec(
       readFileSync(
         new URL(`../migrations/${migration}`, import.meta.url),
@@ -100,6 +112,7 @@ beforeEach(() => {
     ORIGIN: origin,
     ENVIRONMENT: "development",
     OAUTH_KV: kv,
+    CONTENT_KEY: btoa("G".repeat(32)),
     DB: sqliteBinding(db),
   } as unknown as Env;
   cleanup = [];
@@ -131,6 +144,7 @@ async function approve(
   userId: string,
   owner: ClientInfo,
   generation = userId + "-generation",
+  bindings = env,
 ): Promise<PreparedAuthorization> {
   db.prepare(
     "INSERT OR IGNORE INTO auth_user (id, username) VALUES (?, ?)",
@@ -139,7 +153,7 @@ async function approve(
     "INSERT OR REPLACE INTO oauth_binding (user_id, generation, expires_at) VALUES (?, ?, ?)",
   ).run(userId, generation, expiration());
   const { redirectTo } = await authorization(env)
-    .getOAuthApi(env)
+    .getOAuthApi(bindings)
     .completeAuthorization({
       userId,
       scope: scopes,
@@ -226,6 +240,73 @@ function gate() {
 }
 
 describe("OAuth token and grant revocation", () => {
+  it("uses current grant state even when KV retains its authorization-code snapshot", async () => {
+    kv.retainFirstGrant = true;
+    const owner = await client();
+    const approved = await approve(
+      "alice",
+      owner,
+      "alice-generation",
+      consistentGrantStore(env),
+    );
+    const [userId, grantId] = approved.code.split(":");
+    const key = `grant:${userId}:${grantId}`;
+    kv.hidden.add(key);
+    const issued = await exchange(approved);
+    kv.hidden.clear();
+
+    const stale = await kv.get(key, { type: "json" });
+    expect(stale.authCodeWrappedKey).toBeTruthy();
+    expect(stale.refreshTokenId).toBeUndefined();
+    const providerWithoutD1 = await authorization(env).fetch(
+      post({
+        grant_type: "refresh_token",
+        client_id: owner.clientId,
+        refresh_token: issued.refresh_token,
+        resource,
+      }),
+      env,
+      ctx,
+    );
+    expect(await providerWithoutD1.json()).toMatchObject({
+      error: "invalid_grant",
+      error_description: "Invalid refresh token",
+    });
+
+    kv.hidden.add(key);
+    const refreshed = await rotate(owner.clientId, issued.refresh_token);
+    expect(refreshed.status).toBe(200);
+    const pair = await refreshed.json<TokenResponse>();
+    expect((await rotate(owner.clientId, pair.refresh_token)).status).toBe(200);
+    expect(await grantIsLive(env, "alice", "alice-generation")).toBe(true);
+    const row = db
+      .prepare("SELECT ciphertext FROM oauth_grant_state WHERE id=?")
+      .get(key);
+    expect(row?.ciphertext).toEqual(expect.stringMatching(/^v1\./));
+    expect(row?.ciphertext).not.toContain("refreshTokenId");
+  });
+
+  it("refuses an OAuth grant write based on an already replaced state", async () => {
+    const owner = await client();
+    const approved = await approve(
+      "alice",
+      owner,
+      "alice-generation",
+      consistentGrantStore(env),
+    );
+    const [userId, grantId] = approved.code.split(":");
+    const key = `grant:${userId}:${grantId}`;
+    const left = consistentGrantStore(env).OAUTH_KV;
+    const right = consistentGrantStore(env).OAUTH_KV;
+    const before = await left.get(key);
+    expect(await right.get(key)).toBe(before);
+    expect(before).toBeTruthy();
+    await left.put(key, before!);
+    await expect(right.put(key, before!)).rejects.toMatchObject({
+      code: "temporarily_unavailable",
+    });
+  });
+
   it("records only hashed tokens and revokes one access token after authenticated client validation", async () => {
     const owner = await client();
     const otherClient = await client();
