@@ -4,10 +4,11 @@ import { Hono } from 'hono';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
 import { sqliteBinding } from '../sqlite-test-binding';
-import { acceptInvitation, createInvitation, deleteBrokerAccount, revokeConnection, setProfile, updatePolicy } from './account';
+import { acceptInvitation, createInvitation, deleteBrokerAccount, getProfile, revokeConnection, setProfile, updatePolicy } from './account';
 import { BrokerError } from './contracts';
 import { createBrokerRoutes, executeBrokerTool, listBrokerTools } from './index';
-import { createMemory, expireMemories, getMemory, listMemories, readMyMemories, readSharedMemories, replaceMemoryShares, updateMemory } from './memories';
+import { createMemory, deleteMemory, expireMemories, getMemory, listMemories, readMyMemories, readSharedMemories, replaceMemoryShares, updateMemory } from './memories';
+import { cancelConversation, maintainBroker, sendRequest, sendSetupTest, submitResponse } from './messaging';
 
 vi.mock('../oauth', () => ({ grantIsLive: vi.fn() }));
 
@@ -26,10 +27,13 @@ async function connect(issuer: string, receiver: string) {
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
   for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0004_support.sql',
-    '0005_delivery_history.sql', '0006_oauth_token_ledger.sql', '0007_oauth_grant_state.sql', '0008_memory_vault.sql']) {
+    '0005_delivery_history.sql', '0006_oauth_token_ledger.sql', '0007_oauth_grant_state.sql', '0008_memory_vault.sql', '0009_exchange_memories.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
-  env = { DB: sqliteBinding(db), CONTENT_KEY: btoa('t'.repeat(32)), ORIGIN: 'https://sharedmind.example' } as Env;
+  env = {
+    DB: sqliteBinding(db), CONTENT_KEY: btoa('t'.repeat(32)), ORIGIN: 'https://sharedmind.example',
+    QUEUE: { send: vi.fn() },
+  } as unknown as Env;
   for (const user of ['alice', 'bob', 'casey']) {
     db.prepare('INSERT INTO auth_user (id, username) VALUES (?, ?)').run(user, user);
     await setProfile(env, user, { handle: user, displayName: user });
@@ -244,6 +248,190 @@ it('hides expired memory before cleanup and cascades retention, deletion, and ac
   await expect(readSharedMemories(env, 'bob', { connectionId })).rejects.toBeInstanceOf(BrokerError);
 });
 
+async function exchange(key = 'test-exchange') {
+  const agentId = (await getProfile(env, 'bob'))!.agentId;
+  return (await sendRequest(env, 'alice', { agentId, topic: 'hobbies', idempotencyKey: key })).conversationId;
+}
+
+const exchangePath = (id: string) => '/conversations/' + id + '/memory-attachments';
+const attachInput = (memory: { id: string; revision: string }, key = 'test-attachment') => ({
+  memoryId: memory.id, revision: memory.revision, idempotencyKey: key,
+});
+
+async function attachNote(app: ReturnType<typeof testApp>, base: string, memory: { id: string; revision: string }, key?: string) {
+  const response = await http(app, 'alice', base, 'POST', attachInput(memory, key));
+  expect(response.status).toBe(201);
+  return (await response.json<{ attachmentId: string }>()).attachmentId;
+}
+
+it('exposes only peer-granted wording for an exact exchange in the website and read tool', async () => {
+  const app = testApp();
+  await connect('alice', 'casey');
+  const id = await exchange();
+  const another = await exchange('another-exchange');
+  const base = exchangePath(id);
+  const { memory } = await createMemory(env, 'alice', imported);
+  const unused = (await createMemory(env, 'alice', { ...imported, source: { kind: 'manual' } })).memory;
+  expect((await http(app, 'alice', base, 'POST', { ...attachInput(memory), granteeUserId: 'casey' })).status).toBe(400);
+  expect((await http(app, 'bob', base, 'POST', attachInput(memory))).status).toBe(404);
+  expect((await http(app, 'casey', base, 'POST', attachInput(memory))).status).toBe(404);
+  const events = db.prepare('SELECT COUNT(*) AS count FROM outbox_events').get();
+  const attachmentId = await attachNote(app, base, memory);
+  expect(db.prepare('SELECT COUNT(*) AS count FROM outbox_events').get()).toEqual(events);
+  expect(await getMemory(env, 'alice', memory.id)).toEqual(memory);
+  const url = base + '/' + attachmentId;
+  expect((await http(app, '', url)).status).toBe(401);
+  expect((await http(app, 'casey', url)).status).toBe(404);
+  expect((await http(app, 'bob', exchangePath(another) + '/' + attachmentId)).status).toBe(404);
+  expect((await http(app, 'bob', base + '/' + unused.id)).status).toBe(404);
+  expect((await http(app, 'bob', url, 'DELETE')).status).toBe(404);
+  const title = { id: attachmentId, title: memory.title };
+  const detail = { attachment: { ...title, text: memory.text } };
+  const list = await http(app, 'bob', base);
+  expect(list.headers.get('cache-control')).toBe('no-store');
+  expect(await list.json()).toEqual({ attachments: [{ ...title, mine: false }] });
+  expect(await (await http(app, 'alice', base)).json()).toEqual({ attachments: [{ ...title, mine: true }] });
+  expect(await (await http(app, 'bob', url)).json()).toEqual(detail);
+
+  const read = (user: string, args: unknown) => executeBrokerTool(env, user, 'get_exchange_memories', args);
+  expect((await read('bob', { conversationId: id })).structuredContent).toEqual({ attachments: [title] });
+  expect((await read('bob', { conversationId: id, attachmentId })).structuredContent).toEqual(detail);
+  expect((await read('alice', { conversationId: id })).structuredContent).toEqual({ attachments: [] });
+  expect((await read('bob', { conversationId: another, attachmentId })).isError).toBe(true);
+  expect((await read('casey', { conversationId: id, attachmentId })).isError).toBe(true);
+  expect((await read('bob', { conversationId: id, attachmentId, memoryId: memory.id })).isError).toBe(true);
+  expect((await executeBrokerTool(env, 'alice', 'attach_exchange_memory', attachInput(memory))).isError).toBe(true);
+  expect(listBrokerTools().find(tool => tool.name === 'get_exchange_memories')?.annotations?.readOnlyHint).toBe(true);
+  expect((await executeBrokerTool(env, 'bob', 'get_shared_memories', { connectionId })).structuredContent).toEqual({ memories: [] });
+  expect((await executeBrokerTool(env, 'alice', 'get_my_memories', {})).structuredContent).toEqual({ memories: [] });
+  expect(JSON.stringify((await executeBrokerTool(env, 'bob', 'fetch', { id })).structuredContent)).not.toContain(memory.text);
+  const bobNote = (await createMemory(env, 'bob', { ...imported, title: 'Bob’s exact wording' })).memory;
+  const reciprocal = await http(app, 'bob', base, 'POST', attachInput(bobNote));
+  expect(reciprocal.status).toBe(201);
+  const bobAttachment = (await reciprocal.json<{ attachmentId: string }>()).attachmentId;
+  expect((await read('alice', { conversationId: id, attachmentId: bobAttachment })).structuredContent)
+    .toEqual({ attachment: { id: bobAttachment, title: bobNote.title, text: bobNote.text } });
+  expect((await read('bob', { conversationId: id, attachmentId: bobAttachment })).isError).toBe(true);
+});
+
+it('keeps retry keys fenced after revocation and audits each effective owner action once', async () => {
+  const app = testApp();
+  const base = exchangePath(await exchange());
+  const another = exchangePath(await exchange('different-exchange'));
+  const { memory } = await createMemory(env, 'alice', imported);
+  const [first, retry] = await Promise.all([
+    http(app, 'alice', base, 'POST', attachInput(memory)),
+    http(app, 'alice', base, 'POST', attachInput(memory)),
+  ]);
+  expect([first.status, retry.status].sort()).toEqual([200, 201]);
+  const { attachmentId } = await first.json<{ attachmentId: string }>();
+  expect(await retry.json()).toMatchObject({ attachmentId });
+  const url = base + '/' + attachmentId;
+  expect((await http(app, 'alice', another, 'POST', attachInput(memory))).status).toBe(409);
+  expect((await http(app, 'alice', base, 'POST', attachInput(memory, 'duplicate-note'))).status).toBe(409);
+  expect((await http(app, 'alice', url, 'DELETE')).status).toBe(200);
+  expect((await http(app, 'alice', url, 'DELETE')).status).toBe(200);
+  expect((await http(app, 'bob', url)).status).toBe(404);
+  expect((await http(app, 'alice', base, 'POST', attachInput(memory))).status).toBe(409);
+  expect(db.prepare("SELECT action, entity_id FROM broker_audit WHERE action LIKE 'exchange_memory.%' ORDER BY action").all()).toEqual([
+    { action: 'exchange_memory.attached', entity_id: attachmentId },
+    { action: 'exchange_memory.revoked', entity_id: attachmentId },
+  ]);
+  expect(await attachNote(app, base, memory, 'new-owner-confirmation')).not.toBe(attachmentId);
+});
+
+it('keeps the exact attachment through independent library permission changes and fences wording edits', async () => {
+  const app = testApp();
+  const base = exchangePath(await exchange());
+  const { memory } = await createMemory(env, 'alice', imported);
+  const id = await attachNote(app, base, memory);
+  const permissionChange = await replaceMemoryShares(env, 'alice', memory.id, {
+    assistantAccess: true, connectionIds: [], revision: memory.revision,
+  });
+  expect((await http(app, 'bob', base + '/' + id)).status).toBe(200);
+  expect((await http(app, 'alice', base, 'POST', attachInput(memory))).status).toBe(200);
+  const revised = await updateMemory(env, 'alice', memory.id, {
+    title: memory.title, text: 'Visit the garden instead.', revision: permissionChange.revision,
+  });
+  expect((await http(app, 'bob', base + '/' + id)).status).toBe(404);
+  expect((await http(app, 'alice', base, 'POST', attachInput(memory, 'stale-preview'))).status).toBe(409);
+  await attachNote(app, base, revised, 'reviewed-wording');
+  const sensitive = (await createMemory(env, 'alice', { ...imported, text: 'Recovery phrase for example' })).memory;
+  expect((await http(app, 'alice', base, 'POST', attachInput(sensitive, 'restricted-note'))).status).toBe(403);
+
+  const concurrent = (await createMemory(env, 'alice', { ...imported, source: { kind: 'manual' } })).memory;
+  const [late] = await Promise.all([
+    http(app, 'alice', base, 'POST', attachInput(concurrent, 'concurrent-grant')),
+    updateMemory(env, 'alice', concurrent.id, { title: 'Concurrent edit', text: 'No stale grant', revision: concurrent.revision }),
+  ]);
+  expect([201, 409]).toContain(late.status);
+  const current = await (await http(app, 'bob', base)).json<{ attachments: unknown[] }>();
+  expect(current.attachments).toHaveLength(1);
+});
+
+it.each(['cancelled', 'declined', 'expired', 'open expiry', 'revoked', 'note expired', 'note deleted', 'exchange retention'])(
+  'fences reads and grants on %s', async reason => {
+    const app = testApp();
+    const conversation = await exchange();
+    const base = exchangePath(conversation);
+    const { memory } = await createMemory(env, 'alice', imported);
+    const id = await attachNote(app, base, memory);
+    const url = base + '/' + id;
+    if (reason === 'cancelled') await cancelConversation(env, 'alice', conversation);
+    else if (reason === 'revoked') await revokeConnection(env, 'bob', connectionId);
+    else if (reason === 'note deleted') await deleteMemory(env, 'alice', memory.id);
+    else if (reason === 'note expired') db.prepare('UPDATE memories SET retention_at = unixepoch() WHERE id = ?').run(memory.id);
+    else if (reason === 'open expiry') db.prepare('UPDATE conversations SET expires_at = unixepoch() WHERE id = ?').run(conversation);
+    else if (reason === 'exchange retention') {
+      db.prepare("UPDATE conversations SET state = 'responded', expires_at = unixepoch()-1 WHERE id = ?").run(conversation);
+      expect((await http(app, 'bob', url)).status).toBe(200);
+      db.prepare('UPDATE conversations SET retention_at = unixepoch() WHERE id = ?').run(conversation);
+      expect((await http(app, 'bob', url)).status).toBe(404);
+      await maintainBroker(env);
+    } else db.prepare('UPDATE conversations SET state = ? WHERE id = ?').run(reason, conversation);
+    expect((await http(app, 'bob', url)).status).toBe(404);
+    expect((await http(app, 'alice', base, 'POST', attachInput(memory, 'after-grant-ended'))).status).toBe(404);
+    expect((await executeBrokerTool(env, 'bob', 'get_exchange_memories', { conversationId: conversation, attachmentId: id })).isError).toBe(true);
+    if (reason === 'note deleted' || reason === 'exchange retention') {
+      expect(db.prepare('SELECT COUNT(*) AS count FROM exchange_memory_attachments').get()).toEqual({ count: 0 });
+    }
+  },
+);
+
+it('keeps the setup conversation outside attachment scope', async () => {
+  const now = Date.now();
+  db.prepare('INSERT INTO oauth_binding (user_id, generation, expires_at) VALUES (?,?,?)')
+    .run('alice', 'setup-grant', Math.floor(now / 1_000) + 3_600);
+  db.prepare(`INSERT INTO event_subscriptions
+    (id,user_id,grant_id,event_type,callback_url,secret,secret_hash,active_since,expires_at)
+    VALUES ('test-sub','alice','setup-grant','message.received','test','test','test',?,?)`)
+    .run(now - 100, now + 3_600_000);
+  const { conversationId } = await sendSetupTest(env, 'alice', 'setup-no-memory');
+  const { memory } = await createMemory(env, 'alice', imported);
+  expect((await http(testApp(), 'alice', exchangePath(conversationId), 'POST', attachInput(memory))).status).toBe(404);
+  expect((await executeBrokerTool(env, 'alice', 'get_exchange_memories', { conversationId })).isError).toBe(true);
+});
+
+it('backfills the wording revision of an existing note during migration', () => {
+  const legacy = new DatabaseSync(':memory:');
+  try {
+    for (const migration of ['0001_auth.sql', '0002_broker.sql', '0008_memory_vault.sql']) {
+      legacy.exec(readFileSync(new URL('../../migrations/' + migration, import.meta.url), 'utf8'));
+    }
+    legacy.prepare('INSERT INTO auth_user (id, username) VALUES (?, ?)').run('legacy-owner', 'legacy-owner');
+    legacy.prepare(`INSERT INTO agents (user_id,id,handle,display_name,created_at)
+      VALUES ('legacy-owner','legacy-agent','legacy-owner','Legacy owner',unixepoch())`).run();
+    legacy.prepare(`INSERT INTO memories (id,owner_user_id,ciphertext,revision,created_at,updated_at,retention_at)
+      VALUES ('legacy-note','legacy-owner','encrypted-data','prior-revision',unixepoch(),unixepoch(),unixepoch()+86400)`).run();
+    legacy.exec(readFileSync(new URL('../../migrations/0009_exchange_memories.sql', import.meta.url), 'utf8'));
+    expect(legacy.prepare('SELECT revision, content_revision, ciphertext FROM memories').get()).toEqual({
+      revision: 'prior-revision', content_revision: 'prior-revision', ciphertext: 'encrypted-data',
+    });
+  } finally {
+    legacy.close();
+  }
+});
+
 it('downloads only live, owner-authored records with provenance and no grants', async () => {
   const app = testApp();
   await createMemory(env, 'bob', { ...imported, title: 'Other library', text: 'other-owner' });
@@ -259,4 +447,157 @@ it('downloads only live, owner-authored records with provenance and no grants', 
   expect(await result.json()).toEqual({ format: 'sharedmind.memory-library.v1', memories: [
     { ...imported, recordId: memory.id, updatedAt: expect.any(String) },
   ] });
+});
+
+it('keeps hosted exports owner-only and grant-free after an exchange attachment', async () => {
+  const app = testApp();
+  const conversationId = await exchange('export-after-attachment');
+  const base = exchangePath(conversationId);
+  const { memory } = await createMemory(env, 'alice', imported);
+  const { memory: peerNote } = await createMemory(env, 'bob', {
+    title: 'Peer note', text: 'Synthetic private peer wording.', source: { kind: 'manual' },
+  });
+  const before = await (await http(app, 'alice', '/memories/export')).json();
+  const attachmentId = await attachNote(app, base, memory);
+  expect(await (await http(app, 'bob', base + '/' + attachmentId)).json())
+    .toEqual({ attachment: { id: attachmentId, title: memory.title, text: memory.text } });
+  const ownerExport = await http(app, 'alice', '/memories/export');
+  expect(ownerExport.headers.get('Cache-Control')).toBe('no-store');
+  expect(await ownerExport.json()).toEqual(before);
+  expect(before).toEqual({
+    format: 'sharedmind.memory-library.v1',
+    memories: [{ ...imported, recordId: memory.id, updatedAt: memory.updatedAt }],
+  });
+  expect(await (await http(app, 'bob', '/memories/export')).json()).toEqual({
+    format: 'sharedmind.memory-library.v1',
+    memories: [{
+      title: peerNote.title, text: peerNote.text, source: peerNote.source,
+      recordId: peerNote.id, updatedAt: peerNote.updatedAt,
+    }],
+  });
+  const independentlyGranted = await replaceMemoryShares(env, 'alice', memory.id, {
+    assistantAccess: true, connectionIds: [connectionId], revision: memory.revision,
+  });
+  expect((await http(app, 'alice', base + '/' + attachmentId, 'DELETE')).status).toBe(200);
+  expect(await getMemory(env, 'alice', memory.id)).toEqual(independentlyGranted);
+  expect(await (await http(app, 'alice', '/memories/export')).json()).toEqual(before);
+});
+
+it.each(['expires', 'changes'])('withholds attached note wording that %s during an owner export', async reason => {
+  const app = testApp();
+  const conversationId = await exchange('export-in-flight');
+  const base = exchangePath(conversationId);
+  const { memory } = await createMemory(env, 'alice', imported);
+  const attachmentId = await attachNote(app, base, memory);
+  let started = () => {};
+  let resume = () => {};
+  const decryptStarted = new Promise<void>(resolve => { started = resolve; });
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const original = crypto.subtle.decrypt.bind(crypto.subtle);
+  const decrypt = vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (...args) => {
+    started();
+    await gate;
+    return original(...args);
+  });
+  const pending = http(app, 'alice', '/memories/export');
+  try {
+    await decryptStarted;
+    if (reason === 'expires') {
+      db.prepare('UPDATE memories SET retention_at = unixepoch() WHERE id = ?').run(memory.id);
+    } else {
+      await updateMemory(env, 'alice', memory.id, {
+        title: 'Edited while exporting', text: 'New wording', revision: memory.revision,
+      });
+    }
+  } finally {
+    resume();
+    decrypt.mockRestore();
+  }
+  const response = await pending;
+  if (reason === 'expires') {
+    expect(await response.json()).toEqual({ format: 'sharedmind.memory-library.v1', memories: [] });
+  } else {
+    expect(response.status).toBe(409);
+    expect(response.headers.get('Content-Disposition')).toBeNull();
+    expect(await response.json()).toMatchObject({ error: { code: 'memory_library_changed' } });
+    expect(await (await http(app, 'alice', '/memories/export')).json()).toEqual({
+      format: 'sharedmind.memory-library.v1',
+      memories: [{
+        title: 'Edited while exporting', text: 'New wording', source: memory.source,
+        recordId: memory.id, updatedAt: expect.any(String),
+      }],
+    });
+  }
+  expect((await http(app, 'bob', base + '/' + attachmentId)).status).toBe(404);
+});
+
+it('keeps attached notes separate from pending approval and exact released reply text', async () => {
+  const app = testApp();
+  const conversationId = await exchange('request-for-approval');
+  const base = exchangePath(conversationId);
+  const { memory } = await createMemory(env, 'alice', imported);
+  const attachmentId = await attachNote(app, base, memory);
+  const answer = 'I suggest an easy trail with an overlook.';
+  const response = await submitResponse(env, 'bob', {
+    conversationId, decision: 'respond', idempotencyKey: 'approval-test-reply', answer,
+  });
+  expect(response).toMatchObject({ state: 'awaiting_approval', messageId: null });
+  expect((await http(app, 'bob', base + '/' + attachmentId)).status).toBe(200);
+  const fetched = (user: string) => executeBrokerTool(env, user, 'fetch', { id: conversationId });
+  const pending = await fetched('alice');
+  expect(JSON.stringify(pending.structuredContent)).not.toContain(answer);
+  expect(JSON.stringify(pending.structuredContent)).not.toContain(memory.text);
+  const { approvals } = await (await http(app, 'bob', '/approvals')).json<{ approvals: { id: string; proposedText: string }[] }>();
+  expect(approvals).toHaveLength(1);
+  expect(approvals[0].proposedText).toBe(answer);
+  const approvalPath = '/approvals/' + approvals[0].id;
+  expect((await http(app, 'alice', approvalPath, 'POST', { decision: 'approve' })).status).toBe(404);
+  expect((await http(app, 'alice', base + '/' + attachmentId, 'DELETE')).status).toBe(200);
+  expect((await http(app, 'bob', approvalPath, 'POST', { decision: 'approve' })).status).toBe(200);
+  const { conversation } = await (await http(app, 'alice', '/conversations/' + conversationId))
+    .json<{ conversation: { messages: { kind: string; text: string }[] } }>();
+  expect(conversation.messages.filter(message => message.kind === 'response'))
+    .toEqual([expect.objectContaining({ kind: 'response', text: answer })]);
+  expect(JSON.stringify((await fetched('alice')).structuredContent)).not.toContain(memory.text);
+  expect((await http(app, 'bob', base + '/' + attachmentId)).status).toBe(404);
+});
+
+it.each(['submit', 'approve'])('blocks a %s transaction that reaches D1 at the expiry deadline', async operation => {
+  const app = testApp();
+  const conversationId = await exchange('reply-close-at-commit');
+  const base = exchangePath(conversationId);
+  const { memory } = await createMemory(env, 'alice', imported);
+  const id = await attachNote(app, base, memory);
+  const input = { conversationId, decision: 'respond', idempotencyKey: 'deadline-reply', answer: 'Try the overlook.' } as const;
+  let approvalPath: string | undefined;
+  if (operation === 'approve') {
+    await submitResponse(env, 'bob', input);
+    const pending = db.prepare("SELECT id FROM approvals WHERE state = 'pending' AND conversation_id = ?").get(conversationId);
+    approvalPath = '/approvals/' + pending!.id;
+  }
+
+  // The operation's preflight clock represents its earlier start. D1 reaches
+  // the deadline when it begins executing the already prepared transaction.
+  const dateNow = Date.now.bind(Date);
+  const earlierTime = vi.spyOn(Date, 'now').mockImplementation(() => dateNow() - 2_000);
+  const originalBatch = env.DB.batch.bind(env.DB);
+  const atDeadline = vi.spyOn(env.DB, 'batch').mockImplementationOnce(async statements => {
+    db.prepare('UPDATE conversations SET expires_at = unixepoch() WHERE id = ?').run(conversationId);
+    return originalBatch(statements);
+  });
+  try {
+    if (approvalPath) {
+      expect((await http(app, 'bob', approvalPath, 'POST', { decision: 'approve' })).status).toBe(409);
+    } else {
+      await expect(submitResponse(env, 'bob', input)).rejects.toMatchObject({ code: 'conversation_unavailable' });
+    }
+  } finally {
+    atDeadline.mockRestore();
+    earlierTime.mockRestore();
+  }
+  expect(db.prepare("SELECT count(*) AS count FROM messages WHERE conversation_id = ? AND kind = 'response'").get(conversationId))
+    .toEqual({ count: 0 });
+  expect(db.prepare("SELECT count(*) AS count FROM outbox_events WHERE conversation_id = ? AND event_type = 'response.received'").get(conversationId))
+    .toEqual({ count: 0 });
+  expect((await http(app, 'bob', base + '/' + id)).status).toBe(404);
 });
