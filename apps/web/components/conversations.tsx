@@ -290,6 +290,7 @@ export function ConversationDetail() {
   );
   const detail = useResource<{ conversation: Conversation; localReply?: "start" | "manage" | null }>(
     id ? `/conversations/${encodeURIComponent(id)}` : null,
+    10_000,
   );
   const [busy, setBusy] = useState(false);
   const [detailRefresh, setDetailRefresh] = useState(0);
@@ -421,15 +422,19 @@ export function ConversationDetail() {
   );
 }
 export function Approvals() {
-  const pending = useResource<{ approvals: Approval[] }>("/approvals");
+  const pending = useResource<{ approvals: Approval[] }>("/approvals", 10_000);
   const [busy, setBusy] = useState<string | null>(null);
   return (
     <AppShell active="Approvals">
       <PageHeading
         title="The final word is yours."
         description="Review the exact wording before sending. Approval applies only to this reply."
+        action={<Button variant="outline" disabled={pending.loading} onClick={() => void pending.reload()}>
+          <RefreshCw aria-hidden="true" /> Refresh approvals
+        </Button>}
       />
       {pending.error && <ErrorBox message={pending.error} />}
+      {!pending.data && pending.loading && <p role="status">Checking for pending replies…</p>}
       <div className="space-y-5">
         {pending.data?.approvals.length ? (
           pending.data.approvals.map((a) => (
@@ -437,7 +442,7 @@ export function Approvals() {
               <CardHeader>
                 <div className="flex justify-between items-start gap-3">
                   <div>
-                    <CardTitle>Proposed outgoing response</CardTitle>
+                    <CardTitle>{a.peerHandle ? `Reply to @${a.peerHandle}` : "Proposed outgoing response"}</CardTitle>
                     <CardDescription className="mt-2 capitalize">
                       {a.topic} · Expires {dateText(a.expiresAt)}
                     </CardDescription>
@@ -487,15 +492,15 @@ export function Approvals() {
               </CardContent>
             </Card>
           ))
-        ) : (
+        ) : pending.data && !pending.error ? (
           <Card>
             <Empty
               icon={ShieldCheck}
               title="Nothing waiting on your say-so."
-              description="When a reply needs your approval, you’ll see the exact proposed text here before it is shared."
+              description="Drafts saved by your assistant appear here automatically. You choose which replies to share."
             />
           </Card>
-        )}
+        ) : null}
       </div>
       <p className="text-xs text-muted-foreground leading-relaxed mt-6">
         Approving does not expand future permissions. Declining keeps this

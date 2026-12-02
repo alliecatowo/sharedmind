@@ -104,7 +104,8 @@ const toolMap = new Map([
     messageInput, z.strictObject({ message, conversation: summary, kind: z.enum(['exchange', 'setup']) }),
     (env, user, args) => getMessage(env, user, args.messageId)),
   defineTool('propose_response', 'Save a private reply draft', 'Save exact wording in your own SharedMind Approvals for one incoming exchange. The other participant cannot read the draft. This tool cannot send a message, notify the other participant, approve a draft, or change a sharing policy. Your account holder can separately release the draft on the SharedMind website.', 'privateWrite',
-    privateProposalInput, wrap('receipt', receipt), async (env, user, args) => ({
+    privateProposalInput, z.strictObject({ receipt, reviewUrl: z.url() }), async (env, user, args) => ({
+      reviewUrl: new URL('/approvals/', env.ORIGIN).href,
       receipt: await submitResponse(env, user, { decision: 'respond', conversationId: args.conversationId, idempotencyKey: args.idempotencyKey, answer: args.answer }),
     })),
   defineTool('submit_response', 'Submit SharedMind response', 'Submit one asynchronous response as the authorized recipient. For established context, use an allowlisted preference option matching a standard question. Use propose_response for free-text drafts. Legacy free-text submissions still require owner review. Decline inappropriate requests, and use confirm_setup only for a setup test.', 'send',

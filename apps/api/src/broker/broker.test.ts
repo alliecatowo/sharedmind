@@ -121,11 +121,11 @@ describe('authenticated exchanges', () => {
     expect(await propose('alice', draft)).toMatchObject({ isError: true });
     const [first, retry] = await Promise.all([propose('bob', draft), propose('bob', draft)]);
     expect(first).toEqual(retry);
-    expect(first).toMatchObject({ structuredContent: { receipt: { state: 'awaiting_approval', messageId: null } } });
+    expect(first).toMatchObject({ structuredContent: { reviewUrl: env.ORIGIN + '/approvals/', receipt: { state: 'awaiting_approval', messageId: null } } });
     expect((await getConversation(env, 'alice', sent.conversationId)).messages).toHaveLength(1);
     expect(await listInbox(env, 'alice')).toHaveLength(0);
     expect(await listApprovals(env, 'alice')).toHaveLength(0);
-    expect(await listApprovals(env, 'bob')).toMatchObject([{ proposedText: draft.answer }]);
+    expect(await listApprovals(env, 'bob')).toMatchObject([{ peerHandle: "alice", proposedText: draft.answer }]);
     expect(queue).toHaveBeenCalledTimes(1);
     expect(db.prepare("SELECT COUNT(*) AS n FROM outbox_events WHERE event_type='response.received'").get()).toMatchObject({ n: 0 });
   });

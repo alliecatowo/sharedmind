@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 export async function api<T = Record<string, unknown>>(
   path: string,
   body?: unknown,
@@ -29,44 +29,62 @@ export async function api<T = Record<string, unknown>>(
     );
   return data as T;
 }
-export function useResource<T>(path: string | null) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(Boolean(path));
+export function useResource<T>(path: string | null, refreshWhileVisibleMs?: number) {
+  const [resource, setResource] = useState<{
+    path: string; data: T | null; error: string | null; loading: boolean;
+  } | null>(null);
+  const requests = useRef({ version: 0, pending: false });
   const reload = useCallback(async () => {
     if (!path) return;
-    setLoading(true);
+    const state = requests.current;
+    const version = ++state.version;
+    state.pending = true;
+    setResource(previous => ({
+      path, data: previous?.path === path ? previous.data : null, error: null, loading: true,
+    }));
     try {
-      setData(await api<T>(path));
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Unable to load.");
+      const data = await api<T>(path);
+      if (state.version === version) setResource({ path, data, error: null, loading: false });
+    } catch (error) {
+      if (state.version === version) {
+        setResource(previous => ({
+          path, data: previous?.path === path ? previous.data : null, loading: false,
+          error: error instanceof Error ? error.message : "Unable to load.",
+        }));
+      }
     } finally {
-      setLoading(false);
+      if (state.version === version) state.pending = false;
     }
   }, [path]);
+
   useEffect(() => {
-    if (!path) return;
-    let current = true;
-    api<T>(path)
-      .then((value) => {
-        if (current) {
-          setData(value);
-          setError(null);
-        }
-      })
-      .catch((e) => {
-        if (current)
-          setError(e instanceof Error ? e.message : "Unable to load.");
-      })
-      .finally(() => {
-        if (current) setLoading(false);
-      });
+    const state = requests.current;
+    let active = true;
+    queueMicrotask(() => { if (active) void reload(); });
     return () => {
-      current = false;
+      active = false;
+      state.version++;
+      state.pending = false;
     };
-  }, [path]);
-  return { data, error, loading, reload };
+  }, [reload]);
+
+  useEffect(() => {
+    if (!path || !refreshWhileVisibleMs) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible" && !requests.current.pending) void reload();
+    };
+    const timer = window.setInterval(refresh, refreshWhileVisibleMs);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [path, reload, refreshWhileVisibleMs]);
+
+  const current = resource?.path === path ? resource : null;
+  return { data: current?.data ?? null, error: current?.error ?? null, loading: current?.loading ?? Boolean(path), reload };
 }
 export type Profile = {
   userId: string;
@@ -128,6 +146,7 @@ export type Conversation = {
   }[];
 };
 export type Approval = {
+  peerHandle?: string;
   id: string;
   conversationId: string;
   topic: string;

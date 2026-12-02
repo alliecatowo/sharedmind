@@ -423,6 +423,7 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
 }
 
 type ApprovalRow = {
+  peer_handle: string;
   id: string;
   conversation_id: string;
   proposed_ciphertext: string | null;
@@ -432,10 +433,11 @@ type ApprovalRow = {
   topic: Topic;
 };
 const approvalSelect = `
-  SELECT a.*, c.topic, min(c.expires_at, COALESCE((
+  SELECT a.*, c.topic, peer.handle AS peer_handle, min(c.expires_at, COALESCE((
     SELECT g.expires_at FROM local_reply_grants g WHERE g.id=a.local_reply_grant_id AND a.state='pending'
   ), c.expires_at)) AS expires_at
   FROM approvals a JOIN conversations c ON c.id = a.conversation_id
+  JOIN agents peer ON peer.user_id = c.requester_user_id
   WHERE a.owner_user_id = ?2 AND c.recipient_user_id = ?2 AND c.retention_at > ?1 AND ${activeRelationship}
     AND (a.state <> 'pending' OR ${localApprovalActive})
 `;
@@ -451,6 +453,7 @@ export async function listApprovals(env: BrokerEnv, userId: string): Promise<App
     id: row.id,
     conversationId: row.conversation_id,
     topic: row.topic,
+    peerHandle: row.peer_handle,
     proposedText: await decrypt(env.CONTENT_KEY, row.id, requireRecord(row.proposed_ciphertext, 'Approval')),
     createdAt: date(row.created_at),
     expiresAt: date(row.expires_at),
