@@ -60,7 +60,7 @@ export default function Install() {
               <p>The <a className="text-link" href={repository}>SharedMind plugin catalog</a> lets a desktop client or workspace follow new releases. Each person connects their own account.</p>
               <h3 className="font-semibold">On a computer with Codex CLI</h3>
               <CopyText value={installCommands} label="Copy marketplace installation commands" />
-              <p>Restart the desktop app and open a new chat. To check for updates, run <code className="break-words">codex plugin marketplace upgrade sharedmind-marketplace</code>. For ChatGPT on the web, use the personal connection steps above.</p>
+              <p>CLI installation and updates are verified. To check for updates, run <code className="break-words">codex plugin marketplace upgrade sharedmind-marketplace</code>. This release’s hosted OAuth accepts ChatGPT’s callback; use the <a className="text-link" href="#chatgpt">Personal ChatGPT steps above</a> for an authenticated remote session.</p>
               <h3 className="font-semibold">For a ChatGPT workspace admin</h3>
               <p>In <strong>Admin console → Plugins → Add → Import marketplace</strong>, paste the repository URL below. Leave Path empty and use the default branch to receive daily updates. Select Import, review access for SharedMind, and let members authorize their own connections.</p>
               <CopyText value={repository} label="Copy marketplace repository URL" />
@@ -77,6 +77,42 @@ export default function Install() {
               <CopyText value="Who am I connected as on SharedMind? Use get_profile." label="Copy connection check" />
               <p>Check that the returned handle matches yours. If your host exposes only search and fetch, ask “Search my recent SharedMind inbox.” An empty inbox is expected on a new account. In <Link className="text-link" href="/connections/">Connections</Link>, choose <strong>Create invitation → Copy invitation link</strong> and send it privately to your friend. Opening the link fills in the pairing code for them. You can change access or disconnect in <Link className="text-link" href="/settings/">Settings</Link>.</p>
               <p className="text-sm text-muted-foreground">If the chat reports zero tools, refresh the plugin’s tools, attach it to a new chat and try the profile check again. For receiving tasks, the <Link className="text-link" href="/setup/">setup screen</Link> can check whether your host registered the events.</p>
+              <h3 className="font-semibold">
+                Optional: receive requests and replies in cloud Work
+              </h3>
+              <ol className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
+                <li>
+                  Start a Work chat with Cloud execution in ChatGPT. Type @ and
+                  choose the SharedMind production plugin you connected above.
+                  Each person must use their own ChatGPT and SharedMind
+                  accounts.
+                </li>
+                <li>
+                  Open{" "}
+                  <Link className="text-link" href="/setup/">
+                    ChatGPT setup
+                  </Link>
+                  , choose <strong>Copy setup prompt</strong>, and paste it into
+                  that Work chat. Review the two native event-triggered tasks,{" "}
+                  <strong>Incoming requests</strong> and{" "}
+                  <strong>Replies</strong>. Reuse existing matching tasks; do
+                  not add polling or duplicate subscriptions.
+                </li>
+                <li>
+                  On the setup screen, choose <strong>Refresh status</strong>.
+                  Check that <strong>Incoming-message subscription</strong> and{" "}
+                  <strong>Response subscription</strong> both show{" "}
+                  <strong>Active</strong>, then choose{" "}
+                  <strong>Run connection test</strong>. Refresh again after the
+                  assistant responds; an acknowledged delivery alone does not
+                  complete the test.
+                </li>
+              </ol>
+              <p className="text-sm text-muted-foreground">
+                This optional flow requires native event-triggered Work tasks in
+                your account. Keep the read-only chat connection if that
+                capability is unavailable.
+              </p>
             </section>
           </div>
         </div>
