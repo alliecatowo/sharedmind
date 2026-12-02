@@ -82,13 +82,13 @@ ADDITIONAL = [
 ]
 
 
-def prepare(root, db):
+def prepare(root, db, notes):
     file = root / "journal.json"
     file.write_text(
         json.dumps(
             [
                 conversation(
-                    "journal", "Fictional journal", [("user", s) for _, s in NOTES]
+                    "journal", "Fictional journal", [("user", s) for _, s in notes]
                 )
             ]
         )
@@ -97,7 +97,7 @@ def prepare(root, db):
     create_bank(db, "Example", "Journal")
     ids = []
     for node, (title, quote) in zip(
-        conversation_nodes(db, "Example", 1)["nodes"], NOTES, strict=True
+        conversation_nodes(db, "Example", 1)["nodes"], notes, strict=True
     ):
         candidate = select_excerpt(db, "Example", node["ref"], 0, len(quote))["id"]
         decide(db, "Example", candidate, "kept", title, quote)
@@ -106,11 +106,16 @@ def prepare(root, db):
     return ids
 
 
-def trial(group):
+def trial(group, *, select=apple_choices):
+    if group == "observatory":
+        fixture = json.loads(Path(__file__).with_name("observatory.json").read_text())
+        notes, queries = fixture["notes"], fixture["queries"]
+    else:
+        notes, queries = NOTES, QUERIES if group == "initial" else ADDITIONAL
     with tempfile.TemporaryDirectory(prefix="sharedmind-fictional-embeddings-") as tmp:
         root = Path(tmp)
         with open_vault(root / "bank.smvault", "fictional example", create=True) as db:
-            ids = prepare(root, db)
+            ids = prepare(root, db, notes)
             reader = BankReader(db, "Example", 1)
             evidence = []
             for label, method in (
@@ -119,7 +124,7 @@ def trial(group):
             ):
                 started = time.monotonic()
                 cases, packets, selections = [], [], []
-                for question, target in QUERIES if group == "initial" else ADDITIONAL:
+                for question, target in queries:
                     entries = method(reader, question, 5)
                     positions = [ids.index(n["id"]) for n in entries]
                     cases.append(
@@ -144,9 +149,7 @@ def trial(group):
                 if label == "sentence_embedding":
                     for packet in packets:
                         packet["verifySupport"] = True
-                for index, choice in zip(
-                    selections, apple_choices(packets), strict=True
-                ):
+                for index, choice in zip(selections, select(packets), strict=True):
                     row = cases[index]
                     row["selected_index"] = (
                         row["shortlist"][choice - 1] if choice else None
@@ -187,7 +190,7 @@ def trial(group):
         "platform": platform.mac_ver()[0],
         "architecture": platform.machine(),
         "model": "Apple SystemLanguageModel.default",
-        "notes": NOTES,
+        "notes": notes,
         "results": evidence,
     }
 
@@ -195,7 +198,9 @@ def trial(group):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--group", choices=["initial", "additional"], default="initial")
+    parser.add_argument(
+        "--group", choices=["initial", "additional", "observatory"], default="initial"
+    )
     arg = parser.parse_args()
     result = trial(arg.group)
     if arg.out:
