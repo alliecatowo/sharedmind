@@ -187,6 +187,10 @@ const legal = {
         "When SharedMind returns one note’s wording through a grant, it records the reading account, access scope, website or assistant channel, and time. Only the note owner can see this history. It covers up to 100 returns per note from the past 30 days while the note and reader account are retained. Wording and source details stay in the note. Whether a person saw the response is unknown.",
       ],
       [
+        "Plans you propose in an exchange",
+        "You can share a reviewed plan after a peer responds. SharedMind keeps the title, wording, and optional time encrypted. The participants can see the plan and its recorded decision while that exchange is available. Either participant can withdraw a proposed or confirmed plan.",
+      ],
+      [
         "Your local archive",
         "The optional desktop vault encrypts your selected export and its search index on your own computer. Browsing and compiling the archive take place there. A file exported from a bank contains the wording and provenance you selected. Importing selected entries into the hosted library sends the selected wording with an opaque evidence reference. Downloaded copies and backups remain under your control.",
       ],
