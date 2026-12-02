@@ -79,3 +79,9 @@ Open a note and choose **Access history** to see when SharedMind returned its wo
 Receipts record the receiving account, access scope, channel, and time. Only successful wording returns for a single note through a grant enter the log. The server commits a receipt against the exact current wording and live grant before returning the response. A response may still cross the network if its authorization and receipt committed before revocation. Whether a person saw the wording is unknown.
 
 The panel shows up to 100 receipts per note from the last 30 days. Deleting or expiring the note or deleting its owner removes the note’s history. Deleting a reader account removes its receipts. A revoked grant stops new wording reads, and the surviving history continues to show earlier results until expiry. The library export contains only the owner's notes and their provenance.
+
+## Preview what a connection can read
+
+From **Connections**, choose **Preview shares** next to an accepted connection. **Connection shares** shows notes you granted across that connection. **Exchange attachments** shows notes you attached to specific exchanges, with an exchange link and the effective access expiry. The list displays titles and deadlines. Open a row to see the exact wording the peer can retrieve. An owner preview leaves no read receipt.
+
+Each revoke applies to the one share you selected. An exchange revocation ends that attachment's access. A connection-share revocation preserves the note and its other grants and attachments. Revoking the connection itself ends access along that relationship.

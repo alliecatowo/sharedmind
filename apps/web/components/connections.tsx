@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ConnectionDisclosures } from "@/components/connection-disclosures";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { Link2, Plus, Users, ShieldCheck, LoaderCircle } from "lucide-react";
@@ -106,26 +107,25 @@ export function Connections() {
                 <ErrorBox message={list.error} />
               ) : list.data?.connections.length ? (
                 list.data.connections.map((c) => (
-                  <div className="list-row" key={c.id}>
-                    <div className="flex gap-3 items-center">
+                  <div className="list-row flex-wrap" key={c.id}>
+                    <div className="flex min-w-0 gap-3 items-center">
                       <div className="avatar">
                         {c.displayName.slice(0, 1).toUpperCase()}
                       </div>
-                      <div>
+                      <div className="min-w-0 break-words">
                         <h3>{c.displayName}</h3>
                         <p>@{c.handle}</p>
                       </div>
                     </div>
-                    <div className="flex gap-3 items-center">
+                    <div className="flex flex-wrap gap-2 items-center">
                       <StatusBadge state={c.state} />
                       {!c.revokedAt && c.state !== "revoked" && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setEditing(c)}
-                        >
-                          Permissions
-                        </Button>
+                        <>
+                          <Button variant="outline" size="sm" onClick={() => setEditing(c)}>
+                            Permissions
+                          </Button>
+                          {c.state === "active" && <ConnectionDisclosures peer={c} />}
+                        </>
                       )}
                     </div>
                   </div>

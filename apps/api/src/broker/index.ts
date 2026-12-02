@@ -12,6 +12,7 @@ import {
   receipt, receivingInstructions, requestInput, responseInput, status, summary, uid,
 } from './contracts';
 import type { BrokerEnv } from './db';
+import { disclosureScope, getOutgoingMemoryDisclosure, listOutgoingMemoryDisclosures } from './disclosure-preview';
 import {
   cancelConversation, decideApproval, getConversation, getMessage, listApprovals, listConversations, listInbox, sendRequest,
   sendSetupTest, submitResponse,
@@ -20,7 +21,7 @@ import {
 import { fetchConversation, fetchInput, fetchOutput, searchConversations, searchInput, searchOutput } from './retrieval';
 import {
   createMemory, createMemoryInput, deleteMemory, exportMemoryLibrary, getMemory, listMemories, memorySharesInput, myMemoriesInput,
-  readMyMemories, readSharedMemories, replaceMemoryShares, sharedMemoriesInput, sharedMemoriesOutput, updateMemory, updateMemoryInput,
+  readMyMemories, readSharedMemories, replaceMemoryShares, revokeConnectionMemory, sharedMemoriesInput, sharedMemoriesOutput, updateMemory, updateMemoryInput,
 } from './memories';
 import {
   attachExchangeMemory, exchangeAttachmentInput, exchangeMemoriesInput, exchangeMemoriesOutput,
@@ -175,6 +176,19 @@ export function createBrokerRoutes() {
     return c.json(await readSharedMemories(c.env, c.get('userId'), {
       connectionId: parse(uid, c.req.param('id')), memoryId: parse(uid, c.req.param('memoryId')),
     }, { channel: 'website', sessionId: c.get('sessionId') }));
+  });
+  app.get('/connections/:id/outgoing-memories/:scope', async (c) => c.json(await listOutgoingMemoryDisclosures(c.env, {
+    userId: c.get('userId'), sessionId: c.get('sessionId'), connectionId: parse(uid, c.req.param('id')),
+  }, parse(disclosureScope, c.req.param('scope')), parse(uid.optional(), c.req.query('after')))));
+  app.get('/connections/:id/outgoing-memories/:scope/:itemId', async (c) => {
+    if (c.req.method === 'HEAD') return c.body(null, 405, { Allow: 'GET' });
+    return c.json(await getOutgoingMemoryDisclosure(c.env, {
+      userId: c.get('userId'), sessionId: c.get('sessionId'), connectionId: parse(uid, c.req.param('id')),
+    }, parse(disclosureScope, c.req.param('scope')), parse(uid, c.req.param('itemId'))));
+  });
+  app.delete('/connections/:id/outgoing-memories/connection/:memoryId', async (c) => {
+    await revokeConnectionMemory(c.env, c.get('userId'), parse(uid, c.req.param('id')), parse(uid, c.req.param('memoryId')), c.get('sessionId'));
+    return c.json({ ok: true });
   });
   app.post('/connections/:id/revoke', async (c) => c.json({ connection: await revokeConnection(c.env, c.get('userId'), parse(uid, c.req.param('id'))) }));
   app.patch('/connections/:id/policy', async (c) => c.json({
