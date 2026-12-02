@@ -185,7 +185,7 @@ test("deployed static assets, CSP hydration, private reviewer dashboard and them
     page.getByText("SharedMind profile", { exact: true }).locator(".."),
   ).toContainText(status.profileReady ? "Active" : "Not connected");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "Give your assistant a bridge",
+    "Connect your assistant",
   );
   await expect(
     page.getByRole("link", { name: "Open ChatGPT Plugins", exact: true }),

@@ -20,4 +20,9 @@ export interface Env {
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;
   OPENAI_DOMAIN_CHALLENGE?: string;
+  OPENAI_SIWC_ENABLED?: string;
+  OPENAI_SIWC_CLIENT_ID?: string;
+  OPENAI_SIWC_TOKEN_AUTH?: string;
+  OPENAI_SIWC_CLIENT_SECRET?: string;
+  OPENAI_SIWC_IDENTITY_SCOPES?: string;
 }
