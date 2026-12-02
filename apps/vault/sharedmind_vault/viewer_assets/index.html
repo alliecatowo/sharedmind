@@ -393,6 +393,9 @@
               >
                 Find passages with the Mac model
               </button>
+              <button id="compiler-pass-open" class="quiet" type="button" hidden>
+                Find passages across conversations
+              </button>
             </div>
             <div>
               <label for="candidate-status">Review state</label
@@ -402,6 +405,56 @@
                 <option value="dismissed">Dismissed</option>
               </select>
             </div>
+          </div>
+          <div class="browser-grid review-grid">
+            <section class="panel" aria-labelledby="candidate-list-title">
+              <div class="panel-heading">
+                <h2 id="candidate-list-title">Candidate previews</h2>
+                <span id="candidate-page-note" class="fineprint"></span>
+              </div>
+              <div id="candidates" class="results"></div>
+              <div class="paging">
+                <button id="candidate-previous" class="quiet" type="button">
+                  Previous candidates</button
+                ><button id="candidate-next" class="quiet" type="button">
+                  Next candidates
+                </button>
+              </div>
+            </section>
+            <section
+              class="panel"
+              id="candidate-inspector"
+              aria-labelledby="candidate-title"
+            >
+              <div class="panel-heading">
+                <h2 id="candidate-title">Select a candidate</h2>
+                <div class="preview-navigation">
+                  <button
+                    id="preview-previous"
+                    aria-label="Previous preview"
+                    class="quiet"
+                    type="button"
+                    disabled
+                  >
+                    ←</button
+                  ><button
+                    id="preview-next"
+                    aria-label="Next preview"
+                    class="quiet"
+                    type="button"
+                    disabled
+                  >
+                    →
+                  </button>
+                </div>
+              </div>
+              <div id="candidate-detail">
+                <p class="empty">
+                  Choose an individual candidate to inspect its source and
+                  review its wording.
+                </p>
+              </div>
+            </section>
           </div>
           <details id="compiler-pass-panel" class="panel compiler-pass" hidden>
             <summary>Find passages across conversations</summary>
@@ -463,56 +516,6 @@
               <p id="compiler-pass-status" class="fineprint" role="status"></p>
             </div>
           </details>
-          <div class="browser-grid review-grid">
-            <section class="panel" aria-labelledby="candidate-list-title">
-              <div class="panel-heading">
-                <h2 id="candidate-list-title">Candidate previews</h2>
-                <span id="candidate-page-note" class="fineprint"></span>
-              </div>
-              <div id="candidates" class="results"></div>
-              <div class="paging">
-                <button id="candidate-previous" class="quiet" type="button">
-                  Previous candidates</button
-                ><button id="candidate-next" class="quiet" type="button">
-                  Next candidates
-                </button>
-              </div>
-            </section>
-            <section
-              class="panel"
-              id="candidate-inspector"
-              aria-labelledby="candidate-title"
-            >
-              <div class="panel-heading">
-                <h2 id="candidate-title">Select a candidate</h2>
-                <div class="preview-navigation">
-                  <button
-                    id="preview-previous"
-                    aria-label="Previous preview"
-                    class="quiet"
-                    type="button"
-                    disabled
-                  >
-                    ←</button
-                  ><button
-                    id="preview-next"
-                    aria-label="Next preview"
-                    class="quiet"
-                    type="button"
-                    disabled
-                  >
-                    →
-                  </button>
-                </div>
-              </div>
-              <div id="candidate-detail">
-                <p class="empty">
-                  Choose an individual candidate to inspect its source and
-                  review its wording.
-                </p>
-              </div>
-            </section>
-          </div>
           <section class="panel bank-panel" aria-labelledby="banks-heading">
             <div class="panel-heading">
               <div>

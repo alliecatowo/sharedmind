@@ -54,7 +54,8 @@ async function review(page: Page, account: string) {
   await expect(page.locator("#review-grant-note")).toContainText(`Editing ${account}`);
   const panel = page.locator("#compiler-pass-panel");
   if ((await panel.getAttribute("open")) === null)
-    await panel.getByText("Find passages across conversations", { exact: true }).click();
+    await page.getByRole("button", { name: "Find passages across conversations", exact: true }).click();
+  await expect(panel.locator(":scope > summary")).toBeVisible();
   return panel;
 }
 

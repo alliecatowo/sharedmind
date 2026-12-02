@@ -44,6 +44,7 @@
     const enabled = granted && local.permitted(), active = saved?.state === "ready";
     const subset = $("scope").value === "selected";
     $("panel").hidden = !state.reviewMode;
+    $("open").hidden = !enabled || !state.appleBankAsk;
     $("workspace").hidden = !enabled;
     $("permission").hidden = enabled && state.appleBankAsk;
     $("permission").textContent = !enabled
@@ -222,6 +223,12 @@
     selected.set(state.selectedVersion, state.selectedTitle || "Untitled conversation");
     invalidatePreview();
     $("preview").focus();
+  });
+  $("open").addEventListener("click", () => {
+    const panel = $("panel");
+    panel.open = true;
+    panel.querySelector("summary").focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "start" });
   });
   $("choices").addEventListener("toggle", () => {
     if ($("choices").open) void choices(page);
