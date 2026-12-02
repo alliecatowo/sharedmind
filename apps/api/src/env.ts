@@ -24,4 +24,5 @@ export interface Env {
   OPENAI_SIWC_CLIENT_ID?: string;
   OPENAI_SIWC_TOKEN_AUTH?: string;
   OPENAI_SIWC_CLIENT_SECRET?: string;
+  OPENAI_SIWC_IDENTITY_SCOPES?: string;
 }

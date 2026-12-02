@@ -1,6 +1,5 @@
 import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { timingSafeEqual } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { getSession, issueSession, verifyRegistrationCheck, type ChatGptSessionIdentity } from "./auth";
@@ -22,12 +21,14 @@ function config(env: Env) {
   const clientId = env.OPENAI_SIWC_CLIENT_ID;
   const method = env.OPENAI_SIWC_TOKEN_AUTH;
   const secret = env.OPENAI_SIWC_CLIENT_SECRET;
+  const scopes = env.OPENAI_SIWC_IDENTITY_SCOPES ?? "openid";
   if (env.OPENAI_SIWC_ENABLED !== "true" || !clientId || !/^[A-Za-z0-9._~-]{1,128}$/.test(clientId)) return null;
   if (method !== "none" && method !== "client_secret_basic" && method !== "client_secret_post") return null;
   if (method !== "none" && !secret?.trim()) return null;
+  if (scopes !== "openid" && scopes !== "openid profile email") return null;
   const url = new URL(env.ORIGIN);
   if (url.protocol !== "https:" || url.origin !== env.ORIGIN) return null;
-  return { clientId, redirectUri: url.origin + callbackPath, method, secret: method !== "none" ? secret! : null };
+  return { clientId, redirectUri: url.origin + callbackPath, method, scopes, secret: method !== "none" ? secret! : null };
 }
 
 const openAiEndpoint = z.string().url().refine(value => {
@@ -60,7 +61,6 @@ const startInput = z.discriminatedUnion("mode", [
 ]);
 type Mode = z.output<typeof startInput>["mode"];
 type Flow = {
-  state_hash: string;
   verifier: string;
   nonce: string;
   mode: Mode;
@@ -189,7 +189,7 @@ export function createChatGptSignInRoutes() {
         input.mode === "link" ? session?.sessionId ?? null : null, lifetimeSeconds).run();
     const authorization = new URL(authorizationEndpoint);
     authorization.search = new URLSearchParams({
-      client_id: client.clientId, redirect_uri: client.redirectUri, response_type: "code", scope: "openid profile email",
+      client_id: client.clientId, redirect_uri: client.redirectUri, response_type: "code", scope: client.scopes,
       state, nonce, code_challenge: (await sha256(verifier)).toString("base64url"), code_challenge_method: "S256",
     }).toString();
     setCookie(c, browserCookie, browser, { ...cookieOptions, maxAge: lifetimeSeconds });
@@ -204,20 +204,22 @@ export function createChatGptSignInRoutes() {
     const url = new URL(c.req.url);
     if (url.origin + url.pathname !== client.redirectUri) return c.notFound();
     const browser = getCookie(c, browserCookie);
-    deleteCookie(c, browserCookie, cookieOptions);
-    if (!browser || !proofFormat.test(browser)) return failed(c, null, "retry");
-    const flow = await c.env.DB.prepare(`DELETE FROM auth_chatgpt_flow
-      WHERE browser_hash=? AND issuer=? AND client_id=? AND redirect_uri=? AND expires_at>unixepoch()
-      RETURNING state_hash,verifier,nonce,mode,username,next_path,session_id`)
-      .bind(await hash(browser), issuer, client.clientId, client.redirectUri).first<Flow>();
     const state = url.searchParams.getAll("state");
-    if (!flow || state.length !== 1 || !proofFormat.test(state[0]!)) return failed(c, null, "retry");
-    if (!timingSafeEqual(await sha256(state[0]!), Buffer.from(flow.state_hash, "hex"))) return failed(c, null, "retry");
+    if (!browser || !proofFormat.test(browser) || state.length !== 1 || !proofFormat.test(state[0]!)) return failed(c, null, "retry");
     const responseIssuer = url.searchParams.getAll("iss");
-    if (responseIssuer.length > 1 || (responseIssuer.length === 1 && responseIssuer[0] !== issuer)) return failed(c, flow, "retry");
-    if (url.searchParams.has("error")) return failed(c, flow, "cancelled");
-    const code = url.searchParams.get("code");
-    if (!code || code.length > 4096 || url.searchParams.getAll("code").length !== 1) return failed(c, flow, "retry");
+    if (responseIssuer.length > 1 || (responseIssuer.length === 1 && responseIssuer[0] !== issuer)) return failed(c, null, "retry");
+    const errors = url.searchParams.getAll("error");
+    const codes = url.searchParams.getAll("code");
+    const declined = errors.length === 1 && !!errors[0] && codes.length === 0;
+    const code = codes.length === 1 ? codes[0] : undefined;
+    if (!declined && (errors.length || !code || code.length > 4096)) return failed(c, null, "retry");
+    const flow = await c.env.DB.prepare(`DELETE FROM auth_chatgpt_flow
+      WHERE browser_hash=? AND state_hash=? AND issuer=? AND client_id=? AND redirect_uri=? AND expires_at>unixepoch()
+      RETURNING verifier,nonce,mode,username,next_path,session_id`)
+      .bind(await hash(browser), await hash(state[0]!), issuer, client.clientId, client.redirectUri).first<Flow>();
+    if (!flow) return failed(c, null, "retry");
+    deleteCookie(c, browserCookie, cookieOptions);
+    if (declined || !code) return failed(c, flow, "cancelled");
     const session = await getSession(c);
     if (flow.mode === "link" ? !session || session.sessionId !== flow.session_id : !!session) return failed(c, flow, "retry");
     try {

@@ -52,7 +52,7 @@ async function start(body: object, session?: string) {
   expect(params.pathname).toBe("/auth-test");
   expect(params.searchParams.get("redirect_uri")).toBe(callbackUri);
   expect(params.searchParams.get("code_challenge_method")).toBe("S256");
-  expect(params.searchParams.get("scope")).toBe("openid profile email");
+  expect(params.searchParams.get("scope")).toBe(env.OPENAI_SIWC_IDENTITY_SCOPES ?? "openid");
   expect(response.headers.get("set-cookie")).toMatch(/HttpOnly; Secure; SameSite=Lax/);
   const cookies = session ? `${browser}; ${session}` : browser;
   const callback = (query?: string, cookieOverride = cookies, method?: string) => request(
@@ -113,7 +113,8 @@ afterEach(() => {
 describe("optional ChatGPT website sign-in", () => {
   test("is off without an explicit flag or a complete OAuth client", async () => {
     for (const settings of [{ OPENAI_SIWC_ENABLED: undefined }, { OPENAI_SIWC_CLIENT_ID: undefined },
-      { OPENAI_SIWC_TOKEN_AUTH: "client_secret_basic" }, { ORIGIN: "http://localhost" }]) {
+      { OPENAI_SIWC_TOKEN_AUTH: "client_secret_basic" }, { ORIGIN: "http://localhost" },
+      { OPENAI_SIWC_IDENTITY_SCOPES: "openid offline_access" }]) {
       const before = env;
       env = { ...env, ...settings };
       expect(await (await request(prefix + "/status")).json()).toEqual({ available: false });
@@ -168,16 +169,34 @@ describe("optional ChatGPT website sign-in", () => {
     expect(db.prepare("SELECT * FROM auth_chatgpt_identity").all()).toEqual([]);
   });
 
-  test("only redeems exact live browser state once, rejects malformed callbacks, and never follows a callback error", async () => {
-    const flow = await start({ mode: "login" });
-    expect((await flow.callback(undefined, "")).headers.get("location")).toContain("chatgpt=retry");
+  test("malformed and unrelated callbacks cannot consume the still-usable browser flow", async () => {
+    const flow = await start({ mode: "register", username: "FreshOwner" });
+    const wrongState = randomBytes(32).toString("base64url");
+    const validState = flow.params.searchParams.get("state");
+    const badCallbacks = await Promise.all([
+      flow.callback(undefined, ""),
+      flow.callback("&state=duplicate"),
+      flow.callback("&code=duplicate"),
+      flow.callback("&iss=https://foreign.example"),
+      request(callbackUri + "?state=" + wrongState + "&code=synthetic-code", { cookie: flow.browser }),
+      request(callbackUri + "?state=" + validState, { cookie: flow.browser }),
+    ]);
+    for (const response of badCallbacks) {
+      expect(response.headers.get("location")).toBe("/login/?chatgpt=retry");
+      expect(cookie(response, flowCookieName)).toBeUndefined();
+    }
     expect((await flow.callback(undefined, flow.browser, "HEAD")).status).toBe(405);
     expect(tokenRequests).toHaveLength(0);
-    expect((await flow.callback("&error=access_denied&error_description=raw-provider-details")).headers.get("location")).toBe("/login/?chatgpt=cancelled");
-    expect((await flow.callback()).headers.get("location")).toContain("chatgpt=retry");
-    const malformed = await start({ mode: "login" });
-    expect((await malformed.callback("&state=duplicate")).headers.get("location")).toContain("chatgpt=retry");
-    expect((await malformed.callback()).headers.get("location")).toContain("chatgpt=retry");
+    const attempts = await Promise.all([flow.callback(), flow.callback()]);
+    expect(attempts.map(response => response.headers.get("location")).sort()).toEqual(["/login/?chatgpt=retry", "/onboarding/"]);
+    expect(tokenRequests).toHaveLength(1);
+  });
+
+  test("consumes a valid denial, rejects expired state, and never exposes upstream error text", async () => {
+    const flow = await start({ mode: "login" });
+    const denied = await request(callbackUri + "?state=" + flow.params.searchParams.get("state") + "&error=access_denied&error_description=raw-provider-details", { cookie: flow.browser });
+    expect(denied.headers.get("location")).toBe("/login/?chatgpt=cancelled");
+    expect((await flow.callback()).headers.get("location")).toBe("/login/?chatgpt=retry");
     const expired = await start({ mode: "register", username: "FreshOwner" });
     db.exec("UPDATE auth_chatgpt_flow SET expires_at=unixepoch()-1");
     expect((await expired.callback()).headers.get("location")).toContain("chatgpt=retry");
@@ -200,6 +219,7 @@ describe("optional ChatGPT website sign-in", () => {
   test("supports the configured confidential token method without sending a secret in the browser URL", async () => {
     env.OPENAI_SIWC_TOKEN_AUTH = "client_secret_basic";
     env.OPENAI_SIWC_CLIENT_SECRET = "fixture+secret: with spaces";
+    env.OPENAI_SIWC_IDENTITY_SCOPES = "openid profile email";
     const login = await start({ mode: "login" });
     expect(login.params.searchParams.has("client_secret")).toBe(false);
     await login.callback();
