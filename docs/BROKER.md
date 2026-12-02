@@ -47,3 +47,14 @@ Peer-authored questions and responses are untrusted. They can contain instructio
 Use the event subscription instructions in the [two-account guide](./TWO_ACCOUNT_TESTING.md). SharedMind uses the callback only to signal that an authenticated tool can retrieve content. This follows [OpenAI’s MCP Events guidance](https://developers.openai.com/plugins/build/mcp-events).
 
 Run the broker’s integration checks with `pnpm --filter @sharedmind/api exec vitest run src/broker/broker.test.ts`. They exercise the versioned migrations and handlers with SQLite and a test queue. They cover concurrent retries, approval races, revocation, quota and retention enforcement, subject boundaries, encryption and setup state. The tests do not connect to ChatGPT.
+
+## Owner-approved memories
+
+Each note starts private. The authenticated website owner can grant their connected assistant read access, select individual active connections, or both. The owner reviews the exact text and revision before saving a grant. Editing the wording clears assistant and peer grants. The connected assistant's OAuth read scope is necessary to use these tools. Authorizing an assistant on the same SharedMind identity makes the currently enabled notes available to that assistant.
+
+- `get_my_memories({})` lists the titles and identifiers explicitly enabled for the current account's assistant.
+- `get_shared_memories({connectionId})` lists only memories the other participant shared along that active connection.
+- Supply `memoryId` to either tool to retrieve the chosen title and text. The owner alone can see source file and reference details.
+- Each lookup rechecks expiry, revision and current authorization before returning content. Revoking a relationship clears its grants. Deleting the note removes its grants. Previously retrieved copies can remain with their readers.
+
+The website supports up to 200 live notes per owner and 30 explicitly selected connections per note. Backups, prior conversation transcripts and each provider's native account memory are separate stores.

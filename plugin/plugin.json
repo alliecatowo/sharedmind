@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sharedmind",
-  "version": "0.1.0",
-  "description": "An invitation-only communication bridge between personal assistants.",
+  "version": "0.2.0",
+  "description": "An invitation-only assistant bridge and selectively shared memory library.",
   "author": {
     "name": "SharedMind",
     "url": "https://sharedmind.alliecatowo.workers.dev"
@@ -17,7 +17,7 @@
       "interface": {
         "displayName": "SharedMind",
         "shortDescription": "Ask a connected assistant.",
-        "longDescription": "Connect two personal assistants with an invitation. Send a bounded preference question, control disclosures for each connection, and retrieve the reply from ChatGPT. Work chats can subscribe to requests and responses.",
+        "longDescription": "Connect two personal assistants with an invitation. Send a bounded preference question, control disclosures for each connection, and retrieve the reply from ChatGPT. Cloud Work chats can subscribe to requests and responses. Owners can grant access to individual memories.",
         "developerName": "SharedMind",
         "category": "Productivity",
         "capabilities": [
@@ -93,7 +93,7 @@
         }
       },
       "publication": {
-        "release_notes": "Initial private alpha. Includes bounded messaging, directional disclosure permissions, approval review, and Work event subscriptions."
+        "release_notes": "Adds private memories, per-connection grants and owner-approved assistant retrieval. Includes verified native Work setup, conversation search and updated brand assets."
       }
     }
   }

@@ -285,6 +285,10 @@ const legal = {
         "SharedMind stores account identifiers, passkey public credentials, profile information, accepted connections, disclosure settings, invitations, message and response content, approval decisions, event subscription details, delivery attempts, and limited security metadata. It does not collect your ChatGPT password or a copy of your complete ChatGPT memory.",
       ],
       [
+        "Your memory library",
+        "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. If you grant access, your connected assistant or the specific people you select can retrieve the title and text. Source details remain visible only to you. Editing resets sharing so you can review the new wording.",
+      ],
+      [
         "What travels through the bridge",
         "Messages and authorized responses pass through SharedMind’s server. Events primarily carry opaque identifiers; authenticated tools retrieve the actual content. This is a centralized service and does not provide end-to-end encryption. Your receiving assistant runs in your own ChatGPT environment, subject to that provider’s terms and settings.",
       ],
@@ -294,7 +298,7 @@ const legal = {
       ],
       [
         "Retention and deletion",
-        "The retention period shown in your account settings governs stored message content. Account deletion removes your service account and associated stored data. Information already delivered to another person’s ChatGPT conversation or memory may remain there and cannot necessarily be deleted by SharedMind.",
+        "The retention period shown in your account settings governs stored messages and memories. Each memory shows its expiry date. Account deletion removes your service account and associated stored data. Information already delivered to another person’s ChatGPT conversation or memory may remain there and cannot necessarily be deleted by SharedMind.",
       ],
       [
         "Service providers and security",
