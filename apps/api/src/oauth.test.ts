@@ -816,8 +816,26 @@ describe("directory reviewer authentication boundary", () => {
     });
     const path = "/authorize?" + params;
     const first = await server.request(productionOrigin + path, {}, env);
-    expect(first.status).toBe(303);
-    expect(first.headers.get("Location")).toBe("/reviewer?next=" + encodeURIComponent(path));
+    expect(first.status).toBe(200);
+    const screen = await first.text();
+    const continuation = encodeURIComponent(path);
+    expect(screen).toContain("<h1>Connect to SharedMind</h1>");
+    expect(screen).toContain(`href="/login/?next=${continuation}">Sign in with a passkey`);
+    expect(screen).toContain(`href="/register/?next=${continuation}">Create an account`);
+    expect(screen).toContain(`<details><summary>Directory reviewer sign-in</summary><p><a href="/reviewer?next=${continuation}"`);
+    expect(screen).not.toContain('type="password"');
+    const direct = await server.request(productionOrigin + "/reviewer?next=" + continuation, {}, env);
+    expect(await direct.text()).toContain('type="password"');
+
+    const regularSecret = "r".repeat(43);
+    db.prepare("INSERT INTO auth_user(id,username) VALUES ('regular-connector','regular-connector')").run();
+    db.prepare("INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES (?, 'regular-connector', ?,unixepoch()+600)")
+      .run(crypto.randomUUID(), await hashOAuthToken(regularSecret));
+    const signedIn = await server.request(productionOrigin + path,
+      { headers: { Cookie: "__Host-sharedmind=" + regularSecret } }, env);
+    expect(signedIn.status).toBe(200);
+    expect(await signedIn.text()).toContain("You’re signed in as <b>regular-connector</b>");
+
     const loggedIn = await login(alice, passwordA, { next: path });
     expect(loggedIn.headers.get("Location")).toBe(path);
     const cookie = loggedIn.headers.get("Set-Cookie")!.split(";")[0];

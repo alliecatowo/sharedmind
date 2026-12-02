@@ -422,10 +422,23 @@ export async function authorize(
   if (!session) {
     const redirect = new URL(req.url).searchParams.getAll("redirect_uri");
     const next = "/authorize" + new URL(req.url).search;
-    const reviewer = req.method === "GET" && directoryReviewEnabled(c.env)
+    const reviewerReturn = req.method === "GET" && directoryReviewEnabled(c.env)
       && redirect.length === 1 && redirect[0] === directoryOAuthCallback
-      && directoryOAuthReturn(next, c.env.ORIGIN);
-    return c.redirect((reviewer ? "/reviewer?next=" : "/login/?next=") + encodeURIComponent(next), 303);
+      ? directoryOAuthReturn(next, c.env.ORIGIN) : null;
+    if (reviewerReturn) {
+      const continuation = escapeHtml(encodeURIComponent(reviewerReturn));
+      c.header("Cache-Control", "no-store");
+      c.header("X-Robots-Tag", "noindex, nofollow");
+      return c.html(`<!doctype html><html lang="en"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to SharedMind</title>
+        <style>body{color:#192925;background:#f5f6f1;font:17px/1.6 system-ui,sans-serif;margin:auto;padding:7vh 24px;max-width:520px}h1{line-height:1.13}a{color:#143d31}a.primary{display:inline-block;color:white;background:#143d31;padding:8px 14px;border-radius:8px;text-decoration:none}summary{cursor:pointer}</style>
+        <main><h1>Connect to SharedMind</h1><p>Sign in to choose the account you want to connect.</p>
+        <p><a class="primary" href="/login/?next=${continuation}">Sign in with a passkey</a></p>
+        <p><a href="/register/?next=${continuation}">Create an account</a></p>
+        <details><summary>Directory reviewer sign-in</summary><p><a href="/reviewer?next=${continuation}">Open reviewer sign-in</a></p></details>
+        </main>`);
+    }
+    return c.redirect("/login/?next=" + encodeURIComponent(next), 303);
   }
   try {
     if (req.method === "GET") {
