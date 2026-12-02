@@ -9,9 +9,9 @@ export const metadata = {
 
 const origin = "https://sharedmind.alliecatowo.workers.dev";
 const endpoint = origin + "/mcp";
-const repository = "https://github.com/alliecatowo/sharedmind-plugins";
+const repository = "https://github.com/alliecatowo/sharedmind";
 const installCommands = [
-  "codex plugin marketplace add alliecatowo/sharedmind-plugins --ref main",
+  "codex plugin marketplace add alliecatowo/sharedmind --ref main",
   "codex plugin add sharedmind@sharedmind-marketplace",
 ].join("\n");
 

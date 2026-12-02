@@ -12,7 +12,7 @@ test("a visitor can find setup and download the exact production plugin", async 
   await page.getByRole("button", { name: "Copy SharedMind endpoint" }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("https://sharedmind.alliecatowo.workers.dev/mcp");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await expect(page.getByRole("link", { name: "SharedMind plugin catalog" })).toHaveAttribute("href", "https://github.com/alliecatowo/sharedmind-plugins");
+  await expect(page.getByRole("link", { name: "SharedMind plugin catalog" })).toHaveAttribute("href", "https://github.com/alliecatowo/sharedmind");
   const pending = page.waitForEvent("download");
   await page.getByRole("link", { name: "Download plugin ZIP" }).click();
   const file = await pending;

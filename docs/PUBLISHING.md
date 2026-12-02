@@ -10,7 +10,7 @@ The root manifest validates against the published Agent Plugins 1.0.0 schema. Th
 
 ## Private distribution
 
-To try the production plugin, use the [installation guide](https://sharedmind.alliecatowo.workers.dev/install/). The repository catalog is `.agents/plugins/marketplace.json`. Build a clean distribution tree from the production package with `pnpm plugin --marketplace-out /path/to/new-directory`. Its only files are the catalog, distribution README, and the seven production package files. Publish that tree to the distribution repository only after checking the diff. Keep the private application source, staging package and operational files in this repository. For GitHub-managed updates, track the default branch. An individual still authorizes their own account. [OpenAI marketplace guide](https://developers.openai.com/plugins/build/plugins) · [Workspace daily sync](https://help.openai.com/en/articles/20001504-importing-and-syncing-plugin-marketplaces-from-github)
+The [installation guide](https://sharedmind.alliecatowo.workers.dev/install/) offers a remote ChatGPT connection and a production ZIP. This repository is itself the [SharedMind marketplace](https://github.com/alliecatowo/sharedmind). The catalog at `.agents/plugins/marketplace.json` lists one plugin at `./plugin`. It contains a setup skill, four icons and two manifests. Follow the default branch for updates. Each person still authorizes their own account. [OpenAI marketplace guide](https://developers.openai.com/plugins/build/plugins) · [Workspace daily sync](https://help.openai.com/en/articles/20001504-importing-and-syncing-plugin-marketplaces-from-github)
 
 ## Public listing destination
 
