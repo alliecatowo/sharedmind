@@ -460,7 +460,9 @@ export async function listApprovals(env: BrokerEnv, userId: string): Promise<App
   return proposals.filter(({ id }) => authorized.has(id));
 }
 
-export async function decideApproval(env: BrokerEnv, userId: string, id: string, decision: z.infer<typeof approvalDecision>['decision']) {
+export async function decideApproval(
+  env: BrokerEnv, userId: string, id: string, decision: z.infer<typeof approvalDecision>['decision'], sessionId?: string,
+) {
   const now = seconds();
   const row = requireRecord(await env.DB.prepare(`${approvalSelect} AND a.id = ?3`).bind(now, userId, id).first<ApprovalRow>(), 'Approval');
   const approvalState = decision === 'approve' ? 'approved' : 'denied';
@@ -482,10 +484,11 @@ export async function decideApproval(env: BrokerEnv, userId: string, id: string,
       UPDATE conversations AS c SET state = ?1, updated_at = ?2, response_operation_id = ?3
       WHERE c.id = ?4 AND c.recipient_user_id = ?5 AND c.state = 'awaiting_approval'
         AND c.expires_at > unixepoch() AND c.retention_at > unixepoch() AND ${activeRelationship}
+        AND (?7 IS NULL OR EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?7 AND s.user_id=?5 AND s.expires_at>unixepoch()))
         AND (?1 = 'declined' OR ${currentPolicy} <> 'deny')
         AND EXISTS (SELECT 1 FROM approvals a WHERE a.id = ?6 AND a.conversation_id = c.id
           AND a.owner_user_id = ?5 AND a.state = 'pending' AND ${localApprovalActive})
-    `).bind(nextState, writtenAt, messageId, row.conversation_id, userId, id),
+    `).bind(nextState, writtenAt, messageId, row.conversation_id, userId, id, sessionId ?? null),
     env.DB.prepare(`
       UPDATE approvals AS a SET state = ?1, proposed_ciphertext = NULL, decided_at = ?2
       WHERE a.id = ?3 AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = a.conversation_id AND c.response_operation_id = ?4)
@@ -498,6 +501,10 @@ export async function decideApproval(env: BrokerEnv, userId: string, id: string,
     outbox(env, eventId, 'response.received', 'requester_user_id', messageId, writtenAt),
   ]);
   if (!write?.meta.changes) {
+    if (sessionId && !await env.DB.prepare('SELECT 1 FROM auth_session WHERE id=? AND user_id=? AND expires_at>unixepoch()')
+      .bind(sessionId, userId).first()) {
+      throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+    }
     const refreshed = await env.DB.prepare(`${approvalSelect} AND a.id = ?3`).bind(seconds(), userId, id).first<ApprovalRow>();
     if (refreshed?.state === approvalState) return receiptFor(env, row.conversation_id, 'response');
     throw new BrokerError(409, 'approval_unavailable', 'This proposal is no longer actionable. Review the connection and disclosure policy.');

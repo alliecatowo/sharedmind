@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { assertShareable, BrokerError, idempotencyKey, instant, uid } from './contracts';
 import { decrypt, encrypt, fingerprint } from './crypto';
 import { audit, type BrokerEnv, date, requireRecord, seconds } from './db';
-import { type AssistantReadProof, type MemoryReadAccess, recordMemoryReturn } from './memory-access';
+import { type AssistantReadProof, type MemoryReadAccess, checkMemoryReader, recordMemoryReturn } from './memory-access';
 
 const maximumMemories = 200;
 const maximumSaveKeys = 1_000;
@@ -184,7 +184,7 @@ export async function updateMemory(env: BrokerEnv, userId: string, id: string, i
   return getMemory(env, userId, id);
 }
 
-export async function replaceMemoryShares(env: BrokerEnv, userId: string, id: string, input: z.output<typeof memorySharesInput>) {
+export async function replaceMemoryShares(env: BrokerEnv, userId: string, id: string, input: z.output<typeof memorySharesInput>, sessionId?: string) {
   const row = await ownerRow(env, userId, id);
   assertRevision(row, input.revision);
   if (input.connectionIds.length || input.assistantAccess) {
@@ -197,9 +197,10 @@ export async function replaceMemoryShares(env: BrokerEnv, userId: string, id: st
     env.DB.prepare(`
       UPDATE memories SET revision = ?3, assistant_access = ?7
       WHERE id = ?1 AND owner_user_id = ?2 AND revision = ?4 AND retention_at > unixepoch()
+      AND (?8 IS NULL OR EXISTS (SELECT 1 FROM auth_session a WHERE a.id=?8 AND a.user_id=?2 AND a.expires_at>unixepoch()))
       AND (SELECT COUNT(*) FROM connections k JOIN json_each(?5) chosen ON k.id = chosen.value
         WHERE k.state = 'active' AND ?2 IN (k.user_a_id, k.user_b_id)) = ?6
-    `).bind(id, userId, revision, input.revision, connectionIds, input.connectionIds.length, input.assistantAccess ? 1 : 0),
+    `).bind(id, userId, revision, input.revision, connectionIds, input.connectionIds.length, input.assistantAccess ? 1 : 0, sessionId ?? null),
     audit(env, userId, 'memory.shares_updated', id, seconds()),
     env.DB.prepare(`
       DELETE FROM memory_shares WHERE memory_id IN (SELECT id FROM memories WHERE id = ? AND owner_user_id = ? AND revision = ?)
@@ -211,6 +212,8 @@ export async function replaceMemoryShares(env: BrokerEnv, userId: string, id: st
     `).bind(id, userId, revision, connectionIds),
   ]);
   if (!write?.meta.changes) {
+    const reader = checkMemoryReader(env, userId, { channel: 'website', sessionId });
+    if (reader && !await reader.first()) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
     assertRevision(await ownerRow(env, userId, id), input.revision);
     throw new BrokerError(409, 'connection_unavailable', 'Choose only active connections belonging to your account.');
   }
@@ -284,10 +287,12 @@ async function readGrantedMemories(
     'm.id, m.ciphertext, m.revision', 'ORDER BY m.created_at DESC, m.id',
   ).all<SharedMemoryRow>();
   const summaries = await Promise.all(results.map(async row => ({ id: row.id, revision: row.revision, title: (await readMemoryContent(env, row)).title })));
-  const [current, currentConnection] = await env.DB.batch<{ id: string; revision: string }>([
-    statement('m.id, m.revision'), ...(connection ? [connection] : []),
+  const guard = checkMemoryReader(env, reader.userId, reader.access);
+  const [current, ...checks] = await env.DB.batch<{ id: string; revision: string }>([
+    statement('m.id, m.revision'), ...(connection ? [connection] : []), ...(guard ? [guard] : []),
   ]);
-  if (connection) requireRecord(currentConnection?.results[0], 'Connection');
+  if (connection) requireRecord(checks.shift()?.results[0], 'Connection');
+  if (guard) requireRecord(checks[0]?.results[0], 'Shared memory');
   const revisions = new Map(current?.results.map(row => [row.id, row.revision]));
   return { memories: summaries.filter(row => revisions.get(row.id) === row.revision).map(({ id, title }) => ({ id, title })) };
 }

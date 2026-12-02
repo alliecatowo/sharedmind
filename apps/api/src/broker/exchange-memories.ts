@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { assertShareable, BrokerError, idempotencyKey, uid } from './contracts';
 import { activeRelationship, audit, date, openStates, requireRecord, seconds, type BrokerEnv } from './db';
 import { getMemory, readMemoryContent } from './memories';
-import { type AssistantReadProof, type MemoryReadAccess, recordMemoryReturn } from './memory-access';
+import { type AssistantReadProof, type MemoryReadAccess, checkMemoryReader, recordMemoryReturn } from './memory-access';
 
 const liveLimit = 10;
 const retryLimit = 200;
@@ -63,25 +63,28 @@ function loadWording(env: ExchangeEnv, row: AttachmentRow) {
 
 const details = 'g.id, g.owner_user_id, g.memory_id, m.ciphertext, m.content_revision, c.connection_id';
 
-async function listAttachments(env: ExchangeEnv, userId: string, conversationId: string, peerOnly: boolean) {
+async function listAttachments(env: ExchangeEnv, userId: string, conversationId: string, access: MemoryReadAccess) {
   const query = (columns: string, suffix = '') =>
-    env.DB.prepare(attachmentSelection(columns, suffix)).bind(conversationId, userId, Number(peerOnly));
+    env.DB.prepare(attachmentSelection(columns, suffix)).bind(conversationId, userId, Number(access.channel === 'assistant'));
   const { results } = await query(details, 'ORDER BY g.created_at, g.id').all<AttachmentRow>();
   const rows = await Promise.all(results.map(async row => ({
     id: row.id, title: (await loadWording(env, row)).title, mine: row.owner_user_id === userId,
     contentRevision: row.content_revision,
   })));
-  const [current, scope] = await env.DB.batch<{ id: string; content_revision: string }>([
+  const guard = checkMemoryReader(env, userId, access);
+  const [current, scope, reader] = await env.DB.batch<{ id: string; content_revision: string }>([
     query('g.id, m.content_revision'), exchangeScope(env, conversationId, userId),
+    ...(guard ? [guard] : []),
   ]);
   requireRecord(scope?.results[0], 'Exchange');
+  if (guard) requireRecord(reader?.results[0], 'Exchange');
   const revisions = new Map(current?.results.map(row => [row.id, row.content_revision]));
   return rows.filter(row => revisions.get(row.id) === row.contentRevision)
     .map(({ id, title, mine }) => ({ id, title, mine }));
 }
 
-export function listWebsiteExchangeAttachments(env: ExchangeEnv, userId: string, conversationId: string) {
-  return listAttachments(env, userId, conversationId, false);
+export function listWebsiteExchangeAttachments(env: ExchangeEnv, userId: string, conversationId: string, sessionId?: string) {
+  return listAttachments(env, userId, conversationId, { channel: 'website', sessionId });
 }
 
 export async function readExchangeAttachment(
@@ -102,7 +105,12 @@ export async function readExchangeAttachment(
       sql: attachmentSelection('m.id AS memory_id', suffix), bindings,
     }, 'Exchange attachment');
   } else {
-    requireRecord(await env.DB.prepare(attachmentSelection('g.id', suffix)).bind(...bindings).first(), 'Exchange attachment');
+    const guard = checkMemoryReader(env, userId, access);
+    const [current, reader] = await env.DB.batch([
+      env.DB.prepare(attachmentSelection('g.id', suffix)).bind(...bindings), ...(guard ? [guard] : []),
+    ]);
+    requireRecord(current?.results[0], 'Exchange attachment');
+    if (guard) requireRecord(reader?.results[0], 'Exchange attachment');
   }
   return { id: row.id, title, text };
 }
@@ -111,7 +119,7 @@ export async function readExchangeMemories(
   env: ExchangeEnv, userId: string, { conversationId, attachmentId }: z.output<typeof exchangeMemoriesInput>, oauth?: AssistantReadProof,
 ) {
   if (attachmentId) return { attachment: await readExchangeAttachment(env, userId, conversationId, attachmentId, { channel: 'assistant', oauth }) };
-  const rows = await listAttachments(env, userId, conversationId, true);
+  const rows = await listAttachments(env, userId, conversationId, { channel: 'assistant', oauth });
   return { attachments: rows.map(({ id, title }) => ({ id, title })) };
 }
 
@@ -158,7 +166,7 @@ function assertReviewedRevision(revision: string, input: AttachInput) {
   }
 }
 
-export async function attachExchangeMemory(env: BrokerEnv, userId: string, conversationId: string, input: AttachInput) {
+export async function attachExchangeMemory(env: BrokerEnv, userId: string, conversationId: string, input: AttachInput, sessionId?: string) {
   const lookup = retryLookup(env, userId, input.idempotencyKey);
   const previous = await lookup.first<RetryRow>();
   if (previous) return retryResult(previous, conversationId, input);
@@ -176,6 +184,7 @@ export async function attachExchangeMemory(env: BrokerEnv, userId: string, conve
       SELECT ?3, c.id, m.owner_user_id, m.id, m.content_revision, m.revision, ?6, unixepoch()
       FROM conversations c JOIN memories m ON m.id = ?4 AND m.owner_user_id = ?2
       WHERE c.id = ?1 AND ${participant} AND ${liveExchange} AND m.revision = ?5 AND m.retention_at > unixepoch()
+        AND (?9 IS NULL OR EXISTS (SELECT 1 FROM auth_session a WHERE a.id=?9 AND a.user_id=?2 AND a.expires_at>unixepoch()))
         AND (SELECT count(*) FROM exchange_memory_attachments existing
           JOIN memories current ON current.id = existing.memory_id AND current.content_revision = existing.content_revision
           WHERE existing.conversation_id = c.id AND existing.owner_user_id = ?2 AND existing.revoked_at IS NULL
@@ -183,31 +192,34 @@ export async function attachExchangeMemory(env: BrokerEnv, userId: string, conve
         AND (SELECT count(*) FROM exchange_memory_attachments
           WHERE conversation_id = c.id AND owner_user_id = ?2) < ?8
       ON CONFLICT DO NOTHING
-    `).bind(conversationId, userId, id, input.memoryId, input.revision, input.idempotencyKey, liveLimit, retryLimit),
+    `).bind(conversationId, userId, id, input.memoryId, input.revision, input.idempotencyKey, liveLimit, retryLimit, sessionId ?? null),
     audit(env, userId, 'exchange_memory.attached', id, seconds()),
     lookup,
     scope,
   ]);
   const saved = retry?.results[0];
   if (saved) return retryResult(saved, conversationId, input, !!insert?.meta.changes);
+  const reader = checkMemoryReader(env, userId, { channel: 'website', sessionId });
+  if (reader && !await reader.first()) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
   requireRecord(exchange?.results[0], 'Exchange');
   assertReviewedRevision((await getMemory(env, userId, input.memoryId)).revision, input);
   throw new BrokerError(409, 'attachment_conflict', 'This note is already attached or the exchange reached its attachment limit.');
 }
 
-export async function revokeExchangeMemory(env: BrokerEnv, userId: string, conversationId: string, attachmentId: string) {
+export async function revokeExchangeMemory(env: BrokerEnv, userId: string, conversationId: string, attachmentId: string, sessionId?: string) {
   const ownership = `g.id = ?1 AND g.conversation_id = ?2 AND g.owner_user_id = ?3
+    AND (?4 IS NULL OR EXISTS (SELECT 1 FROM auth_session a WHERE a.id=?4 AND a.user_id=?3 AND a.expires_at>unixepoch()))
     AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = g.conversation_id
       AND c.kind = 'exchange' AND ?3 IN (c.requester_user_id, c.recipient_user_id))`;
   const [, , found] = await env.DB.batch([
     env.DB.prepare(`
       UPDATE exchange_memory_attachments AS g SET revoked_at = unixepoch()
       WHERE ${ownership} AND g.revoked_at IS NULL
-    `).bind(attachmentId, conversationId, userId),
+    `).bind(attachmentId, conversationId, userId, sessionId ?? null),
     audit(env, userId, 'exchange_memory.revoked', attachmentId, seconds()),
     env.DB.prepare(`
       SELECT g.id FROM exchange_memory_attachments g WHERE ${ownership}
-    `).bind(attachmentId, conversationId, userId),
+    `).bind(attachmentId, conversationId, userId, sessionId ?? null),
   ]);
   requireRecord(found?.results[0], 'Exchange attachment');
 }

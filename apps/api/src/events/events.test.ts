@@ -13,13 +13,15 @@ const key = 'whsec_' + btoa('s'.repeat(32));
 const replacement = 'whsec_' + btoa('r'.repeat(32));
 const destination = 'https://callbacks.example.org/receiver';
 const users = ['alice','bob','casey'];
-const principal = (userId: string) => ({ userId, grantId: `${userId}-grant` });
+const principal = (userId: string) => ({ userId, grantId: `${userId}-grant`, tokenHash: userId.padEnd(64, '0') });
 const requests: Array<{
   url: string; body: string; webhookId: string; timestamp: string; signature: string;
   subscriptionId: string; verification: boolean;
 }> = [];
 let deliveryStatus = 204;
 let verifyChallenge = true;
+let afterChallenge: (() => void) | undefined;
+let beforeSubscriptionWrite: (() => void) | undefined;
 let db: DatabaseSync;
 let env: Env;
 const send = vi.fn();
@@ -29,7 +31,10 @@ function databaseBinding(sqlite: DatabaseSync): D1Database {
     const statement = sqlite.prepare(query);
     return {
       bind: (...parameters: SQLInputValue[]) => prepared(query, parameters),
-      first: async () => statement.get(...values) ?? null,
+      first: async () => {
+        if (query.trim().startsWith('INSERT INTO event_subscriptions')) beforeSubscriptionWrite?.();
+        return statement.get(...values) ?? null;
+      },
       all: async () => ({ results: statement.all(...values) }),
       run: async () => ({ meta: statement.run(...values) }),
     };
@@ -65,6 +70,7 @@ function runtimeTransport() {
               'webhook-id': body.webhookId,
               'webhook-timestamp': body.timestamp,
             });
+          afterChallenge?.();
           return Response.json({ status: 200, challenge: verifyChallenge ? JSON.parse(body.body).challenge : 'invalid' });
         }
         return Response.json({ status: deliveryStatus });
@@ -127,18 +133,23 @@ async function consume(eventId: string) {
 
 beforeEach(() => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql','0002_broker.sql','0003_events.sql','0005_delivery_history.sql']) {
+  for (const name of ['0001_auth.sql','0002_broker.sql','0003_events.sql','0005_delivery_history.sql','0006_oauth_token_ledger.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   requests.length = 0;
   send.mockReset();
   liveGrant.mockReset().mockResolvedValue(true);
   verifyChallenge = true;
+  afterChallenge = beforeSubscriptionWrite = undefined;
   deliveryStatus = 204;
   for (const user of users) {
     db.prepare('INSERT INTO auth_user (id,username) VALUES (?,?)').run(user,user);
     db.prepare('INSERT INTO agents (user_id,id,handle,display_name,created_at) VALUES (?,?,?,?,unixepoch())').run(user,`agent-${user}`,user,user);
     db.prepare('INSERT INTO oauth_binding (user_id,generation,expires_at) VALUES (?,?,unixepoch()+600)').run(user, principal(user).grantId);
+    db.prepare(`INSERT INTO oauth_token_ledger
+      (token_hash,user_id,generation,provider_grant_id,client_id,kind,expires_at)
+      VALUES (?,?,?,'provider-fixture','client-fixture','access',unixepoch()+600)`)
+      .run(principal(user).tokenHash, user, principal(user).grantId);
   }
   db.exec("INSERT INTO connections (id,user_a_id,user_b_id,state,created_at) VALUES ('connection-1','alice','bob','active',unixepoch())");
   env = {
@@ -149,6 +160,22 @@ beforeEach(() => {
 afterEach(() => db.close());
 
 describe('MCP Events', () => {
+  it('blocks subscription writes when the exact access token is revoked but its grant remains active', async () => {
+    const revokeAccess = () => db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch() WHERE token_hash=?')
+      .run(principal('bob').tokenHash);
+    afterChallenge = revokeAccess;
+    await expect(subscribe('bob')).rejects.toThrow('runtime is disconnected');
+    expect(db.prepare('SELECT 1 FROM event_callback_verifications').get()).toBeUndefined();
+    expect(db.prepare('SELECT 1 FROM event_subscriptions').get()).toBeUndefined();
+
+    db.prepare('UPDATE oauth_token_ledger SET revoked_at=NULL WHERE token_hash=?').run(principal('bob').tokenHash);
+    afterChallenge = undefined;
+    beforeSubscriptionWrite = revokeAccess;
+    await expect(subscribe('bob')).rejects.toThrow('runtime is disconnected');
+    expect(db.prepare('SELECT 1 FROM oauth_binding WHERE user_id=?').get('bob')).toBeDefined();
+    expect(db.prepare('SELECT 1 FROM event_subscriptions').get()).toBeUndefined();
+  });
+
   it('advertises both account events and their webhook delivery contracts', async () => {
     const result = await handleEventMethod('events/list', undefined, env, principal('bob'));
     expect(result).toMatchObject({ events: [

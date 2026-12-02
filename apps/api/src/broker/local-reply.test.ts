@@ -17,7 +17,7 @@ import { decideApproval, getConversation, listApprovals, submitResponse } from '
 
 vi.mock('../oauth', () => ({ grantIsLive: vi.fn() }));
 
-type TestEnv = { Bindings: Env; Variables: { userId: string } };
+type TestEnv = { Bindings: Env; Variables: { userId: string; sessionId?: string } };
 const randomSecret = () => randomBytes(32).toString('base64url');
 const sha256 = (value: string) => createHash('sha256').update(value);
 const migrations = new URL('../../migrations/', import.meta.url);
@@ -59,6 +59,7 @@ beforeEach(async () => {
       return c.json({ error: 'origin_mismatch' }, 403);
     }
     c.set('userId', session.id);
+    c.set('sessionId', session.sessionId);
     return next();
   });
   app.route('/api', createBrokerRoutes());
@@ -292,6 +293,32 @@ it('blocks release if the grant expires after review starts and before the relea
   await expect(decideApproval(env, 'bob', draft!.id, 'approve')).rejects.toMatchObject({ status: 409 });
   expect(responseCount()).toBe(0);
   expect((await getConversation(env, 'alice', id)).messages).toHaveLength(1);
+});
+
+it('blocks release when a different browser session was revoked during approval preparation', async () => {
+  const id = await incoming();
+  expect((await propose(await grant(id))).status).toBe(202);
+  const [draft] = await listApprovals(env, 'bob');
+  const secret = randomSecret();
+  const decidingSession = crypto.randomUUID();
+  db.prepare('INSERT INTO auth_session (id,user_id,token_hash,expires_at) VALUES (?, ?, ?, unixepoch()+3600)')
+    .run(decidingSession, 'bob', sha256(secret).digest('hex'));
+  const batch = env.DB.batch.bind(env.DB);
+  const fence = vi.spyOn(env.DB, 'batch').mockImplementationOnce(async (statements) => {
+    db.prepare('DELETE FROM auth_session WHERE id=?').run(decidingSession);
+    return batch(statements);
+  });
+  const request = userJson('bob', { decision: 'approve' });
+  const response = await http('/api/approvals/' + draft!.id, {
+    ...request, headers: { ...request.headers, Cookie: '__Host-sharedmind=' + secret },
+  });
+  fence.mockRestore();
+  expect(response.status).toBe(401);
+  expect(responseCount()).toBe(0);
+  expect((await getConversation(env, 'alice', id)).messages).toHaveLength(1);
+  expect(await listApprovals(env, 'bob')).toMatchObject([{ id: draft!.id }]);
+  expect((await http('/api/approvals/' + draft!.id, request)).status).toBe(200);
+  expect(responseCount()).toBe(1);
 });
 
 it.each(['browser revocation', 'grant expiry', 'owner sign-out', 'connection revocation', 'conversation expiry', 'policy denial'])(
