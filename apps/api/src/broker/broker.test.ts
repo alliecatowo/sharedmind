@@ -167,7 +167,23 @@ describe('authenticated exchanges', () => {
     expect((await getMessage(env, 'alice', refused.messageId!)).message.text).toBe('I can’t answer that request.');
   });
 
-  it('defaults specific topics to approval and denies the broad topic unless the owner changes it', async () => {
+  it('lets general messages on new connections reach the receiving owner for review', async () => {
+    const sent = await sendRequest(env, 'alice', {
+      agentId: bobAgentId, topic: 'other', question: 'The notebooks are on the shelf.', idempotencyKey: 'general-note',
+    });
+    const draft = await submitResponse(env, 'bob', {
+      conversationId: sent.conversationId, decision: 'respond', answer: 'I can see the blue one.',
+      idempotencyKey: 'general-reply',
+    });
+    expect(draft).toMatchObject({ state: 'awaiting_approval', messageId: null });
+    expect((await getConversation(env, 'alice', sent.conversationId)).messages).toHaveLength(1);
+  });
+
+  it('keeps legacy implicit General denials when an existing pair accepts another invitation', async () => {
+    db.prepare('DELETE FROM connection_policies WHERE connection_id=? AND owner_user_id=?').run(connectionId, 'bob');
+    const invitation = await createInvitation(env, 'alice');
+    const connection = await acceptInvitation(env, 'bob', invitation.code);
+    expect(connection.policy.other).toBe('deny');
     const food = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'request-food' });
     expect(await submitResponse(env, 'bob', {
       conversationId: food.conversationId, decision: 'respond', preferenceOption: 'thai', idempotencyKey: 'response-food',

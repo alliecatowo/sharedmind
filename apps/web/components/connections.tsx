@@ -271,9 +271,8 @@ export function Connections() {
             <div className="workspace-permission-note">
               <ShieldCheck size={18} className="shrink-0 mt-1" />
               <span>
-                New connections require review for ordinary preferences; other
-                topics are denied by default. You can adjust ordinary topics
-                after connecting.
+                New connections ask you to review replies on every topic.
+                Each person chooses their own sharing settings.
               </span>
             </div>
           </aside>
@@ -326,11 +325,17 @@ export function PolicyEditor({
   return (
     <div className="space-y-5 workspace-policy">
       <div>
+        <Button type="button" variant="outline" onClick={() => setPolicy({
+          food: "approval", hobbies: "approval", entertainment: "approval", other: "approval",
+        })}>
+          Review every reply
+        </Button>
+        <p className="my-2 text-sm text-muted-foreground">Choose which replies from your assistant need your approval before they reach @{connection.handle}.</p>
         {Object.entries({
+          other: "General messages",
           food: "Food preferences",
           hobbies: "Hobbies & interests",
           entertainment: "Entertainment",
-          other: "Other personal topics",
         }).map(([key, label]) => (
           <div key={key} className="policy-row">
             <Label htmlFor={`policy-${key}`} className="text-sm">

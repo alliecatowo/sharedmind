@@ -148,7 +148,7 @@ test("authenticated synthetic workflow renders and approvals submit exact decisi
   await page.getByRole("button", { name: "Permissions", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(
-    page.getByRole("dialog").getByText("Other personal topics"),
+    page.getByRole("dialog").getByText("General messages"),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await page.goto("/approvals/");

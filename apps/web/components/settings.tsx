@@ -52,7 +52,7 @@ export function Permissions() {
           <CardHeader>
             <CardTitle>Outgoing disclosure permissions</CardTitle>
             <CardDescription>
-              New connections start with conservative defaults.
+              New connections ask you to review replies on all topics, including general messages.
             </CardDescription>
           </CardHeader>
           <CardContent>

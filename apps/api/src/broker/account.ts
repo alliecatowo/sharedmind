@@ -266,6 +266,14 @@ export async function acceptInvitation(env: BrokerEnv, userId: string, code: str
       SELECT ?1, min(issuer_user_id, ?2), max(issuer_user_id, ?2), 'active', ?3 FROM invitations
       WHERE code_hash = ?4 AND accepted_by_user_id = ?2 AND connection_id IS NULL
     `).bind(id, userId, now, codeHash),
+    // Seed both directions only for the connection that this acceptance just created.
+    // A repeated invitation must preserve each owner's existing disclosure choices.
+    env.DB.prepare(`
+      INSERT INTO connection_policies(connection_id,owner_user_id,food,hobbies,entertainment,other,updated_at)
+      SELECT c.id, a.user_id, 'approval', 'approval', 'approval', 'approval', ?2
+      FROM connections c JOIN agents a ON a.user_id IN (c.user_a_id,c.user_b_id)
+      WHERE c.id=?1
+    `).bind(id, now),
     env.DB.prepare(`
       UPDATE invitations AS i SET connection_id = (
         SELECT id FROM connections WHERE state = 'active'
