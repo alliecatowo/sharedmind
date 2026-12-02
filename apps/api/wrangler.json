@@ -3,9 +3,7 @@
   "account_id": "b5a5597b0747d132aa369ff7e5739966",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-20",
-  "compatibility_flags": [
-    "nodejs_compat"
-  ],
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
   "assets": {
@@ -60,9 +58,7 @@
     }
   ],
   "triggers": {
-    "crons": [
-      "*/5 * * * *"
-    ]
+    "crons": ["*/5 * * * *"]
   },
   "env": {
     "staging": {
@@ -113,9 +109,7 @@
         }
       ],
       "triggers": {
-        "crons": [
-          "*/5 * * * *"
-        ]
+        "crons": ["* * * * *"]
       },
       "durable_objects": {
         "bindings": [
@@ -128,9 +122,7 @@
       "migrations": [
         {
           "tag": "v1",
-          "new_sqlite_classes": [
-            "WebhookTransportContainer"
-          ]
+          "new_sqlite_classes": ["WebhookTransportContainer"]
         }
       ],
       "containers": [
@@ -191,9 +183,7 @@
         }
       ],
       "triggers": {
-        "crons": [
-          "*/5 * * * *"
-        ]
+        "crons": ["* * * * *"]
       },
       "durable_objects": {
         "bindings": [
@@ -206,9 +196,7 @@
       "migrations": [
         {
           "tag": "v1",
-          "new_sqlite_classes": [
-            "WebhookTransportContainer"
-          ]
+          "new_sqlite_classes": ["WebhookTransportContainer"]
         }
       ],
       "containers": [

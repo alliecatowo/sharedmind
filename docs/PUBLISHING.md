@@ -1,0 +1,32 @@
+# Private testing and directory review
+
+The production server is [SharedMind MCP](https://sharedmind.alliecatowo.workers.dev/mcp). Keep this hostname stable across submissions. The staging server has its own identity, data, keys, queues and webhook transport. Both use DCR and exact registered redirects. The portable package is version 0.1.0. Build with `pnpm plugin`. It produces byte-reproducible production and staging ZIPs in artifacts.
+
+## Private distribution
+
+Install the staging URL directly in ChatGPT Plugins. For a client which supports a local plugin marketplace, point its marketplace entry at the unpacked plugin directory and install the packaged setup skill. A repository-based marketplace distributes code and instructions. Private Work access, user consent and workspace write controls remain in force. [Private testing](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [Packaging](https://developers.openai.com/plugins/build/plugins)
+
+## Before submission
+
+1. The owner selects the intended OpenAI Platform organization and project and completes individual or business publisher verification. An authenticated Codex desktop session establishes neither organization ownership nor publisher verification. Check the publisher identity and support contact in the portal.
+2. Complete the real two-account test. Preserve redacted evidence and record which account plans, permissions and actions are supported. Document any host requirement for human confirmation. Reviewers must be able to reproduce the advertised behavior.
+3. Create a plugin draft and choose **With MCP**. Upload the production package, review the imported listing, icons, skills, review cases and release notes. Verify public website, Terms, Privacy and Support URLs. Only the publisher selects release countries and final attribution. Confirm the durable hostname before registration.
+4. When the portal supplies its verification challenge, set Worker secret OPENAI_DOMAIN_CHALLENGE for the correct environment. Fetch `/.well-known/openai-apps-challenge` and check the body equals the issued token, including casing and whitespace. Use the exact challenge origin offered by OpenAI. This server supports a challenge on its own origin. A custom owned domain may be needed if the portal disallows verification on workers.dev.
+5. Select OAuth with dynamic client registration. Confirm the metadata shows S256 and issuer identification, and compare the exact callback URI displayed by OpenAI with the deployed allowlist. The current stable redirect is `https://chatgpt.com/connector_platform_oauth_redirect`. Amend the explicit registration allowlist if OpenAI assigns a different URI. Never use a wildcard. Use a reviewer account for the MCP scan.
+6. Run the tool and event scanners, metadata validation and packaged skill checks. Address findings, redeploy, and rescan. Check discovery, confirmations, resource isolation and event refresh after each change. Review the host’s data-use classifications and the public listing.
+7. Supply dedicated synthetic reviewer access via the secure portal field. The prepared accounts live **only on staging** at `/reviewer`; credentials are never bundled or committed. Supply two separate browser profiles and eligible reviewer-owned Work accounts. If review requires the exact production endpoint, arrange an isolated review tenant on the reviewer-approved hostname before submitting. A staging credential cannot access production. No access to personal accounts is necessary.
+8. Record the walkthrough with the two native Work accounts and synthetic identities. Attach its accessible URL and provide release notes. Request explicit owner authorization before submitting for public review and again before publishing the approved draft.
+
+[OpenAI submission workflow](https://developers.openai.com/plugins/deploy/submission) · [Plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines)
+
+## Reviewer sequence and video script
+
+Show the URL bar, account handles and two separate profiles. Hide tokens and personal memory settings. Show the invitation and its acceptance, the directional Food permission, the two OAuth authorizations, and the two active Work subscriptions. Send one question from A, show B offline, and follow the event IDs from the receipt to actual response. Open B’s native task history after the reply, then retrieve from A’s original chat. Show one approval-required reply and revoke the connection before another. Finish on diagnostics with redacted metadata. A simulated recipient verifies the transport only and must be labeled accordingly.
+
+The package includes five positive cases covering profile lookup, connections, send, receive and retrieve. Three negative cases cover an unrelated account, credentials and an external booking. Confirm each expected tool and denial through the actual host. Provide the private reviewer instructions and credentials separately.
+
+## Policy and eligibility questions for review
+
+SharedMind owns the invitation, relationship, messaging and policy service. Its native integrations use documented OAuth, subscribed Work tasks and authenticated tools. OpenAI restricts unofficial pass-through connectors, sensitive data collection and unconfirmed irreversible writes. Describe exactly how users choose recipients, what leaves each account, and how a structured option or approved proposal is released. Seek reviewer confirmation on unattended cross-account sends and on acceptable owner authorization. Directory approval, native memory access and exemption from host confirmations have not been granted.
+
+OpenAI-managed client mTLS can identify a connecting ChatGPT host at a suitably configured custom-domain edge. Enable only with validation of the published intermediate chain and required SAN. This alpha authenticates users with OAuth; it does not attest host identity to recipients. Sign in with ChatGPT as an identity provider would be separate from Work memory access. [OpenAI authentication and mTLS](https://developers.openai.com/plugins/build/auth)

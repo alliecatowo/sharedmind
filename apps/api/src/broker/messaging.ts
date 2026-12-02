@@ -1,0 +1,508 @@
+import { z } from 'zod';
+import { enqueueEvent, getEventStatus } from '../events/delivery';
+import {
+  approvedQuestions, assertShareable, BrokerError, declineAnswer, preferenceChoices, setupAnswer, setupQuestion,
+  type approval, type approvalDecision, type detail, type humanRequestInput, type message, type receipt, type requestInput,
+  type responseInput, type summary, type topic,
+} from './contracts';
+import { decrypt, encrypt, fingerprint } from './crypto';
+import { activeRelationship, audit, currentPolicy, date, openStates, replyStates, requireRecord, seconds, type BrokerEnv } from './db';
+
+type Topic = z.infer<typeof topic>;
+type Summary = z.infer<typeof summary>;
+type Receipt = z.infer<typeof receipt>;
+type Message = z.infer<typeof message>;
+type Approval = z.infer<typeof approval>;
+type State = Summary['state'];
+type PolicyMode = 'auto' | 'approval' | 'deny';
+type ResponseInput = z.infer<typeof responseInput>;
+type RequestInput = z.infer<typeof requestInput> | z.infer<typeof humanRequestInput>;
+
+const canReadContent = `(
+  ${activeRelationship} AND (c.expires_at > ?1 OR c.state IN ('responded', 'declined'))
+  AND c.state NOT IN ('cancelled', 'expired')
+)`;
+const conversationSelect = `
+  SELECT c.*, a.id AS peer_agent_id, a.handle AS peer_handle, a.display_name AS peer_display_name,
+    ${currentPolicy} AS policy_mode
+  FROM conversations c
+  JOIN agents a ON a.user_id = CASE WHEN c.requester_user_id = ?2 THEN c.recipient_user_id ELSE c.requester_user_id END
+  WHERE ?2 IN (c.requester_user_id, c.recipient_user_id) AND c.retention_at > ?1
+`;
+
+type ConversationRow = {
+  id: string;
+  connection_id: string | null;
+  requester_user_id: string;
+  recipient_user_id: string;
+  kind: 'exchange' | 'setup';
+  setup_grant_id: string | null;
+  request_format: Summary['requestFormat'];
+  topic: Topic;
+  state: State;
+  request_key: string;
+  request_fingerprint: string;
+  response_key: string | null;
+  response_fingerprint: string | null;
+  response_operation_id: string | null;
+  expires_at: number;
+  created_at: number;
+  updated_at: number;
+  peer_agent_id: string;
+  peer_handle: string;
+  peer_display_name: string;
+  policy_mode: PolicyMode;
+};
+
+type MessageRow = {
+  id: string;
+  conversation_id: string;
+  kind: Message['kind'];
+  sender_user_id: string;
+  ciphertext: string;
+  created_at: number;
+};
+
+function stateAt(row: Pick<ConversationRow, 'state' | 'expires_at'>, now: number): State {
+  const terminal = ['responded', 'declined', 'cancelled', 'expired'];
+  return row.expires_at <= now && !terminal.includes(row.state) ? 'expired' : row.state;
+}
+
+function presentConversation(row: ConversationRow, userId: string, now: number): Summary {
+  return {
+    id: row.id,
+    connectionId: row.connection_id,
+    topic: row.topic,
+    state: stateAt(row, now),
+    requestFormat: row.request_format,
+    direction: row.kind === 'setup' ? 'setup' : row.requester_user_id === userId ? 'outgoing' : 'incoming',
+    peer: { agentId: row.peer_agent_id, handle: row.peer_handle, displayName: row.peer_display_name },
+    createdAt: date(row.created_at),
+    updatedAt: date(row.updated_at),
+    expiresAt: date(row.expires_at),
+  };
+}
+
+function getConversationRow(env: BrokerEnv, userId: string, id: string, now = seconds()) {
+  return env.DB.prepare(`${conversationSelect} AND c.id = ?3`).bind(now, userId, id).first<ConversationRow>();
+}
+
+async function presentMessage(env: BrokerEnv, row: MessageRow): Promise<Message> {
+  return {
+    id: row.id,
+    kind: row.kind,
+    text: await decrypt(env.CONTENT_KEY, row.id, row.ciphertext),
+    senderUserId: row.sender_user_id,
+    createdAt: date(row.created_at),
+  };
+}
+
+export async function listConversations(env: BrokerEnv, userId: string) {
+  const now = seconds();
+  const rows = await env.DB.prepare(`${conversationSelect} ORDER BY c.created_at DESC, c.id LIMIT 100`)
+    .bind(now, userId).all<ConversationRow>();
+  return rows.results.map((row) => presentConversation(row, userId, now));
+}
+
+export async function getConversation(env: BrokerEnv, userId: string, conversationId: string): Promise<z.infer<typeof detail>> {
+  const now = seconds();
+  const row = requireRecord(await getConversationRow(env, userId, conversationId, now), 'Conversation');
+  const rows = await env.DB.prepare(`
+    SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    WHERE c.id = ?3 AND c.retention_at > ?1 AND ?2 IN (c.requester_user_id, c.recipient_user_id) AND ${canReadContent}
+    ORDER BY CASE WHEN m.kind = 'request' THEN 0 ELSE 1 END
+  `).bind(now, userId, conversationId).all<MessageRow>();
+  const messages = await Promise.all(rows.results.map((message) => presentMessage(env, message)));
+  const authorized = !messages.length || await env.DB.prepare(`
+    SELECT 1 FROM conversations c WHERE c.id = ?3 AND c.retention_at > ?1
+      AND ?2 IN (c.requester_user_id, c.recipient_user_id) AND ${canReadContent}
+  `).bind(seconds(), userId, conversationId).first();
+  return { ...presentConversation(row, userId, now), messages: authorized ? messages : [] };
+}
+
+export async function getMessage(env: BrokerEnv, userId: string, messageId: string) {
+  const now = seconds();
+  const row = requireRecord(await env.DB.prepare(`
+    SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    WHERE m.id = ?3 AND c.retention_at > ?1 AND ?2 IN (c.requester_user_id, c.recipient_user_id) AND ${canReadContent}
+  `).bind(now, userId, messageId).first<MessageRow>(), 'Message');
+  const message = await presentMessage(env, row);
+  const conversation = requireRecord(await env.DB.prepare(`
+    ${conversationSelect} AND c.id = ?3 AND ${canReadContent}
+  `).bind(seconds(), userId, row.conversation_id).first<ConversationRow>(), 'Message');
+  return { message, conversation: presentConversation(conversation, userId, now), kind: conversation.kind };
+}
+
+export async function listInbox(env: BrokerEnv, userId: string) {
+  const now = seconds();
+  const rows = await env.DB.prepare(`
+    SELECT m.id AS message_id, m.kind AS message_kind, c.*, a.id AS peer_agent_id,
+      a.handle AS peer_handle, a.display_name AS peer_display_name
+    FROM messages m
+    JOIN conversations c ON c.id = m.conversation_id
+    JOIN agents a ON a.user_id = m.sender_user_id
+    WHERE c.retention_at > ?1 AND ${activeRelationship} AND (
+      (m.kind = 'request' AND c.recipient_user_id = ?2 AND c.expires_at > ?1 AND c.state IN ${replyStates}) OR
+      (m.kind = 'response' AND c.requester_user_id = ?2 AND c.kind = 'exchange' AND c.state IN ('responded', 'declined'))
+    )
+    ORDER BY CASE WHEN m.kind = 'request' THEN 0 ELSE 1 END, m.created_at DESC, m.id LIMIT 50
+  `).bind(now, userId).all<ConversationRow & { message_id: string; message_kind: Message['kind'] }>();
+  return rows.results.map((row) => ({
+    messageId: row.message_id, kind: row.message_kind, conversation: presentConversation(row, userId, now),
+  }));
+}
+
+async function receiptFor(env: BrokerEnv, id: string, kind: Message['kind']): Promise<Receipt> {
+  const row = requireRecord(await env.DB.prepare(`
+    SELECT c.id, c.state, c.expires_at, m.id AS message_id FROM conversations c
+    LEFT JOIN messages m ON m.conversation_id = c.id AND m.kind = ? WHERE c.id = ?
+  `).bind(kind, id).first<Pick<ConversationRow, 'id' | 'state' | 'expires_at'> & { message_id: string | null }>(), 'Conversation');
+  return { conversationId: row.id, messageId: row.message_id, state: stateAt(row, seconds()), expiresAt: date(row.expires_at) };
+}
+
+async function requestRetry(env: BrokerEnv, userId: string, key: string, contentHash: string) {
+  const row = await env.DB.prepare(`
+    SELECT c.id, c.request_fingerprint,
+      c.retention_at > ?3 AND ${activeRelationship} AS allowed
+    FROM conversations c WHERE c.requester_user_id = ?1 AND c.request_key = ?2
+  `).bind(userId, key, seconds()).first<{ id: string; request_fingerprint: string; allowed: 0 | 1 }>();
+  if (!row) return null;
+  if (row.request_fingerprint !== contentHash) throw new BrokerError(409, 'idempotency_conflict', 'The idempotency key belongs to a different request.');
+  if (!row.allowed) throw new BrokerError(409, 'conversation_unavailable', 'This exchange is no longer available.');
+  return receiptFor(env, row.id, 'request');
+}
+
+function outbox(env: BrokerEnv, id: string, event: 'message.received' | 'response.received', recipient: 'requester_user_id' | 'recipient_user_id', messageId: string, now: number) {
+  return env.DB.prepare(`
+    INSERT INTO outbox_events (id, event_type, recipient_user_id, conversation_id, message_id, created_at)
+    SELECT ?1, ?2, c.${recipient}, c.id, m.id, ?4
+    FROM messages m JOIN conversations c ON c.id = m.conversation_id
+    WHERE m.id = ?3 AND c.kind = 'exchange'
+  `).bind(id, event, messageId, now);
+}
+
+async function dispatch(env: BrokerEnv, id: string) {
+  try {
+    await enqueueEvent(env, id);
+  } catch {
+    // The committed event remains in D1 for scheduled recovery.
+  }
+}
+
+export async function sendRequest(env: BrokerEnv, userId: string, input: RequestInput) {
+  const requestFormat = 'question' in input ? 'custom' : 'standard';
+  const question = 'question' in input ? input.question : approvedQuestions[input.topic];
+  assertShareable(question);
+  const requestHash = await fingerprint(env.CONTENT_KEY, ['exchange', input.agentId, input.topic, requestFormat, question]);
+  const retry = await requestRetry(env, userId, input.idempotencyKey, requestHash);
+  if (retry) return retry;
+
+  const now = seconds();
+  const id = crypto.randomUUID();
+  const messageId = crypto.randomUUID();
+  const eventId = crypto.randomUUID();
+  const ciphertext = await encrypt(env.CONTENT_KEY, messageId, question);
+  const target = await env.DB.prepare(`
+    SELECT k.id AS connection_id, peer.user_id AS peer_user_id
+    FROM agents peer JOIN connections k
+      ON ((k.user_a_id = ?1 AND k.user_b_id = peer.user_id) OR (k.user_b_id = ?1 AND k.user_a_id = peer.user_id))
+    WHERE peer.id = ?2 AND k.state = 'active'
+  `).bind(userId, input.agentId).first<{ connection_id: string; peer_user_id: string }>();
+  if (!target) throw new BrokerError(404, 'connection_unavailable', 'An active connection is required to contact this agent.');
+  const result = await env.DB.batch([
+    env.DB.prepare(`
+      INSERT INTO conversations (
+        id, connection_id, requester_user_id, recipient_user_id, kind, request_format, topic, state,
+        request_key, request_fingerprint, created_at, updated_at, expires_at, retention_at
+      )
+      SELECT ?1, k.id, sender.user_id, receiver.user_id, 'exchange', ?5, ?6, 'queued',
+        ?7, ?8, ?9, ?9, ?9 + 86400, ?9 + min(sender.retention_days, receiver.retention_days) * 86400
+      FROM connections k JOIN agents sender ON sender.user_id = ?2 JOIN agents receiver ON receiver.user_id = ?3
+      WHERE k.id = ?4 AND k.state = 'active' AND (
+          (k.user_a_id = sender.user_id AND k.user_b_id = receiver.user_id) OR
+          (k.user_b_id = sender.user_id AND k.user_a_id = receiver.user_id))
+        AND (SELECT count(*) FROM conversations WHERE requester_user_id = ?2 AND kind = 'exchange' AND created_at > ?9 - 3600) < 6
+        AND (SELECT count(*) FROM conversations WHERE requester_user_id = ?2 AND kind = 'exchange' AND created_at > ?9 - 86400) < 30
+        AND (SELECT count(*) FROM conversations WHERE recipient_user_id = ?3 AND kind = 'exchange' AND created_at > ?9 - 3600) < 10
+        AND (SELECT count(*) FROM conversations WHERE recipient_user_id = ?3 AND kind = 'exchange' AND created_at > ?9 - 86400) < 40
+        AND (SELECT count(*) FROM conversations WHERE created_at > ?9 - 86400 AND (
+          (requester_user_id = ?2 AND recipient_user_id = ?3) OR (requester_user_id = ?3 AND recipient_user_id = ?2))) < 10
+        AND (SELECT count(*) FROM conversations WHERE requester_user_id = ?2 AND kind = 'exchange'
+          AND expires_at > ?9 AND state IN ${openStates}) < 5
+      ON CONFLICT(requester_user_id, request_key) DO NOTHING
+    `).bind(id, userId, target.peer_user_id, target.connection_id, requestFormat, input.topic, input.idempotencyKey, requestHash, now),
+    env.DB.prepare(`
+      INSERT INTO messages (id, conversation_id, sender_user_id, kind, ciphertext, created_at)
+      SELECT ?1, id, requester_user_id, 'request', ?2, ?3 FROM conversations WHERE id = ?4
+    `).bind(messageId, ciphertext, now, id),
+    outbox(env, eventId, 'message.received', 'recipient_user_id', messageId, now),
+    audit(env, userId, 'message.sent', id, now),
+  ]);
+  if (!result[0]?.meta.changes) {
+    const duplicate = await requestRetry(env, userId, input.idempotencyKey, requestHash);
+    if (duplicate) return duplicate;
+    const stillActive = await env.DB.prepare('SELECT 1 FROM connections WHERE id = ? AND state = \'active\'')
+      .bind(target.connection_id).first();
+    if (!stillActive) throw new BrokerError(409, 'connection_revoked', 'This connection has been revoked.');
+    throw new BrokerError(429, 'message_limit', 'A sending or receiving message limit was reached. Try again later.');
+  }
+  await dispatch(env, eventId);
+  return receiptFor(env, id, 'request');
+}
+
+export async function sendSetupTest(env: BrokerEnv, userId: string, key: string) {
+  const requestHash = await fingerprint(env.CONTENT_KEY, ['setup']);
+  const retry = await requestRetry(env, userId, key, requestHash);
+  if (retry) return retry;
+  const { setupSubscriptionActive } = await getEventStatus(env, userId);
+  if (!setupSubscriptionActive) throw new BrokerError(409, 'subscription_required', 'Subscribe to account-wide incoming message events in ChatGPT first.');
+  const now = seconds();
+  const id = crypto.randomUUID();
+  const messageId = crypto.randomUUID();
+  const eventId = crypto.randomUUID();
+  const ciphertext = await encrypt(env.CONTENT_KEY, messageId, setupQuestion);
+  const result = await env.DB.batch([
+    env.DB.prepare(`
+      INSERT INTO conversations (
+        id, requester_user_id, recipient_user_id, kind, request_format, setup_grant_id, topic, state,
+        request_key, request_fingerprint, created_at, updated_at, expires_at, retention_at
+      )
+      SELECT ?1, a.user_id, a.user_id, 'setup', 'standard', b.generation, 'other', 'queued',
+        ?3, ?4, ?5, ?5, ?5 + 900, ?5 + a.retention_days * 86400
+      FROM agents a JOIN oauth_binding b ON a.user_id = b.user_id WHERE a.user_id = ?2 AND b.expires_at > ?5
+        AND (SELECT count(*) FROM conversations WHERE requester_user_id = ?2 AND kind = 'setup'
+          AND created_at > ?5 - 3600) < 3
+        AND NOT EXISTS (SELECT 1 FROM conversations WHERE requester_user_id = ?2 AND kind = 'setup'
+          AND setup_grant_id = b.generation AND expires_at > ?5 AND state IN ${openStates})
+      ON CONFLICT(requester_user_id, request_key) DO NOTHING
+    `).bind(id, userId, key, requestHash, now),
+    env.DB.prepare(`
+      INSERT INTO messages (id, conversation_id, sender_user_id, kind, ciphertext, created_at)
+      SELECT ?1, id, requester_user_id, 'request', ?2, ?3 FROM conversations WHERE id = ?4
+    `).bind(messageId, ciphertext, now, id),
+    env.DB.prepare(`
+      INSERT INTO outbox_events (id, event_type, recipient_user_id, conversation_id, message_id, created_at)
+      SELECT ?1, 'message.received', sender_user_id, conversation_id, id, ?3 FROM messages WHERE id = ?2
+    `).bind(eventId, messageId, now),
+    audit(env, userId, 'setup_test.sent', id, now),
+  ]);
+  if (!result[0]?.meta.changes) {
+    const duplicate = await requestRetry(env, userId, key, requestHash);
+    if (duplicate) return duplicate;
+    throw new BrokerError(409, 'setup_test_unavailable', 'Reconnect ChatGPT or wait for your current setup test to finish.');
+  }
+  await dispatch(env, eventId);
+  return receiptFor(env, id, 'request');
+}
+
+async function responseTarget(env: BrokerEnv, userId: string, id: string) {
+  return requireRecord(await env.DB.prepare(`
+    ${conversationSelect} AND c.id = ?3 AND c.recipient_user_id = ?2 AND ${canReadContent}
+  `).bind(seconds(), userId, id).first<ConversationRow>(), 'Conversation');
+}
+
+async function responseRetry(env: BrokerEnv, row: ConversationRow, input: ResponseInput, contentHash: string) {
+  if (!row.response_key) return null;
+  if (row.response_key !== input.idempotencyKey) {
+    throw new BrokerError(409, 'response_already_submitted', 'A response has already been submitted for this exchange.');
+  }
+  if (row.response_fingerprint !== contentHash) {
+    throw new BrokerError(409, 'idempotency_conflict', 'The idempotency key belongs to a different response.');
+  }
+  return receiptFor(env, row.id, 'response');
+}
+
+function responseContent(row: ConversationRow, input: ResponseInput): { text: string; nextState: State; policy: PolicyMode | null } {
+  const hasProposedContent = Boolean(input.answer || input.preferenceOption);
+  if (input.decision !== 'respond' && hasProposedContent) {
+    throw new BrokerError(400, 'invalid_response', 'Omit both answer and preference option when declining or confirming setup.');
+  }
+  if (row.kind === 'setup') {
+    if (input.decision !== 'confirm_setup') throw new BrokerError(400, 'invalid_response', 'Use the setup confirmation decision for this test.');
+    return { text: setupAnswer, nextState: 'responded', policy: null };
+  }
+  if (input.decision === 'confirm_setup') throw new BrokerError(400, 'invalid_response', 'Only a setup test accepts confirmation.');
+  if (input.decision === 'decline') return { text: declineAnswer, nextState: 'declined', policy: null };
+  if (!hasProposedContent || (input.answer && input.preferenceOption)) {
+    throw new BrokerError(400, 'invalid_response', 'Choose one preference option or provide one proposed answer.');
+  }
+  if (row.policy_mode === 'deny') throw new BrokerError(403, 'policy_denied', 'The owner’s policy denies disclosures on this topic. Decline the request.');
+  if (input.preferenceOption) {
+    const choices: readonly string[] = row.topic === 'other' ? [] : preferenceChoices[row.topic];
+    if (!choices.includes(input.preferenceOption)) throw new BrokerError(400, 'invalid_preference', 'Choose an option matching the request topic.');
+    return {
+      text: `One suggestion based on established preferences is ${input.preferenceOption}.`,
+      nextState: row.policy_mode === 'auto' && row.request_format === 'standard' ? 'responded' : 'awaiting_approval',
+      policy: row.policy_mode,
+    };
+  }
+  if (!input.answer) throw new BrokerError(400, 'invalid_response', 'Provide the proposed reply for the owner to approve.');
+  assertShareable(input.answer);
+  return { text: input.answer, nextState: 'awaiting_approval', policy: row.policy_mode };
+}
+
+export async function submitResponse(env: BrokerEnv, userId: string, input: ResponseInput) {
+  const row = await responseTarget(env, userId, input.conversationId);
+  const contentHash = await fingerprint(env.CONTENT_KEY, [
+    input.conversationId, input.decision, input.preferenceOption ?? null, input.answer ?? null,
+  ]);
+  const retry = await responseRetry(env, row, input, contentHash);
+  if (retry) return retry;
+  const { text, nextState, policy } = responseContent(row, input);
+  const now = seconds();
+  const operationId = crypto.randomUUID();
+  const eventId = crypto.randomUUID();
+  const ciphertext = await encrypt(env.CONTENT_KEY, operationId, text);
+  const update = env.DB.prepare(`
+    UPDATE conversations AS c SET state = ?1, response_operation_id = ?2, response_key = ?3,
+      response_fingerprint = ?4, updated_at = ?5
+    WHERE c.id = ?6 AND c.recipient_user_id = ?7 AND c.expires_at > ?5 AND c.retention_at > ?5
+      AND c.state IN ${replyStates} AND c.response_key IS NULL AND ${activeRelationship}
+      AND (?8 IS NULL OR ${currentPolicy} = ?8)
+      AND (c.kind <> 'setup' OR EXISTS (SELECT 1 FROM oauth_binding b
+        WHERE b.user_id = ?7 AND b.generation = c.setup_grant_id AND b.expires_at > ?5))
+  `).bind(nextState, operationId, input.idempotencyKey, contentHash, now, row.id, userId, policy);
+  const effect = nextState === 'awaiting_approval'
+    ? env.DB.prepare(`
+      INSERT INTO approvals (id, conversation_id, owner_user_id, proposed_ciphertext, state, created_at)
+      SELECT ?1, id, recipient_user_id, ?2, 'pending', ?3 FROM conversations WHERE id = ?4 AND response_operation_id = ?1
+    `).bind(operationId, ciphertext, now, row.id)
+    : env.DB.prepare(`
+      INSERT INTO messages (id, conversation_id, sender_user_id, kind, ciphertext, created_at)
+      SELECT ?1, id, recipient_user_id, 'response', ?2, ?3 FROM conversations WHERE id = ?4 AND response_operation_id = ?1
+    `).bind(operationId, ciphertext, now, row.id);
+  const action = row.kind === 'setup' ? 'setup_test.confirmed' : nextState === 'awaiting_approval' ? 'approval.requested' : `response.${nextState}`;
+  const statements = [update, effect, audit(env, userId, action, row.id, now)];
+  const needsEvent = nextState !== 'awaiting_approval' && row.kind === 'exchange';
+  if (needsEvent) statements.push(outbox(env, eventId, 'response.received', 'requester_user_id', operationId, now));
+  const [write] = await env.DB.batch(statements);
+  if (!write?.meta.changes) {
+    const refreshed = await responseTarget(env, userId, row.id);
+    const duplicate = await responseRetry(env, refreshed, input, contentHash);
+    if (duplicate) return duplicate;
+    if (refreshed.policy_mode !== row.policy_mode) throw new BrokerError(409, 'policy_changed', 'The disclosure policy changed. Review it before retrying.');
+    throw new BrokerError(409, 'conversation_unavailable', 'This exchange is no longer accepting replies.');
+  }
+  if (needsEvent) await dispatch(env, eventId);
+  return receiptFor(env, row.id, 'response');
+}
+
+type ApprovalRow = {
+  id: string;
+  conversation_id: string;
+  proposed_ciphertext: string | null;
+  state: 'pending' | 'approved' | 'denied' | 'expired' | 'cancelled';
+  created_at: number;
+  expires_at: number;
+  topic: Topic;
+};
+const approvalSelect = `
+  SELECT a.*, c.expires_at, c.topic
+  FROM approvals a JOIN conversations c ON c.id = a.conversation_id
+  WHERE a.owner_user_id = ?2 AND c.recipient_user_id = ?2 AND c.retention_at > ?1 AND ${activeRelationship}
+`;
+
+export async function listApprovals(env: BrokerEnv, userId: string): Promise<Approval[]> {
+  const pending = `
+    ${approvalSelect} AND a.state = 'pending' AND c.state = 'awaiting_approval' AND c.expires_at > ?1
+    ORDER BY a.created_at DESC, a.id LIMIT 50
+  `;
+  const rows = await env.DB.prepare(pending).bind(seconds(), userId).all<ApprovalRow>();
+  if (!rows.results.length) return [];
+  const proposals = await Promise.all(rows.results.map(async (row) => ({
+    id: row.id,
+    conversationId: row.conversation_id,
+    topic: row.topic,
+    proposedText: await decrypt(env.CONTENT_KEY, row.id, requireRecord(row.proposed_ciphertext, 'Approval')),
+    createdAt: date(row.created_at),
+    expiresAt: date(row.expires_at),
+  })));
+  const current = await env.DB.prepare(pending).bind(seconds(), userId).all<ApprovalRow>();
+  const authorized = new Set(current.results.map(({ id }) => id));
+  return proposals.filter(({ id }) => authorized.has(id));
+}
+
+export async function decideApproval(env: BrokerEnv, userId: string, id: string, decision: z.infer<typeof approvalDecision>['decision']) {
+  const now = seconds();
+  const row = requireRecord(await env.DB.prepare(`${approvalSelect} AND a.id = ?3`).bind(now, userId, id).first<ApprovalRow>(), 'Approval');
+  const approvalState = decision === 'approve' ? 'approved' : 'denied';
+  const settled = row.state === approvalState;
+  if (settled) return receiptFor(env, row.conversation_id, 'response');
+  if (row.state !== 'pending' || row.expires_at <= now) {
+    throw new BrokerError(409, 'approval_unavailable', 'This proposal is no longer awaiting a decision.');
+  }
+  const messageId = crypto.randomUUID();
+  const eventId = crypto.randomUUID();
+  const text = decision === 'approve'
+    ? await decrypt(env.CONTENT_KEY, id, requireRecord(row.proposed_ciphertext, 'Approval'))
+    : declineAnswer;
+  const ciphertext = await encrypt(env.CONTENT_KEY, messageId, text);
+  const nextState = decision === 'approve' ? 'responded' : 'declined';
+  const [write] = await env.DB.batch([
+    env.DB.prepare(`
+      UPDATE conversations AS c SET state = ?1, updated_at = ?2, response_operation_id = ?3
+      WHERE c.id = ?4 AND c.recipient_user_id = ?5 AND c.state = 'awaiting_approval' AND c.expires_at > ?2
+        AND c.retention_at > ?2 AND ${activeRelationship}
+        AND (?1 = 'declined' OR ${currentPolicy} <> 'deny')
+        AND EXISTS (SELECT 1 FROM approvals a WHERE a.id = ?6 AND a.conversation_id = c.id AND a.owner_user_id = ?5 AND a.state = 'pending')
+    `).bind(nextState, now, messageId, row.conversation_id, userId, id),
+    env.DB.prepare(`
+      UPDATE approvals AS a SET state = ?1, proposed_ciphertext = NULL, decided_at = ?2
+      WHERE a.id = ?3 AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = a.conversation_id AND c.response_operation_id = ?4)
+    `).bind(approvalState, now, id, messageId),
+    audit(env, userId, `approval.${approvalState}`, id, now),
+    env.DB.prepare(`
+      INSERT INTO messages (id, conversation_id, sender_user_id, kind, ciphertext, created_at)
+      SELECT ?1, id, recipient_user_id, 'response', ?2, ?3 FROM conversations WHERE id = ?4 AND response_operation_id = ?1
+    `).bind(messageId, ciphertext, now, row.conversation_id),
+    outbox(env, eventId, 'response.received', 'requester_user_id', messageId, now),
+  ]);
+  if (!write?.meta.changes) {
+    const refreshed = await env.DB.prepare(`${approvalSelect} AND a.id = ?3`).bind(seconds(), userId, id).first<ApprovalRow>();
+    if (refreshed?.state === approvalState) return receiptFor(env, row.conversation_id, 'response');
+    throw new BrokerError(409, 'approval_unavailable', 'This proposal is no longer actionable. Review the connection and disclosure policy.');
+  }
+  await dispatch(env, eventId);
+  return receiptFor(env, row.conversation_id, 'response');
+}
+
+export async function cancelConversation(env: BrokerEnv, userId: string, id: string) {
+  const now = seconds();
+  const row = requireRecord(await getConversationRow(env, userId, id, now), 'Conversation');
+  if (row.state === 'cancelled') return getConversation(env, userId, id);
+  const [write] = await env.DB.batch([
+    env.DB.prepare(`
+      UPDATE conversations AS c SET state = 'cancelled', updated_at = ?1
+      WHERE c.id = ?3 AND ?2 IN (c.requester_user_id, c.recipient_user_id) AND c.expires_at > ?1
+        AND c.retention_at > ?1 AND c.state IN ${openStates} AND ${activeRelationship}
+    `).bind(now, userId, id),
+    audit(env, userId, 'conversation.cancelled', id, now),
+    env.DB.prepare(`
+      UPDATE approvals SET state = 'cancelled', proposed_ciphertext = NULL, decided_at = ?1
+      WHERE conversation_id = ?3 AND state = 'pending'
+        AND EXISTS (SELECT 1 FROM conversations WHERE id = ?3 AND ?2 IN (requester_user_id, recipient_user_id) AND state = 'cancelled')
+    `).bind(now, userId, id),
+  ]);
+  const conversation = await getConversation(env, userId, id);
+  if (!write?.meta.changes && conversation.state !== 'cancelled') {
+    throw new BrokerError(409, 'conversation_unavailable', 'This exchange is no longer open.');
+  }
+  return conversation;
+}
+
+export async function maintainBroker(env: BrokerEnv) {
+  const now = seconds();
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE conversations SET state = 'expired', updated_at = ? WHERE expires_at <= ? AND state IN ${openStates}`).bind(now, now),
+    env.DB.prepare(`UPDATE conversations SET state = 'awaiting_response', updated_at = ?
+      WHERE state = 'event_delivered' AND updated_at <= ? AND retention_at > ?`).bind(now, now - 60, now),
+    env.DB.prepare(`
+      UPDATE approvals SET state = 'expired', proposed_ciphertext = NULL, decided_at = ?
+      WHERE state = 'pending' AND conversation_id IN (SELECT id FROM conversations WHERE state = 'expired')
+    `).bind(now),
+    env.DB.prepare('DELETE FROM conversations WHERE retention_at <= ?').bind(now),
+    env.DB.prepare('DELETE FROM invitations WHERE expires_at <= ?').bind(now - 7 * 86_400),
+    env.DB.prepare('DELETE FROM broker_rate_limits WHERE bucket < ?').bind(now - 86_400),
+    env.DB.prepare('DELETE FROM broker_audit WHERE created_at < ?').bind(now - 30 * 86_400),
+  ]);
+}

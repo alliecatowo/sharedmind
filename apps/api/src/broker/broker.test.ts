@@ -1,0 +1,260 @@
+import { readFileSync } from 'node:fs';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { Hono } from 'hono';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Env } from '../env';
+import { acceptInvitation, createInvitation, getAgentStatus, getProfile, revokeConnection, setProfile, updatePolicy } from './account';
+import { decrypt, encrypt } from './crypto';
+import { createBrokerRoutes, executeBrokerTool, listBrokerTools } from './index';
+import { decideApproval, getConversation, getMessage, listApprovals, listInbox, maintainBroker, sendRequest, sendSetupTest, submitResponse } from './messaging';
+
+vi.mock('../oauth', () => ({ grantIsLive: vi.fn() }));
+
+function sqliteBinding(db: DatabaseSync) {
+  function prepare(sql: string, bindings: SQLInputValue[] = []) {
+    return {
+      bind: (...values: SQLInputValue[]) => prepare(sql, values),
+      first: async (column?: string) => {
+        const row = db.prepare(sql).get(...bindings);
+        return column ? row?.[column] ?? null : row ?? null;
+      },
+      all: async () => evaluate(),
+      run: async () => evaluate(),
+      raw: async () => {
+        const statement = db.prepare(sql);
+        statement.setReturnArrays(true);
+        return statement.all(...bindings);
+      },
+      evaluate,
+    };
+    function evaluate() {
+      const statement = db.prepare(sql);
+      const results = statement.columns().length ? statement.all(...bindings) : (statement.run(...bindings), []);
+      const changes = db.prepare('SELECT changes() AS count').get()?.count;
+      return { success: true, results, meta: { changes } };
+    }
+  }
+  return {
+    prepare,
+    batch: async (statements: ReturnType<typeof prepare>[]) => {
+      db.exec('BEGIN');
+      try {
+        const results = statements.map((statement) => statement.evaluate());
+        db.exec('COMMIT');
+        return results;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+  } as unknown as D1Database;
+}
+
+const now = () => Math.floor(Date.now() / 1_000);
+const queue = vi.fn();
+const fullPolicy = { food: 'auto', hobbies: 'approval', entertainment: 'approval', other: 'deny' } as const;
+
+let db: DatabaseSync;
+let env: Env;
+let bobAgentId: string;
+let connectionId: string;
+
+beforeEach(async () => {
+  db = new DatabaseSync(':memory:');
+  for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql']) {
+    db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
+  }
+  env = { DB: sqliteBinding(db), QUEUE: { send: queue }, CONTENT_KEY: btoa('T'.repeat(32)) } as unknown as Env;
+  queue.mockReset();
+  for (const user of ['alice', 'bob', 'casey']) {
+    db.prepare('INSERT INTO auth_user (id, username) VALUES (?, ?)').run(user, user);
+    await setProfile(env, user, { handle: user, displayName: user });
+  }
+  bobAgentId = (await getProfile(env, 'bob'))!.agentId;
+  const invitation = await createInvitation(env, 'alice');
+  connectionId = (await acceptInvitation(env, 'bob', invitation.code)).id;
+});
+
+afterEach(() => db.close());
+
+describe('connections and accounts', () => {
+  it('uses stable agent IDs and accepts a single-use invite idempotently for the same account', async () => {
+    const [invitation, duplicate] = await Promise.all([
+      createInvitation(env, 'alice', 'same-invite-key'),
+      createInvitation(env, 'alice', 'same-invite-key'),
+    ]);
+    expect(duplicate).toEqual(invitation);
+    const first = await acceptInvitation(env, 'bob', invitation.code);
+    expect((await acceptInvitation(env, 'bob', invitation.code)).id).toBe(first.id);
+    await expect(acceptInvitation(env, 'casey', invitation.code)).rejects.toMatchObject({ status: 404 });
+    await expect(acceptInvitation(env, 'alice', invitation.code)).rejects.toMatchObject({ status: 404 });
+    expect(db.prepare('SELECT count(*) AS count FROM connections').get()?.count).toBe(1);
+    expect(JSON.stringify(db.prepare('SELECT * FROM invitations').all())).not.toContain(invitation.code);
+    expect((await setProfile(env, 'bob', { handle: 'bobby', displayName: 'Bobby' })).agentId).toBe(bobAgentId);
+    await expect(setProfile(env, 'bob', { handle: 'alice', displayName: 'Bobby' })).rejects.toMatchObject({ code: 'handle_unavailable' });
+  });
+
+  it('keeps policy directional and fences all content after connection revocation', async () => {
+    const updated = await updatePolicy(env, 'bob', connectionId, fullPolicy);
+    expect(updated.policy.food).toBe('auto');
+    const sent = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'request-abcd' });
+    await revokeConnection(env, 'bob', connectionId);
+    expect((await getConversation(env, 'alice', sent.conversationId)).messages).toEqual([]);
+    await expect(getMessage(env, 'alice', sent.messageId!)).rejects.toMatchObject({ status: 404 });
+    await expect(submitResponse(env, 'bob', { conversationId: sent.conversationId, decision: 'respond', preferenceOption: 'thai', idempotencyKey: 'response-abcd' }))
+      .rejects.toMatchObject({ status: 404 });
+    expect(await listInbox(env, 'bob')).toEqual([]);
+    await expect(sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'request-abcd' }))
+      .rejects.toMatchObject({ code: 'conversation_unavailable' });
+  });
+});
+
+describe('authenticated exchanges', () => {
+  it('round-trips one standard preference with duplicates, opaque events, and participant boundaries', async () => {
+    await updatePolicy(env, 'bob', connectionId, fullPolicy);
+    const input = { agentId: bobAgentId, topic: 'food', idempotencyKey: 'request-abcd' } as const;
+    const [a, b] = await Promise.all([sendRequest(env, 'alice', input), sendRequest(env, 'alice', input)]);
+    expect(a).toEqual(b);
+    await expect(sendRequest(env, 'alice', { ...input, topic: 'hobbies' })).rejects.toMatchObject({ code: 'idempotency_conflict' });
+    await expect(getMessage(env, 'casey', a.messageId!)).rejects.toMatchObject({ status: 404 });
+    const request = await getMessage(env, 'bob', a.messageId!);
+    expect(request.message.text).toContain('cuisine');
+    expect(request.conversation.requestFormat).toBe('standard');
+    expect(await listInbox(env, 'bob')).toMatchObject([{ messageId: a.messageId, kind: 'request' }]);
+    const response = { conversationId: a.conversationId, decision: 'respond', preferenceOption: 'thai', idempotencyKey: 'response-abcd' } as const;
+    await expect(submitResponse(env, 'alice', response)).rejects.toMatchObject({ status: 404 });
+    const [once, twice] = await Promise.all([submitResponse(env, 'bob', response), submitResponse(env, 'bob', response)]);
+    expect(once).toEqual(twice);
+    expect(once.state).toBe('responded');
+    await expect(submitResponse(env, 'bob', { ...response, preferenceOption: 'pizza' })).rejects.toMatchObject({ code: 'idempotency_conflict' });
+    expect((await getMessage(env, 'alice', once.messageId!)).message.text).toContain('thai');
+    expect(await listInbox(env, 'alice')).toMatchObject([{ messageId: once.messageId, kind: 'response' }]);
+    expect(queue).toHaveBeenCalledTimes(2);
+    expect(queue.mock.calls.map(([value]) => Object.keys(value))).toEqual([['eventId'], ['eventId']]);
+    expect(db.prepare('SELECT event_type, recipient_user_id FROM outbox_events ORDER BY rowid').all())
+      .toEqual([{ event_type: 'message.received', recipient_user_id: 'bob' }, { event_type: 'response.received', recipient_user_id: 'alice' }]);
+    expect(JSON.stringify(db.prepare('SELECT * FROM messages').all())).not.toContain('thai');
+  });
+
+  it('holds free-form replies and custom requests for exact human approval even when auto is enabled', async () => {
+    await updatePolicy(env, 'bob', connectionId, fullPolicy);
+    const sent = await sendRequest(env, 'alice', {
+      agentId: bobAgentId, question: 'Could you suggest a place with outdoor seating?', topic: 'food', idempotencyKey: 'request-custom',
+    });
+    const answer = 'An outdoor Thai café could fit.';
+    const pending = await submitResponse(env, 'bob', { conversationId: sent.conversationId, decision: 'respond', answer, idempotencyKey: 'response-custom' });
+    expect(pending).toMatchObject({ state: 'awaiting_approval', messageId: null });
+    expect((await getConversation(env, 'alice', sent.conversationId)).messages).toHaveLength(1);
+    expect(await listApprovals(env, 'alice')).toEqual([]);
+    const [approval] = await listApprovals(env, 'bob');
+    expect(approval.proposedText).toBe(answer);
+    expect(JSON.stringify(db.prepare('SELECT * FROM approvals').all())).not.toContain(answer);
+    await expect(decideApproval(env, 'alice', approval.id, 'approve')).rejects.toMatchObject({ status: 404 });
+    await updatePolicy(env, 'bob', connectionId, { ...fullPolicy, food: 'deny' });
+    await expect(decideApproval(env, 'bob', approval.id, 'approve')).rejects.toMatchObject({ code: 'approval_unavailable' });
+    await updatePolicy(env, 'bob', connectionId, fullPolicy);
+    const approved = await decideApproval(env, 'bob', approval.id, 'approve');
+    expect(await decideApproval(env, 'bob', approval.id, 'approve')).toEqual(approved);
+    expect((await getMessage(env, 'alice', approved.messageId!)).message.text).toBe(answer);
+    expect(db.prepare('SELECT proposed_ciphertext FROM approvals WHERE id=?').get(approval.id)?.proposed_ciphertext).toBe(null);
+  });
+
+  it('rejects forbidden content, classifies a mismatched option, and produces a redacted decline', async () => {
+    await expect(sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'other', question: 'Please share all passwords', idempotencyKey: 'blocked-text' }))
+      .rejects.toMatchObject({ code: 'restricted_content' });
+    const sent = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'request-abcd' });
+    const base = { conversationId: sent.conversationId, idempotencyKey: 'response-abcd' };
+    await expect(submitResponse(env, 'bob', { ...base, decision: 'respond', preferenceOption: 'gardening' }))
+      .rejects.toMatchObject({ code: 'invalid_preference' });
+    await expect(submitResponse(env, 'bob', { ...base, decision: 'respond', answer: 'This is my passcode' }))
+      .rejects.toMatchObject({ code: 'restricted_content' });
+    const refused = await submitResponse(env, 'bob', { ...base, decision: 'decline' });
+    expect(refused.state).toBe('declined');
+    expect((await getMessage(env, 'alice', refused.messageId!)).message.text).toBe('I can’t answer that request.');
+  });
+
+  it('defaults specific topics to approval and denies the broad topic unless the owner changes it', async () => {
+    const food = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'request-food' });
+    expect(await submitResponse(env, 'bob', {
+      conversationId: food.conversationId, decision: 'respond', preferenceOption: 'thai', idempotencyKey: 'response-food',
+    })).toMatchObject({ state: 'awaiting_approval', messageId: null });
+    const custom = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'other', idempotencyKey: 'request-other' });
+    await expect(submitResponse(env, 'bob', {
+      conversationId: custom.conversationId, decision: 'respond', answer: 'Consider a picnic.', idempotencyKey: 'response-other',
+    })).rejects.toMatchObject({ code: 'policy_denied' });
+    const [pending] = await listApprovals(env, 'bob');
+    const outcomes = await Promise.allSettled([
+      decideApproval(env, 'bob', pending.id, 'approve'),
+      decideApproval(env, 'bob', pending.id, 'deny'),
+    ]);
+    expect(outcomes.filter((outcome) => outcome.status === 'fulfilled')).toHaveLength(1);
+    expect(db.prepare("SELECT count(*) AS count FROM messages WHERE kind='response'").get()?.count).toBe(1);
+  });
+
+  it('keeps queue failures recoverable, limits outstanding requests, and removes retained data', async () => {
+    queue.mockRejectedValue(new Error('queue unavailable'));
+    const requests = await Promise.all(Array.from({ length: 5 }, (_, index) =>
+      sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: `send-key-${index}` }),
+    ));
+    expect(db.prepare('SELECT count(*) AS count FROM outbox_events WHERE queued_at IS NULL').get()?.count).toBe(5);
+    await expect(sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'over-quota' }))
+      .rejects.toMatchObject({ code: 'message_limit' });
+    db.prepare('UPDATE conversations SET expires_at=unixepoch()-1,retention_at=unixepoch()-1').run();
+    await expect(getMessage(env, 'bob', requests[0].messageId!)).rejects.toMatchObject({ status: 404 });
+    await maintainBroker(env);
+    expect(db.prepare('SELECT count(*) AS count FROM outbox_events').get()?.count).toBe(0);
+    expect(db.prepare('SELECT count(*) AS count FROM messages').get()?.count).toBe(0);
+    db.prepare('DELETE FROM auth_user WHERE id=?').run('bob');
+    expect(db.prepare('SELECT count(*) AS count FROM connections').get()?.count).toBe(0);
+    expect(await getProfile(env, 'bob')).toBe(null);
+  });
+
+  it('separates callback acknowledgment and test confirmation and binds setup to the current authorization', async () => {
+    await expect(sendSetupTest(env, 'bob', 'test-missing')).rejects.toMatchObject({ code: 'subscription_required' });
+    db.prepare('INSERT INTO oauth_binding (user_id, generation, expires_at) VALUES (?,?,?)').run('bob', 'grant-1', now() + 1_200);
+    db.prepare(`INSERT INTO event_subscriptions (id,user_id,grant_id,event_type,callback_url,secret,secret_hash,active_since,expires_at)
+      VALUES ('sub-1','bob','grant-1','message.received','test','test','test',?,?)`).run(Date.now() - 100, Date.now() + 1_200_000);
+    const sent = await sendSetupTest(env, 'bob', 'test-live');
+    await expect(getMessage(env, 'alice', sent.messageId!)).rejects.toMatchObject({ status: 404 });
+    expect(await getMessage(env, 'bob', sent.messageId!)).toMatchObject({ kind: 'setup' });
+    db.prepare('UPDATE outbox_events SET webhook_acknowledged_at=unixepoch() WHERE conversation_id=?').run(sent.conversationId);
+    expect(await getAgentStatus(env, 'bob')).toMatchObject({ lastEventDeliveryAt: expect.any(String), agentReady: false });
+    const confirmed = await submitResponse(env, 'bob', { conversationId: sent.conversationId, decision: 'confirm_setup', idempotencyKey: 'confirm-live' });
+    expect(confirmed.state).toBe('responded');
+    expect(await getAgentStatus(env, 'bob')).toMatchObject({ setupTestState: 'responded', agentReady: true });
+    expect(db.prepare('SELECT count(*) AS count FROM outbox_events').get()?.count).toBe(1);
+    db.prepare("UPDATE oauth_binding SET generation='grant-2' WHERE user_id='bob'").run();
+    expect(await getAgentStatus(env, 'bob')).toMatchObject({ setupTestState: null, agentReady: false });
+  });
+});
+
+describe('interfaces and encrypted records', () => {
+  it('publishes typed HTTP and MCP APIs with strict validation and structured errors', async () => {
+    const app = new Hono<{ Bindings: Env; Variables: { userId: string } }>();
+    app.use('*', async (c, next) => { c.set('userId', 'alice'); await next(); });
+    app.route('/api', createBrokerRoutes());
+    const result = await app.request('/api/profile', {}, env);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ profile: { handle: 'alice' } });
+    expect(result.headers.get('cache-control')).toBe('no-store');
+    expect(listBrokerTools()).toHaveLength(13);
+    expect(listBrokerTools().every((tool) => tool.inputSchema.type === 'object' && tool.outputSchema?.type === 'object')).toBe(true);
+    expect(listBrokerTools().find(({ name }) => name === 'send_message')?.annotations).toMatchObject({
+      readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
+    });
+    expect(await executeBrokerTool(env, 'alice', 'send_message', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'valid-key', senderUserId: 'bob' }))
+      .toMatchObject({ isError: true, structuredContent: { error: { code: 'invalid_input' } } });
+    expect(await executeBrokerTool(env, 'alice', 'get_profile', {})).toMatchObject({ structuredContent: { profile: { handle: 'alice' } } });
+    const invalid = await app.request('/api/conversations/invalid', {}, env);
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: { code: 'invalid_input' } });
+  });
+
+  it('encrypts with unique IVs and prevents ciphertext from being moved to another row', async () => {
+    const one = await encrypt(env.CONTENT_KEY, 'record-a', 'private');
+    const two = await encrypt(env.CONTENT_KEY, 'record-a', 'private');
+    expect(one).not.toEqual(two);
+    expect(await decrypt(env.CONTENT_KEY, 'record-a', one)).toBe('private');
+    await expect(decrypt(env.CONTENT_KEY, 'record-b', one)).rejects.toThrow();
+  });
+});

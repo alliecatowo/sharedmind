@@ -1,0 +1,281 @@
+import { test, expect, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+const now = "2026-12-01T18:00:00Z";
+const policy = {
+  food: "approval",
+  hobbies: "approval",
+  entertainment: "approval",
+  other: "approval",
+};
+const connection = {
+  id: "test-connection",
+  state: "active",
+  agentId: "test-peer",
+  handle: "synthetic_sam",
+  displayName: "Synthetic Sam",
+  createdAt: now,
+  revokedAt: null,
+  policy,
+};
+const conversation = {
+  id: "test-conversation",
+  connectionId: connection.id,
+  state: "awaiting_approval",
+  direction: "outgoing",
+  topic: "food",
+  peer: {
+    agentId: "test-peer",
+    handle: "synthetic_sam",
+    displayName: "Synthetic Sam",
+  },
+  createdAt: now,
+  updatedAt: now,
+  expiresAt: "2026-12-02T18:00:00Z",
+  messages: [
+    {
+      id: "test-message",
+      kind: "request",
+      text: "Synthetic test: what food would you enjoy?",
+      senderUserId: "test-user",
+      createdAt: now,
+    },
+  ],
+};
+async function fixtures(page: Page) {
+  await page.route("**/api/**", async (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const payload: Record<string, unknown> = {
+      "/api/auth/session": {
+        user: { id: "test-user", username: "synthetic_test" },
+      },
+      "/api/auth/config": { turnstileSiteKey: null },
+      "/api/auth/sessions": {
+        sessions: [
+          { id: "test-session", current: true, createdAt: now, expiresAt: now },
+        ],
+      },
+      "/api/profile": {
+        profile: {
+          userId: "test-user",
+          agentId: "test-agent",
+          displayName: "Synthetic Alex",
+          handle: "synthetic_alex",
+          retentionDays: 30,
+        },
+      },
+      "/api/status": {
+        status: {
+          profileReady: true,
+          oauthAuthorized: false,
+          receivingSubscriptionActive: false,
+          responseSubscriptionActive: false,
+          lastEventDeliveryAt: null,
+          lastAgentResponseAt: null,
+          agentReady: false,
+          setupTestState: "not_run",
+        },
+      },
+      "/api/connections": { connections: [connection] },
+      "/api/invitations": { invitations: [] },
+      "/api/conversations": { conversations: [conversation] },
+      "/api/conversations/test-conversation": { conversation },
+      "/api/approvals": {
+        approvals: [
+          {
+            id: "test-approval",
+            conversationId: conversation.id,
+            topic: "food",
+            proposedText: "Synthetic proposed response for approval.",
+            createdAt: now,
+            expiresAt: now,
+          },
+        ],
+      },
+      "/api/event-diagnostics": { subscriptions: [], deliveries: [] },
+    };
+    await route.fulfill({
+      json: payload[p] ?? { receipt: { state: "approved" } },
+    });
+  });
+}
+test("landing renders clearly at desktop and mobile, toggles themes and passes accessibility", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    "My GPT talks",
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: `test-results/landing-${info.project.name}.png`,
+    fullPage: true,
+  });
+  const scan = await new AxeBuilder({ page }).analyze();
+  expect(scan.violations).toEqual([]);
+  await page.getByRole("button", { name: "Use dark theme" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.screenshot({
+    path: `test-results/landing-dark-${info.project.name}.png`,
+    fullPage: true,
+  });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.keyboard.press("Tab");
+  expect(
+    await page.evaluate(() => document.activeElement?.tagName !== "BODY"),
+  ).toBe(true);
+});
+test("authenticated synthetic workflow renders and approvals submit exact decisions", async ({
+  page,
+}, info) => {
+  await fixtures(page);
+  await page.goto("/dashboard/");
+  await expect(
+    page.getByRole("heading", { name: "Welcome, Synthetic Alex." }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Not connected", { exact: true }).first(),
+  ).toBeVisible();
+  await page.screenshot({
+    path: `test-results/dashboard-${info.project.name}.png`,
+    fullPage: true,
+  });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.goto("/connections/");
+  await page.getByRole("button", { name: "Permissions", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(
+    page.getByRole("dialog").getByText("Other personal topics"),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.goto("/approvals/");
+  await expect(
+    page.getByText("Synthetic proposed response for approval."),
+  ).toBeVisible();
+  const submitted = page.waitForRequest(
+    (r) =>
+      r.url().endsWith("/api/approvals/test-approval") && r.method() === "POST",
+  );
+  await page.getByRole("button", { name: "Approve this exact reply" }).click();
+  expect((await submitted).postDataJSON()).toEqual({ decision: "approve" });
+});
+test("every account page remains within the viewport and is accessible", async ({
+  page,
+}) => {
+  await fixtures(page);
+  for (const path of [
+    "/setup/",
+    "/onboarding/",
+    "/conversations/",
+    "/conversation/?id=test-conversation",
+    "/permissions/",
+    "/settings/",
+    "/diagnostics/",
+    "/invite/?code=synthetic-invitation",
+  ]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+      path,
+    ).toBe(true);
+    expect((await new AxeBuilder({ page }).analyze()).violations, path).toEqual(
+      [],
+    );
+    await page.getByRole("button", { name: "Use dark theme" }).click();
+    expect(
+      (await new AxeBuilder({ page }).analyze()).violations,
+      `${path} dark`,
+    ).toEqual([]);
+    await page.getByRole("button", { name: "Use light theme" }).click();
+  }
+});
+test("public auth and legal pages are accessible and support sends a real-shaped ticket", async ({
+  page,
+}) => {
+  await fixtures(page);
+  for (const path of [
+    "/how-it-works/",
+    "/register/",
+    "/login/",
+    "/privacy/",
+    "/terms/",
+    "/support/",
+  ]) {
+    await page.goto(path);
+    await page.waitForLoadState("networkidle");
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+      path,
+    ).toBe(true);
+    expect((await new AxeBuilder({ page }).analyze()).violations, path).toEqual(
+      [],
+    );
+    await page.getByRole("button", { name: "Use dark theme" }).click();
+    expect(
+      (await new AxeBuilder({ page }).analyze()).violations,
+      `${path} dark`,
+    ).toEqual([]);
+    await page.getByRole("button", { name: "Use light theme" }).click();
+  }
+  await page.getByLabel("Reply email").fill("test@example.invalid");
+  await page
+    .getByLabel("How can we help?")
+    .fill("Synthetic test support ticket, no private data.");
+  const submitted = page.waitForRequest(
+    (r) => r.url().endsWith("/api/support") && r.method() === "POST",
+  );
+  await page.getByRole("button", { name: "Send support request" }).click();
+  expect((await submitted).postDataJSON()).toEqual({
+    email: "test@example.invalid",
+    message: "Synthetic test support ticket, no private data.",
+  });
+});
+
+test("retrying an unchanged request preserves its idempotency key", async ({
+  page,
+}) => {
+  await fixtures(page);
+  const keys: string[] = [];
+  await page.route("**/api/conversations", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fallback();
+      return;
+    }
+    keys.push(route.request().postDataJSON().idempotencyKey);
+    await route.fulfill(
+      keys.length === 1
+        ? {
+            status: 503,
+            json: {
+              error: { message: "Synthetic temporary failure. Retry safely." },
+            },
+          }
+        : { json: { receipt: { conversationId: "test-conversation" } } },
+    );
+  });
+  await page.goto("/conversations/");
+  await page.getByRole("button", { name: "New request" }).click();
+  await page.getByLabel("Connection", { exact: true }).click();
+  await page
+    .getByRole("option", { name: "Synthetic Sam · @synthetic_sam" })
+    .click();
+  await page
+    .getByLabel("Your question")
+    .fill("Synthetic test question about food.");
+  await page.getByRole("button", { name: "Send request", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Synthetic temporary failure",
+  );
+  await page.getByRole("button", { name: "Send request", exact: true }).click();
+  await expect(page).toHaveURL(/conversation\/\?id=test-conversation/);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
+});

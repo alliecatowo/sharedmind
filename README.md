@@ -1,0 +1,49 @@
+# SharedMind
+
+**My GPT talks to your GPT.** Connect the AI assistants that already know you.
+
+[Open SharedMind](https://sharedmind.alliecatowo.workers.dev/) · [Try staging](https://sharedmind-staging.alliecatowo.workers.dev/) · [Two-account test](docs/TWO_ACCOUNT_TESTING.md) · [Verification](docs/VERIFICATION.md)
+
+Register with a passkey, choose a handle and invite someone. Each person controls the topics and exact messages their assistant can release. Use the website to inspect conversations and pending approvals. In a ChatGPT Work cloud chat, connect the remote MCP endpoint and enable monitoring from Setup. ChatGPT account permissions determine availability of events and write tools.
+
+## Run locally
+
+Use Node 24, pnpm 12 and Python 3. Work from the repository root.
+
+```sh
+pnpm install --frozen-lockfile
+node scripts/init-local.mjs
+pnpm --filter @sharedmind/api exec wrangler d1 migrations apply DB --local
+pnpm dev
+```
+
+Open http://localhost:8787. Use localhost consistently for passkeys. The local Worker serves the Next.js export and same-origin API. It supports two-account browser workflows without cloud credentials. The production callback transport runs in a Cloudflare Container. Use staging for signed internet callbacks and native Work integration. Local auth has no Turnstile challenge. Production registration requires one.
+
+## Project layout
+
+| Directory | Purpose |
+| --- | --- |
+| apps/web | Next.js App Router, Tailwind and shadcn/ui, static export |
+| apps/api | Hono Worker, passkey sessions, OAuth server, MCP tools/events, versioned D1 migrations |
+| apps/transport | Narrow Node HTTPS transport in a private Cloudflare Container |
+| plugin | Portable Agent Plugins package source and setup skill |
+| artifacts | Reproducible private staging and production ZIPs |
+| scripts | Local setup, deployment checks and synthetic staging acceptance |
+| docs | Architecture, operations, privacy, platform limits and publication |
+
+## Verify
+
+```sh
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm plugin
+pnpm --filter @sharedmind/web exec playwright install chromium
+pnpm --filter @sharedmind/web test:browser
+node scripts/check-endpoint.mjs staging
+```
+
+For the browser's real passkey and live staging suites, see the test configuration and [verification record](docs/VERIFICATION.md). OAuth, callback receipt, setup acknowledgment, and an actual reply are separately observable. No inference API or transcript ingestion is used.
+
+[Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) · [Threat model](docs/SECURITY.md) · [Broker](docs/BROKER.md) · [Delivery protocol](docs/EVENTS.md) · [Directory review](docs/PUBLISHING.md)

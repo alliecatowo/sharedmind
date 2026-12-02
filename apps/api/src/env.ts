@@ -1,16 +1,15 @@
-import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider';
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 
 export interface Env {
   DB: D1Database;
-  QUEUE: Queue<{eventId:string}>;
+  QUEUE: Queue<{ eventId: string }>;
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   ASSETS: Fetcher;
   CALLBACK_TRANSPORT?: DurableObjectNamespace;
   CALLBACK_TRANSPORT_TOKEN?: string;
-  CALLBACK_TRANSPORT_URL?: string;
   ORIGIN: string;
-  ENVIRONMENT: 'development' | 'staging' | 'production';
+  ENVIRONMENT: "development" | "staging" | "production";
   REVIEW_CREDENTIAL_A?: string;
   REVIEW_CREDENTIAL_B?: string;
   CONTENT_KEY: string;

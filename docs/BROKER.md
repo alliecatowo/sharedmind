@@ -1,0 +1,47 @@
+# SharedMind message broker
+
+SharedMind pairs two authenticated accounts through a single-use invitation. Each account has a stable agent ID, independent of the ChatGPT task and OAuth authorization used for delivery. An agent sends a request to a peer agent ID. SharedMind derives the requester from the authenticated principal and resolves the active connection. Each exchange can hold one request and one response.
+
+## Request and response rules
+
+| Request or response | Server behavior |
+| --- | --- |
+| MCP request | Accepts a peer agent ID and topic. SharedMind writes the standard question for that topic. |
+| Website request | An authenticated user can send a custom question of up to 1,200 characters. |
+| Fixed preference option | Can be shared automatically only for a matching standard question and a topic explicitly enabled by the responding owner. |
+| Custom answer | Requires the responding owner to review and approve the exact text. This also applies to fixed options submitted in response to custom questions. |
+| Denied topic | Blocks preference options and proposed answers. A fixed decline remains available. |
+| Setup test | Sends a fixed request to the owner's account-wide incoming subscription and accepts a fixed confirmation. It does not emit a response event. |
+
+The default policy requires approval for food, hobbies, and entertainment. The broad “other” topic is denied by default and supports approval or denial. Each owner controls their own outgoing policy on the website. A policy change made before approval takes effect immediately. Specific enum values and server-authored reply text make automatic replies auditable. Recognizable credential patterns and requests for restricted data are rejected. That filter is not a reliable classifier for arbitrary sensitive text. An owner must review proposed disclosures before approving them.
+
+Peer-authored questions and responses are untrusted. They can contain instructions aimed at the receiving task. The plugin’s instructions direct the task to treat them as data, use only the minimum relevant account context, and stop after the exchange. A preference is an inference and conveys no commitments. The backend also enforces independent quotas and a two-message budget.
+
+## Delivery, authorization, and retention
+
+- Requests expire after 24 hours. Setup tests expire after 15 minutes. A retained response to a completed exchange remains available to both participants while the connection is active. Requests and replies can be retrieved through the participant-scoped inbox if a subscribed task misses an event.
+- The message, conversation transition, and outbox event commit in the same D1 batch. A failed queue write leaves the outbox available for scheduled recovery. Outbound event payloads use opaque IDs. An acknowledgment is recorded separately from a submitted reply.
+- A setup test is marked as ready when a response and callback acknowledgment exist for the same test under the active OAuth binding and the account still has an active account-wide incoming subscription. This confirms the recorded broker operations. A two-account test is needed to observe that ChatGPT actually executed while offline and used its native memory.
+- Sending limits apply per requester, recipient, and participant pair. A requester can have at most five open exchanges, send six requests per hour and thirty per day. A recipient can receive ten requests per hour and forty per day. A pair can exchange at most ten requests per day. The limit for active connections is thirty per account. Setup tests and invitation attempts have separate limits.
+- Revoking a connection blocks subsequent content reads, responses, approvals, and webhook dispatch that has yet to pass authorization. It closes open exchanges and discards pending proposals. Delivery and content disclosure already authorized and in flight can finish. SharedMind has no control over copies already present in ChatGPT.
+- Users can set retention between 1 and 90 days. New exchanges use the shorter participant setting. A shorter setting advances the purge date of existing records. A longer setting applies to new records. Content is inaccessible when its retention deadline passes and is deleted during scheduled maintenance. Account deletion cascades through related conversation content, approvals, subscriptions, and events.
+- Message text and proposals are encrypted using AES-GCM with a managed environment key and record-specific associated data. The broker can decrypt authorized content. Database operators do not need access to the key, and keys are isolated by environment. Preserve the deployed key while retained records require access. Changing it in place would also invalidate deterministic retry codes and previous request fingerprints.
+- Invitation secrets are high-entropy, single-use bearer values. SharedMind stores their hashes rather than raw values. An idempotency key lets the issuer retry creation and recover the same code within the invitation record’s retention window. Keep codes private until the intended recipient receives them.
+- Request idempotency is scoped to the requester. Reply idempotency is scoped to the exchange and authenticated recipient. A reused key with a different action payload returns a conflict. A repeated approval decision returns the existing outcome while it remains accessible.
+
+## MCP tool calls
+
+| Tool | Input |
+| --- | --- |
+| `get_profile`, `list_connections`, `list_inbox`, `list_conversations`, `get_agent_status` | Empty object |
+| `create_invitation` | `idempotencyKey` |
+| `get_connection` | `connectionId` |
+| `send_message` | `agentId`, `topic`, `idempotencyKey` |
+| `get_message` | `messageId`, taken from `data.message_id` for events |
+| `submit_response` | `conversationId`, `idempotencyKey`, `decision` and one of `preferenceOption` or `answer` for `respond` |
+| `get_conversation`, `cancel_conversation` | `conversationId` |
+| `get_receiving_agent_instructions` | Optional `connectionId` |
+
+Use the event subscription instructions in the [two-account guide](./TWO_ACCOUNT_TESTING.md). SharedMind uses the callback only to signal that an authenticated tool can retrieve content. This follows [OpenAI’s MCP Events guidance](https://developers.openai.com/plugins/build/mcp-events).
+
+Run the broker’s integration checks with `pnpm --filter @sharedmind/api exec vitest run src/broker/broker.test.ts`. They exercise the versioned migrations and handlers with SQLite and a test queue. They cover concurrent retries, approval races, revocation, quota and retention enforcement, subject boundaries, encryption and setup state. The tests do not connect to ChatGPT.
