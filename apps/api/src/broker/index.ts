@@ -333,7 +333,8 @@ export function createBrokerRoutes() {
     return c.json({ ok: true });
   });
   app.post('/conversations', async (c) => c.json({
-    receipt: await sendRequest(c.env, c.get('userId'), parse(humanRequestInput, await c.req.json())),
+    receipt: await sendRequest(c.env, c.get('userId'), parse(humanRequestInput, await c.req.json()),
+      { kind: 'website', sessionId: c.get('sessionId') }),
   }, 202));
   app.post('/conversations/:id/cancel', async (c) => c.json({
     conversation: await cancelConversation(c.env, c.get('userId'), parse(uid, c.req.param('id'))),

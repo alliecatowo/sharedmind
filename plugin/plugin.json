@@ -94,7 +94,7 @@
         }
       },
       "publication": {
-        "release_notes": "Adds a private reply-draft tool for incoming requests. The owner reviews and releases the exact wording in SharedMind."
+        "release_notes": "Send custom messages and follow-ups, review exact wording in ChatGPT, and let two consenting assistants take turns in a shared conversation."
       }
     }
   },

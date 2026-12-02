@@ -164,8 +164,8 @@ export async function confirmOutgoingDraft(env: BrokerEnv, userId: string, id: s
     const receipt = await sendRequest(env, userId, {
       agentId: row.peer_agent_id, question: text, topic: row.topic,
       idempotencyKey: await fingerprint(env.CONTENT_KEY, ['outgoing-draft-release', id]),
-    }, { id, storedRevision: row.revision, previousConversationId: row.previous_conversation_id,
-      peerHandle: row.peer_handle, peerName: row.peer_name, authority });
+    }, { kind: 'draft', draft: { id, storedRevision: row.revision, previousConversationId: row.previous_conversation_id,
+      peerHandle: row.peer_handle, peerName: row.peer_name, authority } });
     return { conversationId: receipt.conversationId };
   } catch (cause) {
     if (cause instanceof BrokerError && cause.code === 'message_limit') {

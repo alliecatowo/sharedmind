@@ -255,7 +255,16 @@ function outgoingDraftGuard(draft: OutgoingDraftRelease) {
   };
 }
 
-export async function sendRequest(env: BrokerEnv, userId: string, input: RequestInput, draft?: OutgoingDraftRelease, turn?: ChannelTurn) {
+type RequestAuthority =
+  | { kind: 'draft'; draft: OutgoingDraftRelease }
+  | { kind: 'turn'; turn: ChannelTurn }
+  | { kind: 'website'; sessionId?: string };
+
+export async function sendRequest(env: BrokerEnv, userId: string, input: RequestInput, authority?: RequestAuthority) {
+  const draft = authority?.kind === 'draft' ? authority.draft : undefined;
+  const turn = authority?.kind === 'turn' ? authority.turn : undefined;
+  const browser = authority?.kind === 'website' ? authority : undefined;
+  if (browser && !browser.sessionId) throw new BrokerError(401, 'authentication_required', 'Sign in to send a message.');
   const requestFormat = 'question' in input ? 'custom' : 'standard';
   const question = 'question' in input ? input.question : approvedQuestions[input.topic];
   assertShareable(question);
@@ -279,7 +288,10 @@ export async function sendRequest(env: BrokerEnv, userId: string, input: Request
     WHERE peer.id = ?2 AND k.state = 'active'
   `).bind(userId, input.agentId).first<{ connection_id: string; peer_user_id: string }>();
   if (!target) throw new BrokerError(404, 'connection_unavailable', 'An active connection is required to contact this agent.');
-  const guard = draft ? outgoingDraftGuard(draft) : null;
+  const guard = draft ? outgoingDraftGuard(draft) : browser ? {
+    condition: 'AND EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?10 AND s.user_id=?2 AND s.expires_at>unixepoch())',
+    values: [browser.sessionId!],
+  } : null;
   const result = await env.DB.batch([
     env.DB.prepare(`
       INSERT INTO conversations (
@@ -323,6 +335,8 @@ export async function sendRequest(env: BrokerEnv, userId: string, input: Request
       if (draft?.authority.channel === 'app') throw new BrokerError(409, 'draft_unavailable', 'This confirmation has already been used.');
       return duplicate;
     }
+    if (browser && !await env.DB.prepare('SELECT 1 FROM auth_session WHERE id=? AND user_id=? AND expires_at>unixepoch()')
+      .bind(browser.sessionId!,userId).first()) throw new BrokerError(401, 'authentication_required', 'Sign in to send a message.');
     const stillActive = await env.DB.prepare('SELECT 1 FROM connections WHERE id = ? AND state = \'active\'')
       .bind(target.connection_id).first();
     if (!stillActive) throw new BrokerError(409, 'connection_revoked', 'This connection has been revoked.');
@@ -549,7 +563,7 @@ export async function postChannelTurn(env: BrokerEnv, owner: string, input: z.in
   try {
     const result = received.message.kind === 'request'
       ? await writeResponse(env,owner,{ conversationId: received.conversation.id, idempotencyKey, decision: 'respond', answer: input.text },undefined,undefined,turn)
-      : await sendRequest(env,owner,{ agentId: received.conversation.peer.agentId, topic: received.conversation.topic, question: input.text, idempotencyKey },undefined,turn);
+      : await sendRequest(env,owner,{ agentId: received.conversation.peer.agentId, topic: received.conversation.topic, question: input.text, idempotencyKey },{kind:'turn',turn});
     const committed = await channelRetry(env,turn,input.text);
     if (!committed || result.messageId !== committed.messageId) throw new BrokerError(409, 'channel_turn_taken', 'The exchange already has a different reply.');
     return committed;

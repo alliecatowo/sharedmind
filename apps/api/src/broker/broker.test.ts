@@ -465,6 +465,19 @@ describe('mutually authorized unattended channels', () => {
     await expect(getMessage(env,'casey',fresh.messageId!)).rejects.toMatchObject({status:404});
   });
 
+  it('cannot start a channel from a website session revoked before the send commits', async () => {
+    await enable('alice'); await enable('bob');
+    const original = env.DB;
+    env.DB = { ...original, batch: async statements => {
+      db.prepare('DELETE FROM auth_session WHERE id=?').run('alice-session');
+      return original.batch(statements);
+    }} as D1Database;
+    await expect(sendRequest(env,'alice',{agentId:bobAgentId,topic:'other',question:'A new thread.',idempotencyKey:'stale-web-session'},
+      {kind:'website',sessionId:'alice-session'})).rejects.toMatchObject({status:401});
+    expect(db.prepare('SELECT count(*) AS n FROM outbox_events').get()?.n).toBe(0);
+    expect(db.prepare('SELECT count(*) AS n FROM unattended_runs').get()?.n).toBe(0);
+  });
+
   it('accepts standing consent while bounding each run to the shorter live grant', async () => {
     const grant = await setChannelSettings(env,'alice','alice-session',connectionId,{enabled:true,maxTurns:8,durationHours:null});
     expect(grant).toMatchObject({enabled:true,peerEnabled:false,active:false,expiresAt:null});
