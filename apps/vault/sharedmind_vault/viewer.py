@@ -317,6 +317,16 @@ class _Handler(BaseHTTPRequestHandler):
                 query = params.get("q", [""])[0]
                 if len(query) > 1024:
                     raise ValueError("Query too long")
+                options = {
+                    key: params[key][0]
+                    for key in ("from_date", "through_date", "match", "provider", "role")
+                    if key in params
+                }
+                if "at_snapshot" in params:
+                    snapshot = int(params["at_snapshot"][0])
+                    if not 1 <= snapshot <= 2**63 - 1:
+                        raise ValueError("Invalid snapshot")
+                    options["at_snapshot"] = snapshot
                 payload = {
                     "results": queries.search(
                         self.server.db,
@@ -325,6 +335,7 @@ class _Handler(BaseHTTPRequestHandler):
                         limit=50,
                         include_alternates=params.get("alternates", ["0"])[0] == "1",
                         include_hidden=params.get("hidden", ["0"])[0] == "1",
+                        **options,
                     )
                 }
             elif parsed.path == "/api/conversation":
