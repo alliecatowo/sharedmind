@@ -23,8 +23,26 @@ package_files = {
 }
 
 
+def validate_transport(files, origin):
+    config = json.loads(files["mcp.json"])
+    if set(config) != {"$schema", "mcpServers"} or set(config["mcpServers"]) != {"sharedmind"}:
+        raise ValueError("The package must use only the SharedMind MCP server.")
+    server = config["mcpServers"]["sharedmind"]
+    if set(server) != {"type", "url", "extensions"} or server["type"] != "streamable-http" or server["url"] != origin + "/mcp":
+        raise ValueError("Only the configured HTTPS SharedMind endpoint may be packaged.")
+    required_auth = {
+        "type": "oauth",
+        "client": {"mode": "dcr"},
+        "baseScopes": ["sharedmind:read", "sharedmind:write", "sharedmind:events", "offline_access"],
+    }
+    if server["extensions"] != {"com.openai": {"auth": required_auth}}:
+        raise ValueError("Packaged authentication must use SharedMind OAuth with the reviewed scopes.")
+
+
 def validate_listing(files):
     extension = json.loads(files["plugin.json"])["extensions"]["com.openai"]
+    if set(extension) != {"interface", "onboardingSkill", "review", "publication"}:
+        raise ValueError("Unexpected OpenAI plugin extension.")
     interface = extension["interface"]
     for field in ("displayName", "shortDescription"):
         value = interface[field]
@@ -60,6 +78,7 @@ def build(stage):
     missing = package_files - files.keys()
     if missing:
         raise ValueError("Missing package files: " + ", ".join(sorted(missing)))
+    validate_transport(files, origins[stage])
     validate_listing(files)
 
     with ZipFile(destination, "w") as archive:
