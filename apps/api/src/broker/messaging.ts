@@ -104,6 +104,23 @@ export async function listConversations(env: BrokerEnv, userId: string) {
   return rows.results.map((row) => presentConversation(row, userId, now));
 }
 
+/** Metadata disclosure uses the same current content-access boundary as reads. */
+export async function filterReadableConversationIds(env: BrokerEnv, userId: string, ids: string[]) {
+  const bounded = [...new Set(ids)].slice(0, 100);
+  if (!bounded.length) return new Set<string>();
+  const chunks = [bounded.slice(0, 98), bounded.slice(98)].filter(chunk => chunk.length);
+  const rows = await Promise.all(chunks.map(chunk => {
+    const placeholders = chunk.map((_, index) => `?${index + 3}`).join(',');
+    return env.DB.prepare(`
+      SELECT c.id FROM conversations c
+      WHERE c.id IN (${placeholders}) AND c.retention_at > ?1
+        AND ?2 IN (c.requester_user_id, c.recipient_user_id) AND ${canReadContent}
+        AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)
+    `).bind(seconds(), userId, ...chunk).all<{ id: string }>();
+  }));
+  return new Set(rows.flatMap(result => result.results.map(row => row.id)));
+}
+
 export async function getConversation(env: BrokerEnv, userId: string, conversationId: string): Promise<z.infer<typeof detail>> {
   const now = seconds();
   const row = requireRecord(await getConversationRow(env, userId, conversationId, now), 'Conversation');

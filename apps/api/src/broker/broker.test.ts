@@ -6,10 +6,19 @@ import type { Env } from '../env';
 import { sqliteBinding } from '../sqlite-test-binding';
 import { acceptInvitation, createInvitation, getAgentStatus, getProfile, revokeConnection, setProfile, updatePolicy } from './account';
 import { decrypt, encrypt } from './crypto';
+import { userText } from './contracts';
 import { createBrokerRoutes, executeBrokerTool, listBrokerTools } from './index';
 import { decideApproval, getConversation, getMessage, listApprovals, listInbox, maintainBroker, sendRequest, sendSetupTest, submitResponse } from './messaging';
 
 vi.mock('../oauth', () => ({ grantIsLive: vi.fn() }));
+
+it('keeps control-character enforcement when publishing a portable reply schema', () => {
+  const tool = listBrokerTools().find(t => t.name === 'submit_response')!;
+  expect(JSON.stringify(tool.inputSchema)).not.toContain('\\p{');
+  expect(userText.safeParse('hello\u202eworld').success).toBe(false);
+  expect(userText.safeParse('hello\u0000world').success).toBe(false);
+  expect(userText.parse('Hiking 🌲\nwith friends')).toBe('Hiking 🌲\nwith friends');
+});
 
 
 const now = () => Math.floor(Date.now() / 1_000);
@@ -26,7 +35,7 @@ beforeEach(async () => {
   for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
-  env = { DB: sqliteBinding(db), QUEUE: { send: queue }, CONTENT_KEY: btoa('T'.repeat(32)) } as unknown as Env;
+  env = { ORIGIN: 'https://sharedmind.example', DB: sqliteBinding(db), QUEUE: { send: queue }, CONTENT_KEY: btoa('T'.repeat(32)) } as unknown as Env;
   queue.mockReset();
   for (const user of ['alice', 'bob', 'casey']) {
     db.prepare('INSERT INTO auth_user (id, username) VALUES (?, ?)').run(user, user);
@@ -199,7 +208,7 @@ describe('interfaces and encrypted records', () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ profile: { handle: 'alice' } });
     expect(result.headers.get('cache-control')).toBe('no-store');
-    expect(listBrokerTools()).toHaveLength(13);
+    expect(listBrokerTools()).toHaveLength(15);
     expect(listBrokerTools().every((tool) => tool.inputSchema.type === 'object' && tool.outputSchema?.type === 'object')).toBe(true);
     expect(listBrokerTools().find(({ name }) => name === 'send_message')?.annotations).toMatchObject({
       readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
@@ -218,5 +227,153 @@ describe('interfaces and encrypted records', () => {
     expect(one).not.toEqual(two);
     expect(await decrypt(env.CONTENT_KEY, 'record-a', one)).toBe('private');
     await expect(decrypt(env.CONTENT_KEY, 'record-b', one)).rejects.toThrow();
+  });
+});
+
+describe('read-only search and fetch compatibility', () => {
+  it('preserves the specific tools and publishes citation-ready read-only schemas', async () => {
+    const tools = listBrokerTools();
+    expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
+      'search', 'fetch', 'get_profile', 'list_connections', 'create_invitation', 'get_connection',
+      'send_message', 'list_inbox', 'get_message', 'submit_response', 'get_conversation',
+      'list_conversations', 'cancel_conversation', 'get_agent_status', 'get_receiving_agent_instructions',
+    ]));
+    for (const name of ['search', 'fetch']) {
+      expect(tools.find(tool => tool.name === name)).toMatchObject({
+        annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        inputSchema: { type: 'object', additionalProperties: false },
+        outputSchema: { type: 'object' },
+      });
+    }
+  });
+
+  it('searches natural summary terms and recent inbox, with strict participant isolation', async () => {
+    const own = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'search-own-request' });
+    const invite = await createInvitation(env, 'casey');
+    await acceptInvitation(env, 'bob', invite.code);
+    const other = await sendRequest(env, 'casey', { agentId: bobAgentId, topic: 'hobbies', idempotencyKey: 'search-other-request' });
+    const search = await executeBrokerTool(env, 'alice', 'search', { query: 'Find my recent food conversations with Bob' });
+    expect(search.structuredContent).toEqual({ results: [{ id: own.conversationId,
+      title: 'SharedMind food exchange with bob (@bob) — queued',
+      url: `https://sharedmind.example/conversation/?id=${own.conversationId}` }] });
+    const block = search.content[0];
+    expect(block.type).toBe('text');
+    if (block.type === 'text') expect(JSON.parse(block.text)).toEqual(search.structuredContent);
+    expect(await executeBrokerTool(env, 'alice', 'search', { query: 'casey hobbies' })).toMatchObject({ structuredContent: { results: [] } });
+    expect(await executeBrokerTool(env, 'casey', 'fetch', { id: own.conversationId }))
+      .toMatchObject({ isError: true, structuredContent: { error: { code: 'not_found' } } });
+    expect(await executeBrokerTool(env, 'alice', 'fetch', { id: other.conversationId }))
+      .toMatchObject({ isError: true, structuredContent: { error: { code: 'not_found' } } });
+    const inbox = await executeBrokerTool(env, 'bob', 'search', { query: 'recent inbox requests from alice' });
+    expect(inbox.structuredContent).toMatchObject({ results: [{ id: own.conversationId }] });
+    expect(await executeBrokerTool(env, 'alice', 'search', { query: 'recent inbox' }))
+      .toMatchObject({ structuredContent: { results: [] } });
+  });
+
+  it('fetches a fresh human-authored request and only released replies, with identical JSON and canonical citations', async () => {
+    await updatePolicy(env, 'bob', connectionId, fullPolicy);
+    const question = 'Which outdoor table would you suggest for lunch on Saturday?';
+    const sent = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', question, idempotencyKey: 'fetch-human-request' });
+    const answer = 'Consider the Thai café with outdoor seating.';
+    await submitResponse(env, 'bob', { conversationId: sent.conversationId, decision: 'respond', answer, idempotencyKey: 'fetch-human-response' });
+    const changes = db.prepare('SELECT total_changes() AS count').get()!.count;
+    queue.mockClear();
+    for (const user of ['alice', 'bob']) {
+      const result = await executeBrokerTool(env, user, 'fetch', { id: sent.conversationId });
+      expect(result.isError).not.toBe(true);
+      expect(result.structuredContent).toMatchObject({ id: sent.conversationId, text: expect.stringContaining(question),
+        url: `https://sharedmind.example/conversation/?id=${sent.conversationId}` });
+      expect(JSON.stringify(result)).not.toContain(answer);
+      expect(Object.keys(result.structuredContent!)).toEqual(['id', 'title', 'url', 'text']);
+      const block = result.content[0];
+      if (block.type === 'text') expect(JSON.parse(block.text)).toEqual(result.structuredContent);
+    }
+    expect(await executeBrokerTool(env, 'alice', 'search', { query: 'Thai' })).toMatchObject({ structuredContent: { results: [] } });
+    expect(db.prepare('SELECT total_changes() AS count').get()!.count).toBe(changes);
+    expect(queue).not.toHaveBeenCalled();
+    const [approval] = await listApprovals(env, 'bob');
+    await decideApproval(env, 'bob', approval.id, 'approve');
+    expect(await executeBrokerTool(env, 'alice', 'fetch', { id: sent.conversationId }))
+      .toMatchObject({ structuredContent: { text: expect.stringContaining(answer) } });
+  });
+
+  it('removes revoked, expired, cancelled and retained-out results and rechecks fetch access', async () => {
+    const sent = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'fetch-boundary-request' });
+    expect(await executeBrokerTool(env, 'alice', 'search', { query: 'pending food' })).toMatchObject({ structuredContent: { results: [{ id: sent.conversationId }] } });
+    db.prepare("UPDATE conversations SET state='cancelled' WHERE id=?").run(sent.conversationId);
+    expect(await executeBrokerTool(env, 'alice', 'fetch', { id: sent.conversationId })).toMatchObject({ isError: true, structuredContent: { error: { code: 'not_found' } } });
+    db.prepare("UPDATE conversations SET state='queued', expires_at=? WHERE id=?").run(now() - 1, sent.conversationId);
+    expect(await executeBrokerTool(env, 'alice', 'search', { query: 'recent' })).toMatchObject({ structuredContent: { results: [] } });
+    expect(await executeBrokerTool(env, 'bob', 'fetch', { id: sent.conversationId })).toMatchObject({ isError: true });
+    db.prepare('UPDATE conversations SET expires_at=? WHERE id=?').run(now() + 60, sent.conversationId);
+    await revokeConnection(env, 'bob', connectionId);
+    expect(await executeBrokerTool(env, 'alice', 'search', { query: 'recent' })).toMatchObject({ structuredContent: { results: [] } });
+    expect(await executeBrokerTool(env, 'alice', 'fetch', { id: sent.conversationId })).toMatchObject({ isError: true, structuredContent: { error: { code: 'not_found' } } });
+    db.prepare('UPDATE conversations SET retention_at=? WHERE id=?').run(now() - 1, sent.conversationId);
+    expect(await executeBrokerTool(env, 'bob', 'fetch', { id: sent.conversationId })).toMatchObject({ isError: true, structuredContent: { error: { code: 'not_found' } } });
+  });
+
+  it('rechecks revocation that happens after search candidates were listed', async () => {
+    await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'search-revocation-race' });
+    const messaging = await import('./messaging');
+    const original = messaging.listConversations;
+    const list = vi.spyOn(messaging, 'listConversations').mockImplementationOnce(async (...args) => {
+      const summaries = await original(...args);
+      await revokeConnection(env, 'alice', connectionId);
+      return summaries;
+    });
+    try {
+      expect(await executeBrokerTool(env, 'alice', 'search', { query: 'recent food' }))
+        .toMatchObject({ structuredContent: { results: [] } });
+    } finally { list.mockRestore(); }
+  });
+
+  it('rejects arbitrary URL fetches, forged identities, unknown records and invalid queries', async () => {
+    const network = vi.spyOn(globalThis, 'fetch');
+    try {
+      for (const args of [{ id: 'https://example.invalid/private' }, { id: crypto.randomUUID(), userId: 'bob' }, { id: 'not-an-id' }]) {
+        expect(await executeBrokerTool(env, 'alice', 'fetch', args)).toMatchObject({ isError: true, structuredContent: { error: { code: 'invalid_input' } } });
+      }
+      expect(await executeBrokerTool(env, 'alice', 'fetch', { id: crypto.randomUUID() })).toMatchObject({ isError: true, structuredContent: { error: { code: 'not_found' } } });
+      expect(await executeBrokerTool(env, '', 'search', { query: 'recent' })).toMatchObject({ isError: true, structuredContent: { error: { code: 'authentication_required' } } });
+      expect(await executeBrokerTool(env, 'alice', 'search', { query: 'x'.repeat(601) })).toMatchObject({ isError: true, structuredContent: { error: { code: 'invalid_input' } } });
+      expect(await executeBrokerTool(env, 'alice', 'search', { query: '   ' })).toMatchObject({ isError: true, structuredContent: { error: { code: 'invalid_input' } } });
+      expect(network).not.toHaveBeenCalled();
+    } finally { network.mockRestore(); }
+  });
+
+  it('handles 100 candidates without exceeding D1’s 100 bound-parameter limit', async () => {
+    const ids: string[] = [];
+    const timestamp = now();
+    for (let index = 0; index < 100; index++) {
+      const id = crypto.randomUUID();
+      const messageId = crypto.randomUUID();
+      ids.push(id);
+      db.prepare(`INSERT INTO conversations(id,connection_id,requester_user_id,recipient_user_id,kind,request_format,topic,state,request_key,request_fingerprint,created_at,updated_at,expires_at,retention_at)
+        VALUES(?,?,'alice','bob','exchange','custom','food','queued',?,'synthetic',?,?,?,?)`)
+        .run(id, connectionId, `bounded-${index}`, timestamp, timestamp, timestamp + 3600, timestamp + 86400);
+      db.prepare("INSERT INTO messages(id,conversation_id,sender_user_id,kind,ciphertext,created_at) VALUES(?,?,'alice','request',?,?)")
+        .run(messageId, id, await encrypt(env.CONTENT_KEY, messageId, 'Synthetic bounded search record'), timestamp);
+    }
+    const sizes: number[] = [];
+    const limited = { ...env, DB: new Proxy(env.DB, { get(target, property, receiver) {
+      if (property !== 'prepare') return Reflect.get(target, property, receiver);
+      return (sql: string) => {
+        const statement = target.prepare(sql);
+        return new Proxy(statement, { get(inner, key, scope) {
+          if (key !== 'bind') return Reflect.get(inner, key, scope);
+          return (...values: unknown[]) => {
+            sizes.push(values.length);
+            expect(values.length).toBeLessThanOrEqual(100);
+            return inner.bind(...values);
+          };
+        } });
+      };
+    } }) };
+    const { filterReadableConversationIds } = await import('./messaging');
+    expect((await filterReadableConversationIds(limited, 'alice', ids)).size).toBe(100);
+    expect(sizes).toEqual([100, 4]);
+    const result = await executeBrokerTool(limited, 'alice', 'search', { query: 'recent food' });
+    expect((result.structuredContent?.results as unknown[])).toHaveLength(20);
   });
 });

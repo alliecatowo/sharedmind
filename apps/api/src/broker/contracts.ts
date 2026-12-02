@@ -56,7 +56,11 @@ export const approvalDecision = record({ decision: z.enum(['approve', 'deny']) }
 export const conversationInput = record({ conversationId: uid });
 export const messageInput = record({ messageId: uid });
 export const keyInput = record({ idempotencyKey });
-export const userText = z.string().trim().min(1).max(1_200).regex(/^[^\u0000-\u0008\u000b-\u001f\p{Cf}]+$/u);
+export const userText = z.string().trim().min(1).max(1_200)
+  .regex(/^[^\u0000-\u0008\u000b-\u001f]+$/u)
+  // Keep the Unicode format-character check on the server. Some MCP clients
+  // cannot compile Unicode property escapes when importing JSON Schema.
+  .refine(text => !/\p{Cf}/u.test(text), 'Format control characters are not allowed.');
 export const requestInput = record({ agentId: uid, topic, idempotencyKey });
 export const humanRequestInput = requestInput.extend({ question: userText });
 export const preferenceChoices = {

@@ -1,6 +1,8 @@
 import { Webhook } from "standardwebhooks";
+import { handleNoAuthControl } from "./control";
 
 interface Fixture {
+  ENABLE_PUBLIC_CONNECTION_CONTROL?: string;
   CALLBACK_A: string;
   CALLBACK_B: string;
 }
@@ -10,6 +12,11 @@ interface Fixture {
 export default {
   async fetch(request: Request, env: Fixture) {
     const name = new URL(request.url).pathname;
+    if (name === "/control/mcp") {
+      return env.ENABLE_PUBLIC_CONNECTION_CONTROL === "true"
+        ? handleNoAuthControl(request)
+        : new Response(null, { status: 404 });
+    }
     const secret =
       name === "/a" ? env.CALLBACK_A : name === "/b" ? env.CALLBACK_B : null;
     if (!secret || request.method !== "POST")

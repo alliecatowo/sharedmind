@@ -1,10 +1,20 @@
 {
-  "name":"sharedmind-protocol-receiver-staging",
-  "account_id":"b5a5597b0747d132aa369ff7e5739966",
-  "main":"worker.ts",
-  "compatibility_date":"2026-11-20",
-  "compatibility_flags":["nodejs_compat"],
-  "workers_dev":true,
-  "preview_urls":false,
-  "observability":{"enabled":false}
+  "name": "sharedmind-protocol-receiver-staging",
+  "account_id": "b5a5597b0747d132aa369ff7e5739966",
+  "main": "worker.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "ENABLE_PUBLIC_CONNECTION_CONTROL": "false"
+  },
+  "limits": {
+    "cpu_ms": 50
+  }
 }

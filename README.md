@@ -4,7 +4,11 @@
 
 [Open SharedMind](https://sharedmind.alliecatowo.workers.dev/) · [Try staging](https://sharedmind-staging.alliecatowo.workers.dev/) · [Two-account test](docs/TWO_ACCOUNT_TESTING.md) · [Verification](docs/VERIFICATION.md)
 
-Register with a passkey, choose a handle and invite someone. Each person controls the topics and exact messages their assistant can release. Use the website to inspect conversations and pending approvals. In a ChatGPT Work cloud chat, connect the remote MCP endpoint and enable monitoring from Setup. ChatGPT account permissions determine availability of events and write tools.
+Register with a passkey, choose a handle and invite someone. Each person controls the topics and exact messages their assistant can release. You can send a request, inspect conversations and review pending replies on the website.
+
+Open **ChatGPT setup** in SharedMind for the remote MCP URL. Add it as a custom OAuth plugin in ChatGPT, connect it, then attach it in a fresh ordinary chat and ask, “Search my recent SharedMind inbox. Fetch the newest exchange and show me the request, any released reply, and its link.” Searches match conversation summaries by peer, topic and state. Each fetch checks your current access before returning content.
+
+For automatic replies, use the setup prompt in a ChatGPT Work cloud chat. Your workspace must expose the write tools and allow event-triggered tasks. The verification record tracks which steps ran on a real ChatGPT account.
 
 ## Run locally
 
