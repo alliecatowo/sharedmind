@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { assertShareable, BrokerError, idempotencyKey, uid } from './contracts';
-import { activeRelationship, audit, openStates, requireRecord, seconds, type BrokerEnv } from './db';
+import { activeRelationship, audit, date, openStates, requireRecord, seconds, type BrokerEnv } from './db';
 import { getMemory, readMemoryContent } from './memories';
+import { type AssistantReadProof, type MemoryReadAccess, recordMemoryReturn } from './memory-access';
 
 const liveLimit = 10;
 const retryLimit = 200;
@@ -25,8 +26,19 @@ const attachmentJoin = `FROM exchange_memory_attachments g
   JOIN conversations c ON c.id = g.conversation_id
   JOIN memories m ON m.id = g.memory_id AND m.owner_user_id = g.owner_user_id`;
 
+export const exchangeMemoryExpiresAt = `min(m.retention_at, c.retention_at,
+  CASE WHEN c.state='responded' THEN c.retention_at ELSE c.expires_at END)`;
+
+export function outgoingExchangeMemorySelection(columns: string, suffix = '') {
+  return `SELECT ${columns} ${attachmentJoin}
+    WHERE c.connection_id = ?1 AND g.owner_user_id = ?2 AND ${participant}
+      AND ${liveExchange} AND ${currentMemory} ${suffix}`;
+}
+
 type ExchangeEnv = Pick<BrokerEnv, 'DB' | 'CONTENT_KEY'>;
-type AttachmentRow = { id: string; owner_user_id: string; memory_id: string; ciphertext: string; content_revision: string };
+type AttachmentRow = {
+  id: string; owner_user_id: string; memory_id: string; ciphertext: string; content_revision: string; connection_id: string;
+};
 type RetryRow = { id: string; conversation_id: string; memory_id: string; request_revision: string; active: number };
 type AttachInput = z.output<typeof exchangeAttachmentInput>;
 
@@ -36,27 +48,24 @@ function exchangeScope(env: ExchangeEnv, conversationId: string, userId: string)
   `).bind(conversationId, userId);
 }
 
-function visibleAttachments(
-  env: ExchangeEnv, conversationId: string, userId: string, peerOnly: boolean,
-  columns: string, suffix = '', ...values: string[]
-) {
-  return env.DB.prepare(`
+function attachmentSelection(columns: string, suffix = '') {
+  return `
     SELECT ${columns} ${attachmentJoin}
     WHERE c.id = ?1 AND ${participant} AND ${liveExchange} AND ${currentMemory}
       AND g.owner_user_id IN (c.requester_user_id, c.recipient_user_id)
       AND (?3 = 0 OR g.owner_user_id <> ?2) ${suffix}
-  `).bind(conversationId, userId, Number(peerOnly), ...values);
+  `;
 }
 
 function loadWording(env: ExchangeEnv, row: AttachmentRow) {
   return readMemoryContent(env, { id: row.memory_id, ciphertext: row.ciphertext });
 }
 
-const details = 'g.id, g.owner_user_id, g.memory_id, m.ciphertext, m.content_revision';
+const details = 'g.id, g.owner_user_id, g.memory_id, m.ciphertext, m.content_revision, c.connection_id';
 
 async function listAttachments(env: ExchangeEnv, userId: string, conversationId: string, peerOnly: boolean) {
   const query = (columns: string, suffix = '') =>
-    visibleAttachments(env, conversationId, userId, peerOnly, columns, suffix);
+    env.DB.prepare(attachmentSelection(columns, suffix)).bind(conversationId, userId, Number(peerOnly));
   const { results } = await query(details, 'ORDER BY g.created_at, g.id').all<AttachmentRow>();
   const rows = await Promise.all(results.map(async row => ({
     id: row.id, title: (await loadWording(env, row)).title, mine: row.owner_user_id === userId,
@@ -76,28 +85,52 @@ export function listWebsiteExchangeAttachments(env: ExchangeEnv, userId: string,
 }
 
 export async function readExchangeAttachment(
-  env: ExchangeEnv, userId: string, conversationId: string, attachmentId: string, peerOnly = false,
+  env: ExchangeEnv, userId: string, conversationId: string, attachmentId: string,
+  access: MemoryReadAccess = { channel: 'website' },
 ) {
-  const query = (columns: string, suffix: string, ...values: string[]) =>
-    visibleAttachments(env, conversationId, userId, peerOnly, columns, suffix, ...values);
+  const peerOnly = Number(access.channel === 'assistant');
   const row = requireRecord(
-    await query(details, 'AND g.id = ?4', attachmentId).first<AttachmentRow>(),
+    await env.DB.prepare(attachmentSelection(details, 'AND g.id = ?4'))
+      .bind(conversationId, userId, peerOnly, attachmentId).first<AttachmentRow>(),
     'Exchange attachment',
   );
   const { title, text } = await loadWording(env, row);
-  requireRecord(
-    await query('g.id', 'AND g.id = ?4 AND m.content_revision = ?5', attachmentId, row.content_revision).first(),
-    'Exchange attachment',
-  );
+  const bindings = [conversationId, userId, peerOnly, attachmentId, row.content_revision];
+  const suffix = 'AND g.id = ?4 AND m.content_revision = ?5';
+  if (row.owner_user_id !== userId) {
+    await recordMemoryReturn(env, userId, access, { scope: 'exchange', connectionId: row.connection_id, conversationId }, {
+      sql: attachmentSelection('m.id AS memory_id', suffix), bindings,
+    }, 'Exchange attachment');
+  } else {
+    requireRecord(await env.DB.prepare(attachmentSelection('g.id', suffix)).bind(...bindings).first(), 'Exchange attachment');
+  }
   return { id: row.id, title, text };
 }
 
 export async function readExchangeMemories(
-  env: ExchangeEnv, userId: string, { conversationId, attachmentId }: z.output<typeof exchangeMemoriesInput>,
+  env: ExchangeEnv, userId: string, { conversationId, attachmentId }: z.output<typeof exchangeMemoriesInput>, oauth?: AssistantReadProof,
 ) {
-  if (attachmentId) return { attachment: await readExchangeAttachment(env, userId, conversationId, attachmentId, true) };
+  if (attachmentId) return { attachment: await readExchangeAttachment(env, userId, conversationId, attachmentId, { channel: 'assistant', oauth }) };
   const rows = await listAttachments(env, userId, conversationId, true);
   return { attachments: rows.map(({ id, title }) => ({ id, title })) };
+}
+
+export async function listMemoryExchangeAccess(env: ExchangeEnv, userId: string, memoryId: string, after?: string) {
+  const limit = 50;
+  const { results } = await env.DB.prepare(`
+    SELECT g.id, c.id AS conversation_id, g.created_at, peer.handle, peer.display_name ${attachmentJoin}
+    JOIN agents peer ON peer.user_id = CASE WHEN c.requester_user_id = ?1 THEN c.recipient_user_id ELSE c.requester_user_id END
+    WHERE g.owner_user_id=?1 AND g.memory_id=?2 AND ?1 IN (c.requester_user_id,c.recipient_user_id)
+      AND ${liveExchange} AND ${currentMemory} AND (?3 IS NULL OR g.id>?3)
+    ORDER BY g.id LIMIT ?4
+  `).bind(userId, memoryId, after ?? null, limit + 1).all<{
+    id: string; conversation_id: string; created_at: number; handle: string; display_name: string;
+  }>();
+  const attachments = results.slice(0, limit).map(row => ({
+    id: row.id, conversationId: row.conversation_id, attachedAt: date(row.created_at),
+    peer: { handle: row.handle, displayName: row.display_name },
+  }));
+  return { attachments, nextAttachment: results.length > limit ? attachments.at(-1)!.id : null };
 }
 
 function retryLookup(env: ExchangeEnv, userId: string, key: string) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { FileUp, Download, LockKeyhole, Check, LoaderCircle } from "lucide-react";
+import { BookOpen, FileUp, Download, LockKeyhole, Check, LoaderCircle } from "lucide-react";
 import { api } from "@/lib/api";
 import fieldNotebook from "../public/fictional-field-notebook.json";
 import { Button } from "@/components/ui/button";
@@ -41,7 +41,9 @@ const formats: [ImportFormat, string][] = [
   ["csv", "Neutral memory CSV"],
 ];
 
-type Destination = { mode?: "library"; onSaved: () => void } | { mode: "download" };
+type Destination =
+  | { mode?: "library"; onSaved: () => void }
+  | { mode: "download"; triggerVariant?: "default" | "outline" };
 
 export function MemoryImport(destination: Destination) {
   const localOnly = destination.mode === "download";
@@ -212,13 +214,13 @@ export function MemoryImport(destination: Destination) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant={localOnly ? "default" : "outline"}>
-          <FileUp />
-          {localOnly ? "Try in this browser" : "Import memories"}
+        <Button variant={localOnly ? destination.triggerVariant ?? "default" : "outline"}>
+          {localOnly ? <BookOpen /> : <FileUp />}
+          {localOnly ? "Try the browser notebook" : "Import memories"}
         </Button>
       </DialogTrigger>
       <DialogContent
-        className="max-h-[94dvh] overflow-y-auto sm:max-w-5xl"
+        className="max-h-[94dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto px-4 sm:max-w-5xl sm:px-6 [&>[data-slot=dialog-close]]:p-2"
         showCloseButton={!busy}
         onInteractOutside={(e) => {
           if (busy) e.preventDefault();
@@ -228,7 +230,7 @@ export function MemoryImport(destination: Destination) {
         }}
       >
         <DialogHeader>
-          <DialogTitle>Choose what to remember</DialogTitle>
+          <DialogTitle className="px-8 sm:pl-0">Choose what to remember</DialogTitle>
           <DialogDescription>
             {localOnly
               ? "Explore the fictional notebook or choose your own file. Review the original wording and download selected notes. The file and your edits stay in this browser tab."
@@ -331,7 +333,7 @@ export function MemoryImport(destination: Destination) {
                 </ul>
               </details>
             )}
-            <div className="grid gap-4 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
               <div
                 className="max-h-64 space-y-2 overflow-y-auto rounded-xl border p-2 md:max-h-[26rem]"
                 aria-label="Available excerpts"

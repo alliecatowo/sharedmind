@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { assertShareable, BrokerError, idempotencyKey, instant, uid } from './contracts';
 import { decrypt, encrypt, fingerprint } from './crypto';
 import { audit, type BrokerEnv, date, requireRecord, seconds } from './db';
+import { type AssistantReadProof, type MemoryReadAccess, recordMemoryReturn } from './memory-access';
 
 const maximumMemories = 200;
 const maximumSaveKeys = 1_000;
@@ -224,26 +225,58 @@ export async function deleteMemory(env: BrokerEnv, userId: string, id: string) {
   requireRecord(write?.meta.changes ? write : null, 'Memory');
 }
 
-const peerMemoryQuery = `FROM connections k JOIN memory_shares s ON s.connection_id = k.id
-  JOIN memories m ON m.id = s.memory_id AND m.owner_user_id = CASE WHEN k.user_a_id = ?2 THEN k.user_b_id ELSE k.user_a_id END
-  WHERE k.id = ?1 AND k.state = 'active' AND ?2 IN (k.user_a_id, k.user_b_id) AND m.retention_at > unixepoch()`;
+const activeConnection = "k.id = ?1 AND k.state = 'active' AND ?2 IN (k.user_a_id, k.user_b_id)";
+const activeConnectionSession = `${activeConnection}
+  AND (?3 IS NULL OR EXISTS (SELECT 1 FROM auth_session a WHERE a.id=?3 AND a.user_id=?2 AND a.expires_at>unixepoch()))`;
+
+export function connectionMemorySelection(side: 'owner' | 'peer', columns: string, suffix = '') {
+  const owner = side === 'owner' ? '?2' : 'CASE WHEN k.user_a_id = ?2 THEN k.user_b_id ELSE k.user_a_id END';
+  return `SELECT ${columns} FROM connections k JOIN memory_shares s ON s.connection_id = k.id
+    JOIN memories m ON m.id = s.memory_id AND m.owner_user_id = ${owner}
+    WHERE ${activeConnection} AND m.retention_at > unixepoch() ${suffix}`;
+}
+
+export function activeMemoryConnection(env: MemoryEnv, connectionId: string, userId: string, sessionId?: string) {
+  return env.DB.prepare(`SELECT k.id FROM connections k WHERE ${activeConnectionSession}`).bind(connectionId, userId, sessionId ?? null);
+}
+
+export async function revokeConnectionMemory(env: BrokerEnv, userId: string, connectionId: string, memoryId: string, sessionId?: string) {
+  const targetNote = `SELECT m.id FROM memories m JOIN connections k ON ${activeConnectionSession}
+    WHERE m.owner_user_id = ?2 AND m.id = ?4 AND m.retention_at > unixepoch()`;
+  const [, , , target] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM memory_shares WHERE connection_id = ?1 AND memory_id IN (${targetNote})`)
+      .bind(connectionId, userId, sessionId ?? null, memoryId),
+    env.DB.prepare('UPDATE memories SET revision=?1 WHERE id=?2 AND owner_user_id=?3 AND changes()>0')
+      .bind(crypto.randomUUID(), memoryId, userId),
+    audit(env, userId, 'memory.shares_updated', memoryId, seconds()),
+    env.DB.prepare(targetNote).bind(connectionId, userId, sessionId ?? null, memoryId),
+  ]);
+  requireRecord(target?.results[0], 'Shared memory');
+}
 
 async function readGrantedMemories(
   env: MemoryEnv,
   memoryId: string | undefined,
-  statement: (columns: string, suffix?: string, ...values: string[]) => D1PreparedStatement,
+  selection: (columns: string, suffix?: string) => string,
+  bindings: string[],
+  reader: { userId: string; access: MemoryReadAccess; connectionId?: string },
   connection?: D1PreparedStatement,
 ) {
+  const statement = (columns: string, suffix?: string, ...values: string[]) =>
+    env.DB.prepare(selection(columns, suffix)).bind(...bindings, ...values);
   if (memoryId) {
     const row = requireRecord(
       await statement('m.id, m.ciphertext, m.revision', 'AND m.id = ?', memoryId).first<SharedMemoryRow>(),
       'Shared memory',
     );
     const { title, text } = await readMemoryContent(env, row);
-    requireRecord(
-      await statement('m.id', 'AND m.id = ? AND m.revision = ?', memoryId, row.revision).first(),
-      'Shared memory',
-    );
+    const scope = reader.connectionId
+      ? { scope: 'connection', connectionId: reader.connectionId } as const
+      : { scope: 'owner_assistant' } as const;
+    await recordMemoryReturn(env, reader.userId, reader.access, scope, {
+      sql: selection('m.id AS memory_id', 'AND m.id = ? AND m.revision = ?'),
+      bindings: [...bindings, memoryId, row.revision],
+    }, 'Shared memory');
     return { memory: { id: row.id, title, text } };
   }
   if (connection) requireRecord(await connection.first(), 'Connection');
@@ -259,20 +292,24 @@ async function readGrantedMemories(
   return { memories: summaries.filter(row => revisions.get(row.id) === row.revision).map(({ id, title }) => ({ id, title })) };
 }
 
-export async function readSharedMemories(env: MemoryEnv, userId: string, input: z.output<typeof sharedMemoriesInput>) {
+export async function readSharedMemories(
+  env: MemoryEnv, userId: string, input: z.output<typeof sharedMemoriesInput>,
+  access: MemoryReadAccess = { channel: 'assistant' },
+) {
   const { connectionId, memoryId } = input;
-  const connection = env.DB.prepare(`
-    SELECT id FROM connections WHERE id = ? AND state = 'active' AND ? IN (user_a_id, user_b_id)
-  `).bind(connectionId, userId);
-  return readGrantedMemories(env, memoryId, (columns, suffix = '', ...values) =>
-    env.DB.prepare(`SELECT ${columns} ${peerMemoryQuery} ${suffix}`).bind(connectionId, userId, ...values), connection);
+  const connection = activeMemoryConnection(env, connectionId, userId);
+  return readGrantedMemories(env, memoryId,
+    (columns, suffix) => connectionMemorySelection('peer', columns, suffix), [connectionId, userId],
+    { userId, access, connectionId }, connection);
 }
 
-export async function readMyMemories(env: MemoryEnv, userId: string, input: z.output<typeof myMemoriesInput>) {
-  return readGrantedMemories(env, input.memoryId, (columns, suffix = '', ...values) => env.DB.prepare(`
+export async function readMyMemories(
+  env: MemoryEnv, userId: string, input: z.output<typeof myMemoriesInput>, oauth?: AssistantReadProof,
+) {
+  return readGrantedMemories(env, input.memoryId, (columns, suffix = '') => `
     SELECT ${columns} FROM memories m
     WHERE m.owner_user_id = ? AND m.assistant_access = 1 AND m.retention_at > unixepoch() ${suffix}
-  `).bind(userId, ...values));
+  `, [userId], { userId, access: { channel: 'assistant', oauth } });
 }
 
 export async function expireMemories(env: Pick<MemoryEnv, 'DB'>) {
