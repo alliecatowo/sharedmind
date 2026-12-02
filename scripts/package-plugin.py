@@ -2,7 +2,9 @@
 
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipInfo, ZipFile
+import argparse
 import json
+import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 source = ROOT / "plugin"
@@ -43,6 +45,8 @@ def build(stage):
     destination.parent.mkdir(exist_ok=True)
     files = {}
     for path in sorted(source.rglob("*")):
+        if path.is_symlink():
+            raise ValueError(f"Symbolic link in plugin: {path.relative_to(source)}")
         if not path.is_file():
             continue
         relative = path.relative_to(source).as_posix()
@@ -67,6 +71,31 @@ def build(stage):
     print(destination.relative_to(ROOT))
 
 
+def export_marketplace(destination):
+    """Materialize only the reviewed catalog, instructions, and production package."""
+    catalog_path = Path(".agents/plugins/marketplace.json")
+    catalog = json.loads((ROOT / catalog_path).read_text())
+    entries = catalog["plugins"]
+    if len(entries) != 1 or entries[0]["name"] != "sharedmind" or entries[0]["source"] != {"source": "local", "path": "./plugin"}:
+        raise ValueError("Marketplace must contain only the local SharedMind plugin.")
+    destination.mkdir(parents=True, exist_ok=False)
+    (destination / catalog_path.parent).mkdir(parents=True)
+    shutil.copyfile(ROOT / catalog_path, destination / catalog_path)
+    shutil.copyfile(ROOT / "docs/marketplace/README.md", destination / "README.md")
+    with ZipFile(ROOT / "artifacts/sharedmind-production.zip") as archive:
+        if set(archive.namelist()) != package_files:
+            raise ValueError("Unexpected production archive contents.")
+        for name in sorted(package_files):
+            target = destination / "plugin" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(archive.read(name))
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--marketplace-out", type=Path, help="Write a distribution-only repository tree to a new directory")
+    args = parser.parse_args()
     for environment in origins:
         build(environment)
+    if args.marketplace_out:
+        export_marketplace(args.marketplace_out)

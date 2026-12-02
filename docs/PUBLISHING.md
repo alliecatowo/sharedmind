@@ -1,6 +1,6 @@
 # Private testing and directory review
 
-The production server is [SharedMind MCP](https://sharedmind.alliecatowo.workers.dev/mcp). Keep this hostname stable across submissions. The staging server has its own identity, data, keys, queues and webhook transport. Both use DCR and exact registered redirects. The portable package is version 0.2.0. Build with `pnpm plugin`. It produces byte-reproducible production and staging ZIPs in artifacts.
+The production server is [SharedMind MCP](https://sharedmind.alliecatowo.workers.dev/mcp). Keep this hostname stable across submissions. The staging server has its own identity, data, keys, queues and webhook transport. Both use DCR and exact registered redirects. The portable package is version 0.3.0. Build with `pnpm plugin`. It produces byte-reproducible production and staging ZIPs in artifacts.
 
 ## Package validation
 
@@ -10,7 +10,11 @@ The root manifest validates against the published Agent Plugins 1.0.0 schema. Th
 
 ## Private distribution
 
-Install the staging URL directly in ChatGPT Plugins. For a client which supports a local plugin marketplace, point its marketplace entry at the unpacked plugin directory and install the packaged setup skill. A repository-based marketplace distributes code and instructions. Private Work access, user consent and workspace write controls remain in force. [Private testing](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [Packaging](https://developers.openai.com/plugins/build/plugins)
+To try the production plugin, use the [installation guide](https://sharedmind.alliecatowo.workers.dev/install/). The repository catalog is `.agents/plugins/marketplace.json`. Build a clean distribution tree from the production package with `pnpm plugin --marketplace-out /path/to/new-directory`. Its only files are the catalog, distribution README, and the seven production package files. Publish that tree to the distribution repository only after checking the diff. Keep the private application source, staging package and operational files in this repository. For GitHub-managed updates, track the default branch. An individual still authorizes their own account. [OpenAI marketplace guide](https://developers.openai.com/plugins/build/plugins) · [Workspace daily sync](https://help.openai.com/en/articles/20001504-importing-and-syncing-plugin-marketplaces-from-github)
+
+## Public listing destination
+
+OpenAI states that personal ChatGPT accounts can no longer create or publish new custom GPTs. SharedMind is an MCP-backed plugin and the public submission destination is the shared ChatGPT and Codex Plugins Directory. A verified developer identity, tool scan, reviewer access and walkthrough are required. [GPT Store eligibility](https://help.openai.com/en/articles/8798878-sharing-and-publishing-gpts) · [Plugin submission](https://developers.openai.com/plugins/deploy/submission)
 
 ## Before submission
 

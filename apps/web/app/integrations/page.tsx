@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Bot, ExternalLink, Layers2 } from "lucide-react";
 import { Header, Footer } from "@/components/shared";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
@@ -21,6 +22,7 @@ export default function Integrations() {
             </p>
           </div>
         </div>
+        <p className="mb-7"><Link className="text-link" href="/install/">Install SharedMind</Link></p>
         <div className="grid gap-5 md:grid-cols-2">
           {runtimeProviders.map((provider) => (
             <Card key={provider.name}>
