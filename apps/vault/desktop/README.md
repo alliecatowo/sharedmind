@@ -12,4 +12,6 @@ Building requires an Apple Silicon Mac, Xcode command-line tools, Python 3.12 or
 
 To check a file, choose **Open vault** and select **Verify a vault** in the workspace picker. Leave **Check original bytes and evidence** selected for a deep check. To make an encrypted copy, select **Back up a vault** and choose a new filename. The copy uses the Vault’s passphrase unless you choose and confirm a new one. Both operations show their results in the launcher. The final backup name appears only after verification finishes. **Cancel** discards a backup that is still in progress. Open a completed copy directly with **Open vault** and the passphrase chosen for that copy.
 
+For Claude Code sessions, open **Import an export** and choose **Claude Code session (.jsonl)** in the local import window. Select each transcript file you want to archive. [Claude Code import guide](../CLAUDE_CODE.md)
+
 The private prerelease uses a local ad-hoc signature. It has no Apple Developer ID or Apple notarization. Use the locally built app if your Mac requires a trusted development checkout. The command-line package remains available on supported Python platforms. Source distribution notices are inside the bundle’s Resources/ThirdPartyNotices folder.

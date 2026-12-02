@@ -7,6 +7,7 @@ from datetime import date
 from urllib.parse import quote, unquote
 
 from .database import VaultError
+from .provider_sources import PROVIDERS
 
 
 def evidence_ref(account, digest, node):
@@ -75,12 +76,7 @@ def search(
         "note",
     ):
         raise VaultError("Choose a supported message role.")
-    if provider is not None and provider not in (
-        "chatgpt",
-        "claude",
-        "gemini",
-        "markdown",
-    ):
+    if provider is not None and provider not in PROVIDERS:
         raise VaultError("Choose a supported source provider.")
 
     prefix, version_table, initial_binds = "", "latest_versions", []

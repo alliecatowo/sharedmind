@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from hashlib import sha256
 from pathlib import Path
 
+from .code_transcripts import PROVIDER as CODE_PROVIDER
 from .compiler import (
     OWNER_EXCERPT_VERSION,
     REVIEW_RULES,
@@ -28,6 +29,7 @@ def compile_version(db, account, version):
             active_branch=bool(r["active"]),
             visible=bool(r["visible"]),
             sequence=i,
+            archive_only=data["provider"] == CODE_PROVIDER,
         )
         for i, r in enumerate(data["nodes"])
     )
@@ -170,6 +172,10 @@ def select_excerpt(db, account, ref, start, end, *, quote_sha256=None):
         raise VaultError("Select 1–4,000 Unicode characters from one source turn.")
     with write_transaction(db):
         evidence = read_evidence(db, ref, account_scope=account)
+        if evidence["provider"] == CODE_PROVIDER:
+            raise VaultError(
+                "Claude Code session transcripts are available for source browsing only."
+            )
         current = db.execute(
             "SELECT 1 FROM latest_versions WHERE version=? AND account=?",
             (evidence["version"], account),

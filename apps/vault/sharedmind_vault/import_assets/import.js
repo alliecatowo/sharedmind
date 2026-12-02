@@ -81,10 +81,12 @@ function fileRow(file) {
 
 function syncSelection() {
   const markdown = provider.value === "markdown";
+  const codeSession = provider.value === "claude-code";
   picker.accept = markdown
     ? ".md,.zip,text/markdown,application/zip"
-    : ".zip,.json,application/zip,application/json";
+    : codeSession ? ".jsonl" : ".zip,.json,application/zip,application/json";
   document.querySelector("#markdown-help").hidden = !markdown;
+  document.querySelector("#claude-code-help").hidden = !codeSession;
   files = Array.from(picker.files || []);
   mixed.checked = false;
   mixedPanel.hidden =
@@ -92,7 +94,7 @@ function syncSelection() {
     !files.some((file) => /\.zip$/i.test(file.name));
   list.replaceChildren();
   rows = files.map(fileRow);
-  const allowed = markdown ? /\.(zip|md)$/i : /\.(zip|json)$/i;
+  const allowed = markdown ? /\.(zip|md)$/i : codeSession ? /\.jsonl$/i : /\.(zip|json)$/i;
   const invalid = files.some(
     (file) =>
       file.size === 0 ||
@@ -109,12 +111,12 @@ function syncSelection() {
         ? `Import ${files.length} files`
         : "Import files";
   summary.textContent = invalid
-    ? `Choose nonempty ${markdown ? "Markdown or notes ZIP" : "ZIP or JSON"} files within the size limit.`
+    ? `Choose nonempty ${markdown ? "Markdown or notes ZIP" : codeSession ? "Claude Code session .jsonl" : "ZIP or JSON"} files within the size limit.`
     : tooMany
       ? "Choose fewer files."
       : "";
   document.querySelector("#limits").textContent =
-    `Choose up to ${configuration.maxFiles} files, up to ${Math.floor(configuration.maxBytes / 1048576)} MiB each.${markdown ? ` Each indexed note is limited to ${Math.floor(configuration.markdownMaxNoteBytes / 1048576)} MiB; larger originals remain captured.` : ""}`;
+    `Choose up to ${configuration.maxFiles} files, up to ${Math.floor(configuration.maxBytes / 1048576)} MiB each.${markdown ? ` Each indexed note is limited to ${Math.floor(configuration.markdownMaxNoteBytes / 1048576)} MiB; larger originals remain captured.` : codeSession ? ` Session indexing is limited to ${Math.floor(configuration.claudeCodeMaxIndexBytes / 1048576)} MiB per file. Larger originals remain captured.` : ""}`;
 }
 
 function setStatus(row, text, state = "") {
@@ -127,9 +129,13 @@ function describeReceipt(row, receipt) {
   const banner = receipt.already_imported
     ? "Already imported"
     : "Saved to Vault";
+  const visible = report.coverage?.claude_code_visible_turns ?? 0;
+  const structural = report.coverage?.claude_code_structural_turns ?? 0;
   setStatus(
     row,
-    `${banner}. Snapshot ${receipt.snapshot}. ${report.conversations} ${receipt.provider === "markdown" ? "notes" : "conversations"}, ${report.nodes} ${receipt.provider === "markdown" ? "source records" : "turns"}.`,
+    receipt.provider === "claude-code"
+      ? `${banner}. Snapshot ${receipt.snapshot}. ${report.conversations} indexed ${report.conversations === 1 ? "session" : "sessions"}, ${visible} visible ${visible === 1 ? "turn" : "turns"}, ${structural} structural ${structural === 1 ? "record" : "records"}.`
+      : `${banner}. Snapshot ${receipt.snapshot}. ${report.conversations} ${receipt.provider === "markdown" ? "notes" : "conversations"}, ${report.nodes} ${receipt.provider === "markdown" ? "source records" : "turns"}.`,
     "complete",
   );
   const details = element("details");
