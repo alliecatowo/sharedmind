@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import http.client
 import json
 import random
 import tempfile
@@ -16,6 +15,7 @@ from urllib.parse import urlsplit
 from sharedmind_vault import banks, database
 from sharedmind_vault.bank_mcp import BankReader
 from sharedmind_vault.ingest import import_file
+from sharedmind_vault.local_model import chat_text
 from sharedmind_vault.review import candidate_evidence, compile_and_store, decide
 
 FIXTURE_VERSION = 1
@@ -411,30 +411,7 @@ def request_completion(
             },
         },
     }
-    # HTTPConnection does not follow redirects or use environment proxy settings.
-    connection = http.client.HTTPConnection(*endpoint, timeout=30)
-    try:
-        connection.request(
-            "POST",
-            "/v1/chat/completions",
-            body=database.encode(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
-        )
-        response = connection.getresponse()
-        if response.status != 200:
-            raise RuntimeError(f"Local chat endpoint returned HTTP {response.status}.")
-        body = response.read(MAX_REPLY_BYTES + 1)
-    finally:
-        connection.close()
-    if len(body) > MAX_REPLY_BYTES:
-        raise RuntimeError("Local chat response exceeds the size limit.")
-    try:
-        text = json.loads(body)["choices"][0]["message"]["content"]
-    except (ValueError, TypeError, KeyError, IndexError) as error:
-        raise RuntimeError("Local chat endpoint did not return a message.") from error
-    if not isinstance(text, str) or len(text) > 4096:
-        raise RuntimeError("Local chat endpoint returned an invalid message.")
-    return text
+    return chat_text(endpoint, payload)
 
 
 def _distinct_keys(fields: list[tuple[str, object]]) -> dict:

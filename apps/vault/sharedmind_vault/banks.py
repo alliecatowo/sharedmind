@@ -345,9 +345,17 @@ def register_arguments(subparsers) -> None:
         if command == "ask":
             action.add_argument("question")
             action.add_argument(
-                "--engine", choices=("lookup", "apple"), default="lookup"
+                "--engine", choices=("lookup", "apple", "loopback"), default="lookup"
             )
             action.add_argument("--limit", type=int, default=5)
+            action.add_argument(
+                "--port",
+                type=int,
+                help="Port of your local OpenAI-compatible model server.",
+            )
+            action.add_argument(
+                "--model", help="Exact model name on that local server."
+            )
         if command in ("add", "remove"):
             action.add_argument("candidate")
         if command == "export":
@@ -363,7 +371,14 @@ def execute_bank(db, args):
             from .bank_answers import ask_bank
 
             return ask_bank(
-                db, args.account, args.name, args.question, args.engine, args.limit
+                db,
+                args.account,
+                args.name,
+                args.question,
+                args.engine,
+                args.limit,
+                port=args.port,
+                model=args.model,
             )
         case "create":
             return create_bank(db, args.account, args.name)

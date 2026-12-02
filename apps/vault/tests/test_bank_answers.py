@@ -78,3 +78,59 @@ class BankAnswerTests(unittest.TestCase):
         self.assertEqual(
             ask_bank(self.db, "Demo", "Fieldwork", "Which paper?")["memories"], []
         )
+
+    def test_loopback_runtime_only_receives_the_verified_bank_shortlist(self):
+        import json
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from threading import Thread
+
+        received = []
+
+        class Model(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                received.append((self.path, body))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(
+                    json.dumps(
+                        {"choices": [{"message": {"content": '{"choice":1}'}}]}
+                    ).encode()
+                )
+
+            def log_message(self, *args):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Model) as server:
+            worker = Thread(target=server.handle_request, daemon=True)
+            worker.start()
+            result = ask_bank(
+                self.db,
+                "Demo",
+                "Fieldwork",
+                "Which paper?",
+                "loopback",
+                port=server.server_port,
+                model="fictional-test-model",
+            )
+            worker.join(timeout=5)
+        [path_and_body] = received
+        path, body = path_and_body
+        self.assertEqual(path, "/v1/chat/completions")
+        self.assertEqual(body["model"], "fictional-test-model")
+        [note] = json.loads(body["messages"][1]["content"])["evidence"]
+        self.assertEqual(set(note), {"number", "title", "wording"})
+        self.assertEqual(result["memories"][0]["text"], note["wording"])
+        self.assertNotIn("evidence_", json.dumps(body))
+        self.assertNotIn("jasmine", json.dumps(body))
+        with self.assertRaises(VaultError):
+            ask_bank(
+                self.db,
+                "Demo",
+                "Fieldwork",
+                "Which paper?",
+                "loopback",
+                port=0,
+                model="fixture",
+            )
