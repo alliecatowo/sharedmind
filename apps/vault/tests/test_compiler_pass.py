@@ -4,7 +4,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
+
+from sqlcipher3 import dbapi2 as sql
 
 from sharedmind_vault import compiler_pass
 from sharedmind_vault.compiler import MODEL_EXCERPT_VERSION
@@ -31,7 +34,8 @@ class CompilerPassTests(unittest.TestCase):
         self.db = self.enterContext(open_vault(self.path, _KEY, create=True))
         self.source = 0
 
-    def add(self, account, name, turns, *, hidden=None, alternate=False):
+    def add(self, account, name, turns, *, hidden=None, alternate=False, db=None):
+        database = self.db if db is None else db
         self.source += 1
         path = self.root / f"capture-{self.source}.json"
         document = conversation(name, name, turns)
@@ -49,10 +53,10 @@ class CompilerPassTests(unittest.TestCase):
                 "parent": None,
             }
         path.write_text(json.dumps([document], ensure_ascii=False), encoding="utf-8")
-        result = import_file(self.db, path, account)
+        result = import_file(database, path, account)
         version = next(
             row["version"]
-            for row in list_conversations(self.db, account)
+            for row in list_conversations(database, account)
             if row["conversation"] == name
         )
         return result["snapshot"], version
@@ -240,15 +244,61 @@ class CompilerPassTests(unittest.TestCase):
 
         def update(packets):
             self.assertEqual(len(packets), 2)
-            with open_vault(self.path, _KEY):
+            with open_vault(self.path, _KEY) as other:
                 self.add(
-                    _OWNER, "Changing", [("user", "Je bois du thé bleu maintenant.")]
+                    _OWNER, "Changing", [("user", "Je bois du thé bleu maintenant.")],
+                    db=other,
                 )
             return _selection(packets)
 
         outcome = self.advance(run, classify=update)
         self.assertEqual(outcome["counts"], {"proposed": 1, "version_changed": 1})
         self.assertEqual({row["version"] for row in self.proposals()}, {stable})
+
+    def test_work_commits_once_and_rolls_back_on_expiry_or_write_error(self):
+        _, version = self.add(
+            _OWNER, "Atomic", [("user", "Je bois du thé violet chaque matin.")]
+        )
+        initial = self.start(self.selected(version))
+        seconds = 10
+
+        def expire(packets):
+            nonlocal seconds
+            seconds = 30
+            return _selection(packets)
+
+        with (
+            patch.object(compiler_pass.time, "monotonic", lambda: seconds),
+            self.assertRaisesRegex(VaultError, "expired"),
+        ):
+            self.advance(initial, classify=expire, review_deadline=20)
+        self.db.execute("""CREATE TEMP TRIGGER test_write_failure BEFORE UPDATE ON compiler_passes
+                           BEGIN SELECT RAISE(ABORT, 'synthetic failed write'); END;""")
+        with self.assertRaises(sql.IntegrityError):
+            self.advance(initial, classify=_selection)
+        self.db.execute("DROP TRIGGER test_write_failure")
+        self.assertEqual(self.proposals(), [])
+        self.assertEqual(compiler_pass.list_passes(self.db, _OWNER), [initial])
+        self.assertFalse(self.db.in_transaction)
+        completed = self.advance(initial, classify=_selection)
+        self.assertEqual(self.advance(initial, classify=self.fail), completed)
+        self.assertEqual(completed["counts"], {"proposed": 1})
+
+    def test_individual_model_failure_is_reported_and_can_enter_a_later_pass(self):
+        _, version = self.add(
+            _OWNER, "Retry turn", [("user", "Je bois du thé orange chaque dimanche.")]
+        )
+        spec = self.selected(version)
+        failed = self.advance(
+            self.start(spec), classify=lambda _: [{"status": "generation_failed"}]
+        )
+        self.assertEqual(failed["counts"], {"model_skipped": 1})
+        self.assertEqual(failed["state"], "complete")
+        self.assertEqual(
+            self.advance(self.start(spec), classify=_selection)["counts"],
+            {"proposed": 1},
+        )
+        self.assertEqual(compiler_pass.preview(self.db, _OWNER, spec)["turns"], 0)
 
     def test_forgotten_source_is_never_sent_and_last_source_clears_pass_records(self):
         capture, removed = self.add(
@@ -286,3 +336,4 @@ class CompilerPassTests(unittest.TestCase):
         )
         self.assertGreater(done["counts"].get("proposed", 0), 0, done)
         self.assertTrue(verify_vault(self.db, deep=True)["ok"])
+        print(f"Synthetic native compiler outcomes: {done['counts']}")

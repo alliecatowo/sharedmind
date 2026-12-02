@@ -55,6 +55,23 @@ async function review(page: Page, account: string) {
   return panel;
 }
 
+async function holdFirstBatch(page: Page) {
+  const endpoint = "**/api/review/compiler-pass";
+  let arrived = () => {}, release = () => {}, batches = 0;
+  const waiting = new Promise<void>((resolve) => { release = resolve; });
+  const ready = new Promise<void>((resolve) => { arrived = resolve; });
+  await page.route(endpoint, async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.action !== "batch" || ++batches !== 1) return route.continue();
+    expect(Object.keys(body).sort()).toEqual(["account", "action", "id", "revision"]);
+    const response = await route.fetch();
+    arrived();
+    await waiting;
+    await route.fulfill({ response });
+  });
+  return { ready, release, requests: () => batches, reset: () => page.unroute(endpoint) };
+}
+
 test("an owner previews a selected pass, pauses, restarts and safely resumes it", async ({ page }) => {
   const fixture = await mkdtemp(join(tmpdir(), "sharedmind-compiler-pass-test-"));
   const children: ChildProcess[] = [];
@@ -73,28 +90,15 @@ test("an owner previews a selected pass, pauses, restarts and safely resumes it"
     await expect(panel.locator("#compiler-pass-plan-count")).toContainText("8 turns in 2 conversations planned");
     await expect(panel.getByRole("progressbar")).toBeHidden();
 
-    const endpoint = "**/api/review/compiler-pass";
-    let pauseBatch = () => {}, releaseBatch = () => {};
-    const waiting = new Promise<void>((resolve) => { releaseBatch = resolve; });
-    const batchReady = new Promise<void>((resolve) => { pauseBatch = resolve; });
-    let batches = 0;
-    await page.route(endpoint, async (route) => {
-      const body = route.request().postDataJSON();
-      if (body.action !== "batch" || ++batches !== 1) return route.continue();
-      expect(Object.keys(body).sort()).toEqual(["account", "action", "id", "revision"]);
-      const response = await route.fetch();
-      pauseBatch();
-      await waiting;
-      await route.fulfill({ response });
-    });
+    const first = await holdFirstBatch(page);
     await panel.getByRole("button", { name: "Start this pass" }).click();
-    await batchReady;
+    await first.ready;
     await panel.getByRole("button", { name: "Pause after this batch" }).click();
-    releaseBatch();
+    first.release();
     await expect(panel.locator("#compiler-pass-status")).toContainText("Pass paused");
     await expect(panel.locator("#compiler-pass-count")).toContainText("5 of 8 turns checked");
-    expect(batches).toBe(1);
-    await page.unroute(endpoint);
+    expect(first.requests()).toBe(1);
+    await first.reset();
     await stop(children[0]);
 
     children.push(await launch(page, fixture));
@@ -115,6 +119,47 @@ test("an owner previews a selected pass, pauses, restarts and safely resumes it"
     expect((await new AxeBuilder({ page }).include("#compiler-pass-panel").analyze()).violations).toEqual([]);
   } finally {
     for (const child of children) await stop(child);
+    await rm(fixture, { recursive: true, force: true });
+  }
+});
+
+test("switching accounts stops further batches and the owner can cancel the saved remainder", async ({ page }) => {
+  const fixture = await mkdtemp(join(tmpdir(), "sharedmind-compiler-cancel-test-"));
+  let child: ChildProcess | undefined;
+  try {
+    child = await launch(page, fixture);
+    const account = page.getByLabel("Account label", { exact: true });
+    await account.selectOption("Pass owner");
+    const origin = new URL(page.url()).origin;
+    const locked = await page.request.post(origin + "/api/review/compiler-pass", {
+      headers: { Origin: origin },
+      data: { account: "Pass owner", action: "list" },
+    });
+    expect(locked.status()).toBe(403);
+    const panel = await review(page, "Pass owner");
+    await panel.getByLabel("Conversations to check").selectOption("account");
+    await panel.getByLabel("Owner turn limit").fill("8");
+    await panel.getByRole("button", { name: "Preview suggestion pass" }).click();
+    await expect(panel.locator("#compiler-pass-plan-count")).toContainText("8 turns in 3 conversations planned");
+    const first = await holdFirstBatch(page);
+    await panel.getByRole("button", { name: "Start this pass" }).click();
+    await first.ready;
+    await account.selectOption("Other account");
+    await expect(panel.getByRole("progressbar")).toBeHidden();
+    first.release();
+    await review(page, "Other account");
+    await expect(panel.getByRole("progressbar")).toBeHidden();
+    await account.selectOption("Pass owner");
+    await review(page, "Pass owner");
+    await expect(panel.locator("#compiler-pass-count")).toContainText("5 of 8 turns checked");
+    expect(first.requests()).toBe(1);
+    page.once("dialog", (dialog) => dialog.accept());
+    await panel.getByRole("button", { name: "Cancel remaining turns" }).click();
+    await expect(panel.getByRole("heading", { name: "Pass cancelled" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Resume saved pass" })).toBeHidden();
+    await expect(panel.getByRole("list", { name: "Pass results" })).toContainText("Pending suggestions · 5");
+  } finally {
+    if (child) await stop(child);
     await rm(fixture, { recursive: true, force: true });
   }
 });

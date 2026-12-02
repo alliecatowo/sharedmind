@@ -19,12 +19,14 @@ _INTEGER = 2**63 - 1
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _SHA = re.compile(r"[0-9a-f]{64}")
 _PROVIDERS = (CODE_PROVIDER, "markdown")
-_NEW_TURN = """
+_PROPOSED = """EXISTS (SELECT 1 FROM proposals p WHERE p.version=n.version
+  AND json_valid(p.source) AND json_extract(p.source,'$.message_id')=n.node)"""
+_CHECKED = """EXISTS (SELECT 1 FROM compiler_pass_turns previous WHERE previous.node=n.id
+  AND previous.reason NOT IN ('source_forgotten','version_changed','already_proposed',
+                              'already_checked','model_skipped','invalid_selection'))"""
+_NEW_TURN = f"""
   n.speaker='user' AND n.active=1 AND n.visible=1
-  AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.version=n.version
-    AND json_valid(p.source) AND json_extract(p.source,'$.message_id')=n.node)
-  AND NOT EXISTS (SELECT 1 FROM compiler_pass_turns previous WHERE previous.node=n.id
-    AND previous.reason NOT IN ('source_forgotten','version_changed','already_proposed','already_checked'))
+  AND NOT {_PROPOSED} AND NOT {_CHECKED}
 """
 
 
@@ -216,15 +218,12 @@ def start(db, account, spec, fingerprint, identifier, *, review_deadline=None):
 def _pending(db, account, identifier):
     metadata = list(
         db.execute(
-            """SELECT t.position,t.node,v.id AS version,v.digest,
+            f"""SELECT t.position,t.node,v.id AS version,v.digest,
         CASE WHEN n.id IS NULL THEN 'source_forgotten'
          WHEN l.version IS NULL OR v.account IS NOT ? OR v.provider IN (?,?)
             OR n.active!=1 OR n.visible!=1 OR n.speaker IS NOT 'user' THEN 'version_changed'
-         WHEN EXISTS(SELECT 1 FROM proposals p WHERE p.version=n.version AND json_valid(p.source)
-            AND json_extract(p.source,'$.message_id')=n.node) THEN 'already_proposed'
-         WHEN EXISTS(SELECT 1 FROM compiler_pass_turns previous WHERE previous.node=n.id
-            AND previous.reason NOT IN ('source_forgotten','version_changed','already_proposed','already_checked'))
-            THEN 'already_checked' END AS excluded
+         WHEN {_PROPOSED} THEN 'already_proposed'
+         WHEN {_CHECKED} THEN 'already_checked' END AS excluded
         FROM compiler_pass_turns t
         LEFT JOIN nodes n ON n.id=t.node LEFT JOIN versions v ON v.id=n.version
         LEFT JOIN latest_versions l ON l.version=v.id AND l.account=?
