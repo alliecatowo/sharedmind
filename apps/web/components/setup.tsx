@@ -290,9 +290,9 @@ export function Setup() {
               Check your ChatGPT access
             </h2>
             <p className="mt-2">
-              On <strong>Personal Pro</strong>, use search and fetch to read
-              your SharedMind exchanges. You can send a request or review a
-              reply on the SharedMind website.
+              One <strong>Personal Pro</strong> account completed this setup
+              test in cloud Work. After connecting, run the test to check your
+              account. You can also read exchanges in ordinary Chat.
             </p>
             <p className="mt-2">
               For automatic replies, ChatGPT must expose write tools and
