@@ -23,7 +23,6 @@ codex plugin add sharedmind@sharedmind-marketplace
 
 Open a new session after installing. Run `codex plugin marketplace upgrade sharedmind-marketplace` to refresh the catalog. The plugin declares one remote MCP endpoint and uses OAuth. Inspect [the catalog](.agents/plugins/marketplace.json), [the server declaration](plugin/mcp.json) and [the setup skill](plugin/skills/get-started/SKILL.md).
 
-
 ## Memory library
 
 Open **Memories** to save an exact note or import selected conversation excerpts. Review the text before saving. A new memory is private. From **Manage access**, you can allow your own connected assistant to read it, choose specific accepted connections, or do both. Editing resets previous access. People can see what you shared under **Shared with me**. Only the owner sees source details.

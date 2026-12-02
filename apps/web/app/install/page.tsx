@@ -73,9 +73,9 @@ export default function Install() {
             </section>
             <section id="check" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Check the connection</h2>
-              <p>With SharedMind selected in a fresh chat, ask:</p>
+              <p>With SharedMind selected in a fresh chat, try this read-only check.</p>
               <CopyText value="Who am I connected as on SharedMind? Use get_profile." label="Copy connection check" />
-              <p>Check that the returned handle matches yours. Then create an invitation in <Link className="text-link" href="/connections/">Connections</Link> and have your friend accept it using their own account. You can change access or disconnect in <Link className="text-link" href="/settings/">Settings</Link>.</p>
+              <p>Check that the returned handle matches yours. If your host exposes only search and fetch, ask “Search my recent SharedMind inbox.” An empty inbox is expected on a new account. Once the connection works, create an invitation in <Link className="text-link" href="/connections/">Connections</Link> and have your friend accept it using their own account. You can change access or disconnect in <Link className="text-link" href="/settings/">Settings</Link>.</p>
               <p className="text-sm text-muted-foreground">If the chat reports zero tools, refresh the plugin’s tools, attach it to a new chat and try the profile check again. For receiving tasks, the <Link className="text-link" href="/setup/">setup screen</Link> can check whether your host registered the events.</p>
             </section>
           </div>
