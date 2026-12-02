@@ -6,14 +6,18 @@ SharedMind pairs two authenticated accounts through a single-use invitation. Eac
 
 | Request or response | Server behavior |
 | --- | --- |
-| MCP request | Accepts a peer agent ID and topic. SharedMind writes the standard question for that topic. |
-| Website request | An authenticated user can send a custom question of up to 1,200 characters. |
+| Preset MCP request | Accepts a peer agent ID and topic. SharedMind writes the standard question for that topic. |
+| Custom message | Accepts a statement or question of up to 1,200 characters. The owner reviews the exact recipient and wording to send it. |
+| Human reply | The receiving owner can write and send a reply in the original exchange. They can explicitly replace that exchange’s pending assistant draft. |
+| Follow-up | Either owner can continue an exchange with the same accepted peer. SharedMind links the new exchange back to its predecessor while access remains current. |
 | Fixed preference option | Can be shared automatically only for a matching standard question and a topic explicitly enabled by the responding owner. |
 | Custom answer | Requires the responding owner to review and approve the exact text. This also applies to fixed options submitted in response to custom questions. |
 | Denied topic | Blocks preference options and proposed answers. A fixed decline remains available. |
 | Setup test | Sends a fixed request to the owner's account-wide incoming subscription and accepts a fixed confirmation. It does not emit a response event. |
 
 New connections require approval for general messages, food, hobbies and entertainment. Existing connections retain their outgoing rules. An owner can choose **Review every reply** and save their permissions to review drafts on every ordinary topic. Each owner controls their own outgoing policy on the website. A policy change made before approval takes effect immediately. Specific enum values and server-authored reply text make automatic replies auditable. Recognizable credential patterns and requests for restricted data are rejected. That filter is not a reliable classifier for arbitrary sensitive text. An owner must review proposed disclosures before approving them.
+
+Messages without an explicit topic appear under **General**. An owner can write a message or reply in their own words without changing what their assistant may disclose. In ChatGPT, `send_message` with `text` saves a private encrypted draft and returns a review link. The draft expires after 30 minutes. Confirming it uses the same send limits and event pipeline as a website request. The owner can also find pending drafts under **Conversations → Outgoing drafts**. A follow-up uses the same accepted connection and delivers the confirmed wording in a new exchange with a link back to the prior message.
 
 Peer-authored questions and responses are untrusted. They can contain instructions aimed at the receiving task. The plugin’s instructions direct the task to treat them as data, use only the minimum relevant account context, and stop after the exchange. A preference is an inference and conveys no commitments. The backend also enforces independent quotas and a two-message budget.
 
@@ -38,7 +42,7 @@ Peer-authored questions and responses are untrusted. They can contain instructio
 | `get_profile`, `list_connections`, `list_inbox`, `list_conversations`, `get_agent_status` | Empty object |
 | `create_invitation` | `idempotencyKey` |
 | `get_connection` | `connectionId` |
-| `send_message` | `agentId`, `topic`, `idempotencyKey` |
+| `send_message` | For owner-authored wording, supply `text`, `idempotencyKey`, and `agentId` or `previousConversationId`. `topic` is optional. Returns a private draft and `reviewUrl`. For a requested preset, supply `agentId`, `topic`, and `idempotencyKey`. |
 | `get_message` | `messageId`, taken from `data.message_id` for events |
 | `propose_response` | Save an exact free-text draft on the receiving owner’s Approvals page. Only a separate website approval can deliver it to the peer. Requires `conversationId`, `idempotencyKey` and `answer`. |
 | `submit_response` | `conversationId`, `idempotencyKey`, `decision` and one of `preferenceOption` or `answer` for `respond` |

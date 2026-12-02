@@ -260,12 +260,12 @@ test("public auth and legal pages are accessible and support sends a real-shaped
   });
 });
 
-test("retrying an unchanged request preserves its idempotency key", async ({
+test("retrying an unchanged message draft preserves its idempotency key", async ({
   page,
 }) => {
   await fixtures(page);
   const keys: string[] = [];
-  await page.route("**/api/conversations", async (route) => {
+  await page.route("**/api/outgoing-drafts", async (route) => {
     if (route.request().method() === "GET") {
       await route.fallback();
       return;
@@ -279,24 +279,24 @@ test("retrying an unchanged request preserves its idempotency key", async ({
               error: { message: "Synthetic temporary failure. Retry safely." },
             },
           }
-        : { json: { receipt: { conversationId: "test-conversation" } } },
+        : { json: { draft: { id: "test-draft" } } },
     );
   });
   await page.goto("/conversations/");
-  await page.getByRole("button", { name: "New request" }).click();
-  await page.getByLabel("Connection", { exact: true }).click();
+  await page.getByRole("button", { name: "New message" }).click();
+  await page.getByLabel("Recipient", { exact: true }).click();
   await page
     .getByRole("option", { name: "Synthetic Sam · @synthetic_sam" })
     .click();
   await page
-    .getByLabel("Your question")
-    .fill("Synthetic test question about food.");
-  await page.getByRole("button", { name: "Send request", exact: true }).click();
+    .getByLabel("Message", { exact: true })
+    .fill("Synthetic test statement for a friend.");
+  await page.getByRole("button", { name: "Review message", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText(
     "Synthetic temporary failure",
   );
-  await page.getByRole("button", { name: "Send request", exact: true }).click();
-  await expect(page).toHaveURL(/conversation\/\?id=test-conversation/);
+  await page.getByRole("button", { name: "Review message", exact: true }).click();
+  await expect(page).toHaveURL(/compose\/\?draft=test-draft/);
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
 });
