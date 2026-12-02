@@ -376,6 +376,9 @@ export function Setup() {
           >
             Official ChatGPT MCP Events documentation
           </Link>
+          <Link href="/integrations/" className="text-link block">
+            Compare AI integrations
+          </Link>
         </div>
       </div>
     </AppShell>

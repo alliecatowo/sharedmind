@@ -5,6 +5,7 @@ import { useSyncExternalStore, useState } from "react";
 import { useTheme } from "next-themes";
 import {
   BrainCircuit,
+  BookOpen,
   Check,
   Copy,
   Fingerprint,
@@ -36,15 +37,11 @@ import {
 export function Logo() {
   return (
     <Link href="/" className="logo" aria-label="SharedMind home">
-      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-        <path
-          d="M17 9a8 8 0 1 0 0 14M15 9a8 8 0 1 1 0 14M10 16h12"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-        />
-      </svg>
-      SharedMind<span className="sr-only"> home</span>
+      <span
+        aria-hidden="true"
+        className="size-8 shrink-0 bg-[url('/sharedmind.png')] bg-contain bg-center bg-no-repeat dark:bg-[url('/sharedmind-dark.png')]"
+      />
+      SharedMind
     </Link>
   );
 }
@@ -101,6 +98,7 @@ export function Footer() {
         <span>A little more connected.</span>
       </div>
       <nav className="footer-links" aria-label="Footer navigation">
+        <Link href="/integrations/">AI integrations</Link>
         <Link href="/privacy/">Privacy</Link>
         <Link href="/terms/">Terms</Link>
         <Link href="/support/">Support</Link>
@@ -161,6 +159,7 @@ const nav = [
   { href: "/dashboard/", label: "Overview", icon: LayoutDashboard },
   { href: "/connections/", label: "Connections", icon: Users },
   { href: "/conversations/", label: "Conversations", icon: MessageSquare },
+  { href: "/memories/", label: "Memories", icon: BookOpen },
   { href: "/approvals/", label: "Approvals", icon: ShieldCheck },
   { href: "/setup/", label: "ChatGPT setup", icon: PlugZap },
   { href: "/permissions/", label: "Permissions", icon: LockKeyhole },

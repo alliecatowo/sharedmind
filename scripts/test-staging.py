@@ -242,6 +242,48 @@ def verify_revocation(a, b):
     )
 
 
+def verify_vault(owner, peer, connection_id):
+    marker = "synthetic-" + uuid.uuid4().hex
+    body = {
+        "title": "Staging memory access check",
+        "text": "The synthetic expedition chose " + marker,
+        "source": {"kind": "import", "label": "example.md", "reference": "test only"},
+        "idempotencyKey": marker,
+    }
+    created = owner.request("/api/memories", body)[1]["memory"]
+    mid = created["id"]
+    path = "/api/memories/" + mid
+    peer_args = {"connectionId": connection_id, "memoryId": mid}
+
+    def denied(host, name, args):
+        result = host.rpc("tools/call", {"name": name, "arguments": args})
+        assert result.get("isError") and marker not in json.dumps(result)
+
+    try:
+        assert not created["assistantAccess"] and not created["sharedConnectionIds"]
+        assert owner.request("/api/memories", body)[1]["deduplicated"]
+        denied(owner, "get_my_memories", {"memoryId": mid})
+        denied(peer, "get_shared_memories", peer_args)
+        peer.request(path, expected=(404,))
+        granted = owner.request(path + "/shares", {
+            "revision": created["revision"], "connectionIds": [connection_id], "assistantAccess": True,
+        }, method="PUT")[1]["memory"]
+        expected = {"id": mid, "title": body["title"], "text": body["text"]}
+        assert owner.tool("get_my_memories", {"memoryId": mid})["memory"] == expected
+        assert peer.tool("get_shared_memories", peer_args)["memory"] == expected
+        assert peer.request("/api/connections/" + connection_id + "/shared-memories/" + mid)[1]["memory"] == expected
+        edited = owner.request(path, {
+            "revision": granted["revision"], "title": body["title"], "text": "Revised privately.",
+        }, method="PATCH")[1]["memory"]
+        assert not edited["assistantAccess"] and not edited["sharedConnectionIds"]
+        denied(owner, "get_my_memories", {"memoryId": mid})
+        denied(peer, "get_shared_memories", peer_args)
+    finally:
+        owner.request(path, method="DELETE")
+    owner.request(path, expected=(404,))
+    print("Verified private import, idempotent save, exact grants, read protection after edit, and deletion.", flush=True)
+
+
 def main():
     creds = json.loads(
         Path(
@@ -280,8 +322,8 @@ def main():
         )
         assert "events" in init["capabilities"]
         catalog = host.rpc("tools/list")["tools"]
-        assert len(catalog) == 15
-        assert {"search", "fetch"}.issubset({tool["name"] for tool in catalog})
+        assert len(catalog) == 17
+        assert {"search", "fetch", "get_my_memories", "get_shared_memories"}.issubset({tool["name"] for tool in catalog})
         for tool in catalog:
             check_schema_patterns(tool["inputSchema"])
             check_schema_patterns(tool["outputSchema"])
@@ -292,7 +334,7 @@ def main():
             assert policy[0]["scopes"] == [scope]
         assert len(host.rpc("events/list")["events"]) == 2
     print(
-        "Two independent probe sessions completed OAuth with S256. They discovered 15 tools and two events.",
+        "Two independent probe sessions completed OAuth with S256. They discovered 17 tools and two events.",
         flush=True,
     )
     conns = a.request("/api/connections")[1]["connections"]
@@ -308,6 +350,7 @@ def main():
     if not conn:
         code = a.request("/api/invitations", {})[1]["invitation"]["code"]
         conn = b.request("/api/invitations/accept", {"code": code})[1]["connection"]
+    verify_vault(a, b, conn["id"])
     old_policy = b.request("/api/connections/" + conn["id"])[1]["connection"]["policy"]
     subscriptions = []
     try:
