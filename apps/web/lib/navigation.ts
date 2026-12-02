@@ -22,6 +22,14 @@ const snapshot = () =>
 export function useReturnPath() {
   return useSyncExternalStore(subscribe, snapshot, () => null);
 }
+const currentPathSnapshot = () =>
+  safeReturnPath(
+    window.location.pathname + window.location.search + window.location.hash,
+  );
+/** Preserve a private page's complete local destination when authentication is required. */
+export function useCurrentReturnPath() {
+  return useSyncExternalStore(subscribe, currentPathSnapshot, () => null);
+}
 export function withReturnPath(path: string, next: string | null) {
   return next ? `${path}?next=${encodeURIComponent(next)}` : path;
 }

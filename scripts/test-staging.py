@@ -16,13 +16,25 @@ from urllib.error import HTTPError
 from http.cookiejar import CookieJar
 from html.parser import HTMLParser
 from base64 import urlsafe_b64encode
-import hashlib, json, os, secrets, time, uuid
+import hashlib, json, os, re, secrets, time, uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE = "https://sharedmind-staging.alliecatowo.workers.dev"
 FIXTURE = "https://sharedmind-protocol-receiver-staging.alliecatowo.workers.dev"
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
 SCOPES = "sharedmind:read sharedmind:write sharedmind:events offline_access"
+
+
+def check_schema_patterns(schema):
+    if isinstance(schema, list):
+        for child in schema:
+            check_schema_patterns(child)
+    elif isinstance(schema, dict):
+        for key, child in schema.items():
+            if key == "pattern":
+                re.compile(child)
+            else:
+                check_schema_patterns(child)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -268,8 +280,11 @@ def main():
         )
         assert "events" in init["capabilities"]
         catalog = host.rpc("tools/list")["tools"]
-        assert len(catalog) == 13
+        assert len(catalog) == 15
+        assert {"search", "fetch"}.issubset({tool["name"] for tool in catalog})
         for tool in catalog:
+            check_schema_patterns(tool["inputSchema"])
+            check_schema_patterns(tool["outputSchema"])
             policy = tool["securitySchemes"]
             assert policy == tool["_meta"]["securitySchemes"]
             assert policy[0]["type"] == "oauth2"
@@ -277,7 +292,7 @@ def main():
             assert policy[0]["scopes"] == [scope]
         assert len(host.rpc("events/list")["events"]) == 2
     print(
-        "Two independent probe sessions completed OAuth with S256. They discovered 13 tools and two events.",
+        "Two independent probe sessions completed OAuth with S256. They discovered 15 tools and two events.",
         flush=True,
     )
     conns = a.request("/api/connections")[1]["connections"]
@@ -392,6 +407,11 @@ def main():
         assert (
             conversation["state"] == "responded" and len(conversation["messages"]) == 2
         )
+        found = a.tool("search", {"query": "food"})["results"]
+        assert any(item["id"] == receipt["conversationId"] for item in found)
+        fetched = a.tool("fetch", {"id": receipt["conversationId"]})
+        assert fetched["url"] == SITE + "/conversation/?id=" + receipt["conversationId"]
+        assert "Thai food" in fetched["text"]
         print(
             f"Signed request acknowledged in {t1}s; human approval, signed response, and retrieval completed in {round(time.monotonic() - started, 1)}s total. No native ChatGPT execution in this test.",
             flush=True,

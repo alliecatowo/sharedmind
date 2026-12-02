@@ -309,3 +309,40 @@ test("auth switch retains valid consent destinations and rejects external return
     ).toHaveAttribute("href", "/register/");
   }
 });
+
+test("a signed-out conversation citation keeps its local destination across auth screens", async ({
+  page,
+}) => {
+  await fixtures(page);
+  await page.route("**/api/auth/session", (route) =>
+    route.fulfill({ json: { user: null } }),
+  );
+  const citation =
+    "/conversation/?id=11111111-1111-4111-8111-111111111111#request";
+  await page.goto(citation);
+  await expect(
+    page.getByRole("heading", { name: "Your connections are private." }),
+  ).toBeVisible();
+  const login = page.getByRole("link", { name: "Sign in", exact: true });
+  await expect(login).toHaveAttribute(
+    "href",
+    `/login/?next=${encodeURIComponent(citation)}`,
+  );
+  await login.click();
+  await expect(page).toHaveURL(/\/login\//);
+  expect(new URL(page.url()).searchParams.get("next")).toBe(citation);
+  const register = page.getByRole("link", {
+    name: "Create an account",
+    exact: true,
+  });
+  await expect(register).toHaveAttribute(
+    "href",
+    `/register/?next=${encodeURIComponent(citation)}`,
+  );
+  await register.click();
+  await expect(page).toHaveURL(/\/register\//);
+  expect(new URL(page.url()).searchParams.get("next")).toBe(citation);
+  await expect(
+    page.getByRole("link", { name: "Sign in", exact: true }).last(),
+  ).toHaveAttribute("href", `/login/?next=${encodeURIComponent(citation)}`);
+});
