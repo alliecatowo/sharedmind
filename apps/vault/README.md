@@ -2,6 +2,10 @@
 
 Keep the original export on your computer, find the turn behind a memory, and choose the wording an assistant can read. This is a separate desktop tool in the private SharedMind repository. The hosted memory library works with an ordinary account in the browser.
 
+## Open the Mac app
+
+Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.2.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
+
 ## Try the fictional notebook
 
 From the repository root, run:
@@ -71,3 +75,32 @@ Choose **Memories → Import → JSON** in the hosted app to preview the exporte
 For an assistant operating directly against one local bank, use its read-only MCP connection. The owner binds the session to a bank at launch. Tool calls can read current approved wording in that bank. [Bank MCP setup](BANK_MCP.md)
 
 Read the extraction rules and synthetic evaluation before using memory recall as a quality measure. [Compiler and provenance](EVIDENCE.md) · [Measured archive evaluation](evaluation/README.md)
+
+## Keep a passage the compiler missed
+
+Choose a visible turn on the active branch of a current source. `excerpt` accepts a stable source ref and two Unicode character offsets. The first offset is included and the last is excluded. This works with any language. A selection from an assistant reply retains the assistant role. Saving a selection creates a pending proposal for your review.
+
+```sh
+pnpm vault excerpt 'SOURCE_REF' 0 25
+pnpm vault review CANDIDATE_ID kept --title "Route" --text-file ./route.txt
+pnpm vault history CANDIDATE_ID
+```
+
+Every review records the wording, decision and revision for the local owner. If a later source changes a fact, review and keep the replacement, then explicitly link the correction to the earlier memory:
+
+```sh
+pnpm vault correct EARLIER_ID REPLACEMENT_ID --effective-on 2026-01-07
+```
+
+The action withdraws the old memory from its banks immediately and records the relationship in both histories. The replacement keeps its own grants, so choose its bank separately. The effective date records when the owner says the fact changed. Audit time records when the decision was made in the vault. Unrelated exports and text already read by another assistant retain their original contents.
+
+## Find a historical turn
+
+```sh
+pnpm vault search "field notebook" --from-date 2022-01-01 --through-date 2022-12-31 --role user
+pnpm vault search "blue bridge" --match phrase --provider chatgpt --at-snapshot 1
+```
+
+Dates select the original turn’s UTC calendar date. A date range excludes turns without a usable timestamp. An optional snapshot selects which retained conversation versions were known at the time of that import. Hidden and alternate controls still apply. Use `--match any` for a ranked union of words, `phrase` for adjacent tokens, or the default `all` for messages containing every term.
+
+Run `pnpm vault coverage` to see how many retained input bytes, current source nodes and compiled turns belong to the selected account. It also reports reasons for skipped turns, proposal decisions and distinct banked memories. `pnpm vault coverage --reason no_supported_pattern` locates visible text the rules skipped. Use `--reason uncompiled` to locate new versions. Hidden and alternate turns have references, with their excerpts omitted from the coverage list.

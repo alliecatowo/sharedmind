@@ -8,6 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <script src="/viewer.js" defer></script>
     <script src="/review.js" defer></script>
+    <script src="/curation.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -92,6 +93,29 @@
           </p>
         </section>
         <div id="archive-view">
+          <details id="coverage-view" class="snapshots">
+            <summary>Index and review coverage</summary>
+            <div id="coverage-summary"></div>
+            <div class="coverage-controls">
+              <label for="coverage-reason">Inspect a coverage category</label
+              ><select id="coverage-reason">
+                <option value="uncompiled">Uncompiled sources</option>
+              </select>
+            </div>
+            <div id="coverage-items"></div>
+            <div class="paging">
+              <button
+                id="coverage-previous"
+                class="quiet"
+                type="button"
+                disabled
+              >
+                Previous coverage items</button
+              ><button id="coverage-next" class="quiet" type="button" disabled>
+                Next coverage items
+              </button>
+            </div>
+          </details>
           <details class="snapshots">
             <summary>
               Snapshot coverage <span id="snapshot-count"></span>
@@ -257,6 +281,35 @@
             <p id="bank-note" class="fineprint bank-note">
               Choose a bank to inspect its currently kept entries.
             </p>
+            <section
+              id="bank-ask"
+              class="bank-ask"
+              hidden
+              aria-labelledby="bank-ask-title"
+            >
+              <h3 id="bank-ask-title">Ask this bank</h3>
+              <p class="fineprint">
+                Shows exact owner-approved wording from the selected bank. Check
+                whether the saved wording applies to your question.
+              </p>
+              <form id="bank-ask-form">
+                <label for="bank-question">Question for this bank</label
+                ><input id="bank-question" maxlength="800" autocomplete="off" />
+                <div class="bank-ask-controls">
+                  <div>
+                    <label for="bank-ask-engine">Local method</label
+                    ><select id="bank-ask-engine">
+                      <option value="lookup">Keyword matching</option>
+                    </select>
+                  </div>
+                  <button id="bank-ask-submit" type="submit">
+                    Ask this bank
+                  </button>
+                </div>
+              </form>
+              <p id="bank-ask-status" class="fineprint"></p>
+              <div id="bank-answer"></div>
+            </section>
             <div id="bank-items" class="bank-items"></div>
             <div class="paging">
               <button id="bank-previous" class="quiet" type="button" disabled>

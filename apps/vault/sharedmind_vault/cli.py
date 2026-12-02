@@ -65,6 +65,11 @@ def arguments():
         help="Capture every byte of a mixed Google Takeout ZIP locally, including other products.",
     )
     imp.add_argument("--index-mib", type=int, default=DEFAULT_INDEX_BYTES // (1024**2))
+    picker = sub.add_parser(
+        "import-ui", help="Choose export files in a private local import window."
+    )
+    picker.add_argument("--account", default="personal")
+    picker.add_argument("--no-open", action="store_true", help="Print the local link.")
     sub.add_parser("snapshots", help="List saved files and coverage reports.")
     c = sub.add_parser("conversations", help="List current conversation versions.")
     c.add_argument("--account", default="personal")
@@ -82,6 +87,19 @@ def arguments():
     q.add_argument("--limit", type=int, default=20)
     q.add_argument("--include-alternates", action="store_true")
     q.add_argument("--include-hidden", action="store_true")
+    q.add_argument("--from-date", help="First UTC calendar date of a source turn.")
+    q.add_argument("--through-date", help="Last UTC calendar date of a source turn.")
+    q.add_argument(
+        "--role",
+        choices=("user", "assistant", "tool", "system", "developer", "activity"),
+    )
+    q.add_argument("--provider", choices=("chatgpt", "claude", "gemini"))
+    q.add_argument(
+        "--at-snapshot",
+        type=int,
+        help="Search the retained versions known at this import.",
+    )
+    q.add_argument("--match", choices=("all", "any", "phrase"), default="all")
     q = sub.add_parser(
         "show", help="Retrieve the original mapping node and snapshot location."
     )
@@ -156,6 +174,43 @@ def arguments():
         help="Optional file containing the owner's revised wording.",
     )
     q = sub.add_parser(
+        "coverage",
+        help="Audit source coverage, skipped turns, review decisions and bank membership.",
+    )
+    q.add_argument("--account", default="personal")
+    q.add_argument(
+        "--reason",
+        help="List source turns with this reason, or versions marked uncompiled.",
+    )
+    q.add_argument("--limit", type=int, default=30)
+    q.add_argument("--offset", type=int, default=0)
+    q = sub.add_parser(
+        "excerpt",
+        help="Propose a source-linked passage using Unicode character offsets.",
+    )
+    q.add_argument("ref")
+    q.add_argument("start", type=int)
+    q.add_argument("end", type=int)
+    q.add_argument("--account", default="personal")
+    q = sub.add_parser(
+        "history", help="Show owner decisions and wording changes for one candidate."
+    )
+    q.add_argument("id")
+    q.add_argument("--account", default="personal")
+    q.add_argument("--limit", type=int, default=30)
+    q.add_argument("--offset", type=int, default=0)
+    q = sub.add_parser(
+        "correct",
+        help="Replace a kept memory with another kept memory and record their relationship.",
+    )
+    q.add_argument("previous")
+    q.add_argument("replacement")
+    q.add_argument(
+        "--effective-on",
+        help="Optional owner-specified effective date in YYYY-MM-DD form.",
+    )
+    q.add_argument("--account", default="personal")
+    q = sub.add_parser(
         "export-memories",
         help="Write reviewed entries to a new private JSON file for import or inspection.",
     )
@@ -211,6 +266,12 @@ def execute(db, args):
             args.limit,
             args.include_alternates,
             args.include_hidden,
+            from_date=args.from_date,
+            through_date=args.through_date,
+            role=args.role,
+            provider=args.provider,
+            at_snapshot=args.at_snapshot,
+            match=args.match,
         )
     if command == "show":
         if args.ref.startswith("evidence_"):
@@ -261,6 +322,32 @@ def execute(db, args):
         if args.all:
             return compile_account(db, args.account, args.rebuild)
         return compile_and_store(db, args.account, args.version)
+    if command == "coverage":
+        from .coverage import coverage_items, coverage_report
+
+        if args.reason:
+            return coverage_items(
+                db, args.account, args.reason, args.limit, args.offset
+            )
+        return coverage_report(db, args.account)
+    if command == "excerpt":
+        from .review import select_excerpt
+
+        return select_excerpt(db, args.account, args.ref, args.start, args.end)
+    if command == "history":
+        from .review import review_history
+
+        return review_history(db, args.account, args.id, args.limit, args.offset)
+    if command == "correct":
+        from .review import correct
+
+        return correct(
+            db,
+            args.account,
+            args.previous,
+            args.replacement,
+            effective_on=args.effective_on,
+        )
     if command == "candidates":
         from .review import candidates
 
@@ -320,7 +407,17 @@ def main(argv=None):
 
             serve(args.vault, secret, open_browser=not args.no_open, review=args.review)
             return 0
-        with open_vault(args.vault, secret, create=args.command == "init") as db:
+        if args.command == "import-ui":
+            from .import_ui import serve_import
+
+            serve_import(
+                args.vault, secret, args.account, open_browser=not args.no_open
+            )
+            return 0
+        bank_lookup = args.command == "bank" and args.bank_command == "ask"
+        with open_vault(
+            args.vault, secret, create=args.command == "init", readonly=bank_lookup
+        ) as db:
             print(json.dumps(execute(db, args), ensure_ascii=False, indent=2))
             return 0
     except (VaultError, OSError, sql.Error, ValueError) as e:

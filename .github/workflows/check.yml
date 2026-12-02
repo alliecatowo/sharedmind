@@ -21,9 +21,13 @@ jobs:
           cache-dependency-glob: apps/vault/uv.lock
       - run: pnpm test
       - run: pnpm test:vault
+      - run: uv run --locked --project apps/vault python -m unittest discover -s apps/vault/evaluation/interview
+      - run: uv run --locked --project apps/vault python -m unittest discover -s apps/vault/evaluation/runtime
+      - run: uv run --locked --project apps/vault python apps/vault/evaluation/run.py --sizes 1000
       - run: pnpm build
       - run: pnpm plugin && git diff --exit-code artifacts
       - run: pnpm --filter @sharedmind/api exec wrangler deploy --env staging --dry-run --outdir .wrangler/bundle
       - run: pnpm --filter @sharedmind/web exec playwright install --with-deps chromium
       - run: pnpm --filter @sharedmind/web test:browser
       - run: pnpm --filter @sharedmind/web exec playwright test --config ../vault/tests/playwright.config.ts
+      - run: node --test apps/vault/tests/import_ui_browser.mjs

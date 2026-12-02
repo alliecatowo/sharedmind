@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
+import sys
 import time
 import webbrowser
 from http import HTTPStatus
@@ -31,11 +33,16 @@ class _VaultServer(HTTPServer):
         review_mode=False,
         review_api=None,
         bank_api=None,
+        coverage_api=None,
+        answer_api=None,
+        apple_available=False,
         vault_error=(),
     ):
         self.db = db
         self.query_api = query_api
         self.review_mode = review_mode
+        self.coverage_api = coverage_api
+        self.answer_api, self.apple_available = answer_api, apple_available
         self.review_api, self.bank_api, self.vault_error = (
             review_api,
             bank_api,
@@ -56,6 +63,7 @@ class _VaultServer(HTTPServer):
             "/viewer.js": ("viewer.js", "text/javascript; charset=utf-8"),
             "/viewer.css": ("viewer.css", "text/css; charset=utf-8"),
             "/review.js": ("review.js", "text/javascript; charset=utf-8"),
+            "/curation.js": ("curation.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
         }
 
@@ -180,15 +188,54 @@ class _Handler(BaseHTTPRequestHandler):
                 payload = {
                     "reviewMode": self.server.review_mode,
                     "reviewDurationSeconds": REVIEW_SECONDS,
+                    "appleBankAsk": self.server.apple_available,
                 }
-            elif parsed.path in ("/api/candidates", "/api/banks", "/api/bank-items"):
+            elif parsed.path == "/api/candidate":
+                payload = {
+                    "candidate": self.server.review_api.get_candidate(
+                        self.server.db, account, params.get("id", [""])[0]
+                    )
+                }
+            elif parsed.path == "/api/coverage":
+                payload = {
+                    "coverage": self.server.coverage_api.coverage_report(
+                        self.server.db, account
+                    )
+                }
+            elif parsed.path in (
+                "/api/candidates",
+                "/api/banks",
+                "/api/bank-items",
+                "/api/review/history",
+                "/api/coverage-items",
+            ):
                 limit, offset = (
                     int(params.get("limit", ["30"])[0]),
                     int(params.get("offset", ["0"])[0]),
                 )
                 if not 1 <= limit <= 100 or not 0 <= offset <= 2_147_483_647:
                     raise ValueError("Invalid page")
-                if parsed.path == "/api/candidates":
+                if parsed.path == "/api/review/history":
+                    payload = {
+                        "history": self.server.review_api.review_history(
+                            self.server.db,
+                            account,
+                            params.get("id", [""])[0],
+                            limit,
+                            offset,
+                        )
+                    }
+                elif parsed.path == "/api/coverage-items":
+                    payload = {
+                        "items": self.server.coverage_api.coverage_items(
+                            self.server.db,
+                            account,
+                            params.get("reason", [""])[0],
+                            limit,
+                            offset,
+                        )
+                    }
+                elif parsed.path == "/api/candidates":
                     payload = {
                         "candidates": self.server.review_api.candidates(
                             self.server.db,
@@ -281,6 +328,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(403, {"error": "A same-origin session exchange is required."})
             return
         path = urlsplit(self.path).path
+        if path == "/api/bank-ask":
+            self._bank_ask()
+            return
         if path != "/session":
             self._review_post(path)
             return
@@ -320,6 +370,47 @@ class _Handler(BaseHTTPRequestHandler):
             raise TypeError("Expected object")
         return body
 
+    def _bank_ask(self):
+        if not self._authenticated():
+            return
+        try:
+            if urlsplit(self.path).query:
+                raise ValueError("Unexpected bank query")
+            body = self._body(8192)
+            if (
+                set(body) != {"account", "name", "question", "engine"}
+                or any(not isinstance(body.get(key), str) for key in body)
+                or not 1 <= len(body["account"]) <= 100
+                or not 1 <= len(body["name"]) <= 80
+                or not 1 <= len(body["question"].strip()) <= 800
+                or body["engine"] not in ("lookup", "apple")
+                or (body["engine"] == "apple" and not self.server.apple_available)
+            ):
+                raise ValueError("Choose a bank and bounded local question")
+            result = self.server.answer_api.ask_bank(
+                self.server.db,
+                body["account"],
+                body["name"],
+                body["question"],
+                engine=body["engine"],
+                limit=5,
+            )
+            self._json(200, result)
+        except (ValueError, TypeError, UnicodeError):
+            self._json(
+                400,
+                {
+                    "error": "Choose one local bank, a question of 1–800 characters, and an available local method."
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 - keep provider/SQL diagnostics private.
+            message = (
+                str(exc)
+                if isinstance(exc, self.server.vault_error)
+                else "Unable to read approved wording from this bank."
+            )
+            self._json(400, {"error": message})
+
     def _review_post(self, path):
         if not self.server.review_mode:
             self._json(405, {"error": "This viewer is read-only."})
@@ -331,6 +422,8 @@ class _Handler(BaseHTTPRequestHandler):
             "/api/review/lock",
             "/api/review/compile",
             "/api/review/decide",
+            "/api/review/select-excerpt",
+            "/api/review/correct",
             "/api/banks/create",
             "/api/banks/add",
             "/api/banks/remove",
@@ -409,9 +502,19 @@ class _Handler(BaseHTTPRequestHandler):
                 }
             elif path == "/api/review/decide":
                 if (
-                    set(body) - {"account", "candidate", "decision", "title", "text"}
+                    set(body)
+                    - {
+                        "account",
+                        "candidate",
+                        "decision",
+                        "title",
+                        "text",
+                        "expected_revision",
+                    }
                     or not isinstance(body.get("candidate"), str)
                     or len(body["candidate"]) > 128
+                    or type(body.get("expected_revision")) is not int
+                    or body["expected_revision"] < 0
                 ):
                     raise ValueError("Choose candidate")
                 if body.get("decision") == "kept" and (
@@ -427,8 +530,64 @@ class _Handler(BaseHTTPRequestHandler):
                         body.get("decision"),
                         body.get("title"),
                         body.get("text"),
+                        expected_revision=body["expected_revision"],
                     )
                 }
+            elif path == "/api/review/select-excerpt":
+                if (
+                    set(body) != {"account", "ref", "start", "end", "quote_sha256"}
+                    or not isinstance(body.get("ref"), str)
+                    or len(body["ref"]) > 4096
+                    or type(body.get("start")) is not int
+                    or type(body.get("end")) is not int
+                    or not isinstance(body.get("quote_sha256"), str)
+                    or not re.fullmatch(r"[a-f0-9]{64}", body["quote_sha256"])
+                ):
+                    raise ValueError("Choose exact source passage")
+                payload = {
+                    "selection": self.server.review_api.select_excerpt(
+                        self.server.db,
+                        account,
+                        body["ref"],
+                        body["start"],
+                        body["end"],
+                        quote_sha256=body["quote_sha256"],
+                    )
+                }
+            elif path == "/api/review/correct":
+                if (
+                    set(body)
+                    - {
+                        "account",
+                        "previous",
+                        "replacement",
+                        "previous_revision",
+                        "replacement_revision",
+                        "effective_on",
+                    }
+                    or any(
+                        not isinstance(body.get(key), str) or len(body[key]) > 128
+                        for key in ("previous", "replacement")
+                    )
+                    or any(
+                        type(body.get(key)) is not int or body[key] < 0
+                        for key in ("previous_revision", "replacement_revision")
+                    )
+                    or (
+                        body.get("effective_on") is not None
+                        and not isinstance(body["effective_on"], str)
+                    )
+                ):
+                    raise ValueError("Choose two reviewed wordings")
+                payload = self.server.review_api.correct(
+                    self.server.db,
+                    account,
+                    body["previous"],
+                    body["replacement"],
+                    previous_revision=body["previous_revision"],
+                    replacement_revision=body["replacement_revision"],
+                    effective_on=body.get("effective_on"),
+                )
             elif path == "/api/banks/create":
                 if set(body) != {"account", "name"} or not isinstance(
                     body.get("name"), str
@@ -441,9 +600,21 @@ class _Handler(BaseHTTPRequestHandler):
                 }
             else:
                 if (
-                    set(body) != {"account", "name", "candidate"}
+                    set(body)
+                    != (
+                        {"account", "name", "candidate", "expected_revision"}
+                        if path.endswith("/add")
+                        else {"account", "name", "candidate"}
+                    )
                     or not isinstance(body.get("name"), str)
                     or not isinstance(body.get("candidate"), str)
+                    or (
+                        path.endswith("/add")
+                        and (
+                            type(body.get("expected_revision")) is not int
+                            or body["expected_revision"] < 0
+                        )
+                    )
                 ):
                     raise ValueError("Choose bank and candidate")
                 operation = (
@@ -452,7 +623,15 @@ class _Handler(BaseHTTPRequestHandler):
                     else self.server.bank_api.remove_from_bank
                 )
                 payload = operation(
-                    self.server.db, account, body["name"], body["candidate"]
+                    self.server.db,
+                    account,
+                    body["name"],
+                    body["candidate"],
+                    **(
+                        {"expected_revision": body["expected_revision"]}
+                        if path.endswith("/add")
+                        else {}
+                    ),
                 )
             self._json(200, payload)
         except (ValueError, TypeError, UnicodeError):
@@ -468,14 +647,21 @@ class _Handler(BaseHTTPRequestHandler):
                 if isinstance(exc, self.server.vault_error)
                 else "Unable to complete this local review operation."
             )
-            self._json(400, {"error": message})
+            stale = isinstance(exc, self.server.vault_error) and message in (
+                "This review changed. Reload it before saving.",
+                "The reviewed wording changed. Reload it before adding it to a bank.",
+            )
+            self._json(
+                409 if stale else 400,
+                {"error": message, **({"staleReview": True} if stale else {})},
+            )
 
 
 def serve(
     db_path: Path, passphrase: str, *, open_browser: bool = True, review: bool = False
 ) -> None:
     """Browse read-only by default; review still needs scoped browser consent."""
-    from . import banks, query
+    from . import bank_answers, banks, coverage, query
     from . import review as review_api
     from .database import VaultError, open_vault
 
@@ -489,6 +675,9 @@ def serve(
             review_mode=review,
             review_api=review_api,
             bank_api=banks,
+            coverage_api=coverage,
+            answer_api=bank_answers,
+            apple_available=sys.platform == "darwin",
             vault_error=VaultError,
         )
         link = f"{server.origin}/#{server.bootstrap}"

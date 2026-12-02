@@ -1,0 +1,95 @@
+{
+  "claude": {
+    "version": "2.1.318 (Claude Code)",
+    "client_command": "mcp list",
+    "exit_code": 0,
+    "display": [
+      "sharedmind-fixture: <vault-python> <trace-shim> <disposable-workspace>/trace.jsonl <vault-python> -m sharedmind_vault.cli bank attach <one-use-socket> - ✔ Connected"
+    ],
+    "relay_consumed": true,
+    "trace": [
+      {
+        "request": "server/discover"
+      },
+      {
+        "response": "server/discover",
+        "success": true
+      },
+      {
+        "request": "tools/list"
+      },
+      {
+        "response": "tools/list",
+        "success": true,
+        "tools": [
+          "search_memories",
+          "read_memory"
+        ]
+      }
+    ],
+    "tools": [
+      "read_memory",
+      "search_memories"
+    ]
+  },
+  "gemini": {
+    "version": "0.67.0",
+    "client_command": "mcp list",
+    "exit_code": 0,
+    "display": [
+      "✓ sharedmind-fixture: <vault-python> <trace-shim> <disposable-workspace>/trace.jsonl <vault-python> -m sharedmind_vault.cli bank attach <one-use-socket> (stdio) - Connected"
+    ],
+    "relay_consumed": true,
+    "trace": [
+      {
+        "request": "initialize"
+      },
+      {
+        "response": "initialize",
+        "success": true,
+        "tool_capability": true,
+        "protocol_version": "2025-06-18"
+      },
+      {
+        "request": "notifications/initialized"
+      },
+      {
+        "request": "ping"
+      },
+      {
+        "response": "ping",
+        "success": true
+      }
+    ],
+    "tools": [],
+    "guest_ui": {
+      "status": "no authenticated prompt observed",
+      "returncode": null
+    },
+    "guest_trace": [
+      {
+        "request": "initialize"
+      },
+      {
+        "response": "initialize",
+        "success": true,
+        "tool_capability": true,
+        "protocol_version": "2025-06-18"
+      },
+      {
+        "request": "notifications/initialized"
+      },
+      {
+        "request": "tools/list"
+      },
+      {
+        "response": "tools/list",
+        "success": true,
+        "tools": [
+          "search_memories",
+          "read_memory"
+        ]
+      }
+    ]
+  }
+}

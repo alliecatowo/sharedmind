@@ -5,7 +5,7 @@ import json
 import re
 import zipfile
 from collections import Counter
-from contextlib import closing
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 
@@ -239,7 +239,43 @@ def _validate_capture_scope(data, provider, name, allow_multi_product):
         data.seek(0)
 
 
-def index_snapshot(db, snapshot, size, name, account, budget, *, provider="chatgpt"):
+class _CheckedReader(io.RawIOBase):
+    def __init__(self, source, checkpoint):
+        super().__init__()
+        self.source = source
+        self.checkpoint = checkpoint
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        self.checkpoint()
+        return self.source.seek(offset, whence)
+
+    def tell(self):
+        return self.source.tell()
+
+    def readinto(self, target):
+        self.checkpoint()
+        return self.source.readinto(target)
+
+
+@contextmanager
+def _snapshot_reader(db, snapshot, size, checkpoint):
+    with SnapshotReader(db, snapshot, size) as source:
+        if checkpoint is None:
+            yield source
+        else:
+            with _CheckedReader(source, checkpoint) as checked:
+                yield checked
+
+
+def index_snapshot(
+    db, snapshot, size, name, account, budget, *, provider="chatgpt", checkpoint=None
+):
     report = {
         "provider": provider,
         "conversations": 0,
@@ -253,7 +289,7 @@ def index_snapshot(db, snapshot, size, name, account, budget, *, provider="chatg
         "examples": [],
     }
     names = []
-    with closing(SnapshotReader(db, snapshot, size)) as reader:
+    with _snapshot_reader(db, snapshot, size, checkpoint) as reader:
         archive = zipfile.is_zipfile(reader)
         reader.seek(0)
         if not archive:
@@ -357,6 +393,33 @@ def import_file(
     provider="chatgpt",
     allow_multi_product=False,
 ):
+    if not source.is_file():
+        raise VaultError("Choose an export ZIP or provider JSON file.")
+    with source.open("rb") as data:
+        return import_seekable(
+            db,
+            data,
+            source.name,
+            account,
+            budget,
+            provider=provider,
+            allow_multi_product=allow_multi_product,
+        )
+
+
+def import_seekable(
+    db,
+    data,
+    filename,
+    account,
+    budget=DEFAULT_INDEX_BYTES,
+    *,
+    provider="chatgpt",
+    allow_multi_product=False,
+    checkpoint=None,
+    before_commit=None,
+):
+    """Capture an already-open seekable byte source without resolving a pathname."""
     account = account.strip()
     if not account or len(account) > 100 or budget < 1:
         raise VaultError(
@@ -366,57 +429,65 @@ def import_file(
         raise VaultError("Choose the chatgpt, claude, or gemini export provider.")
     if allow_multi_product and provider != "gemini":
         raise VaultError("--allow-multi-product applies to Gemini Takeout ZIPs.")
-    if not source.is_file():
-        raise VaultError("Choose an export ZIP or provider JSON file.")
-    with source.open("rb") as data:
-        _validate_capture_scope(data, provider, source.name, allow_multi_product)
-        digest = sha256()
+    if checkpoint:
+        data = _CheckedReader(data, checkpoint)
+    _validate_capture_scope(data, provider, filename, allow_multi_product)
+    digest = sha256()
+    while chunk := data.read(BLOCK):
+        digest.update(chunk)
+    hex_digest = digest.hexdigest()
+    with write_transaction(db):
+        seen = db.execute(
+            "SELECT id,report FROM snapshots WHERE account=? AND provider=? AND digest=?",
+            (account, provider, hex_digest),
+        ).fetchone()
+        if seen:
+            if before_commit:
+                before_commit()
+            return {
+                "snapshot": seen["id"],
+                "provider": provider,
+                "sha256": hex_digest,
+                "already_imported": True,
+                "report": json.loads(seen["report"]),
+            }
+        snapshot = db.execute(
+            "INSERT INTO snapshots(account,provider,digest,filename) VALUES(?,?,?,?) RETURNING id",
+            (account, provider, hex_digest, filename),
+        ).fetchone()[0]
+        data.seek(0)
+        captured, size, ordinal = sha256(), 0, 0
         while chunk := data.read(BLOCK):
-            digest.update(chunk)
-        hex_digest = digest.hexdigest()
-        with write_transaction(db):
-            seen = db.execute(
-                "SELECT id,report FROM snapshots WHERE account=? AND provider=? AND digest=?",
-                (account, provider, hex_digest),
-            ).fetchone()
-            if seen:
-                return {
-                    "snapshot": seen["id"],
-                    "provider": provider,
-                    "sha256": hex_digest,
-                    "already_imported": True,
-                    "report": json.loads(seen["report"]),
-                }
-            snapshot = db.execute(
-                "INSERT INTO snapshots(account,provider,digest,filename) VALUES(?,?,?,?) RETURNING id",
-                (account, provider, hex_digest, source.name),
-            ).fetchone()[0]
-            data.seek(0)
-            captured, size, ordinal = sha256(), 0, 0
-            while chunk := data.read(BLOCK):
-                db.execute(
-                    "INSERT INTO source_blocks VALUES(?,?,?)",
-                    (snapshot, ordinal, chunk),
-                )
-                captured.update(chunk)
-                size += len(chunk)
-                ordinal += 1
-            if captured.digest() != digest.digest():
-                raise VaultError(
-                    "Input changed while reading. Retry with a stable export file."
-                )
-            # Enforce the chosen scope on the exact bytes that will be committed.
-            with SnapshotReader(db, snapshot, size) as reader:
-                _validate_capture_scope(
-                    reader, provider, source.name, allow_multi_product
-                )
-            report = index_snapshot(
-                db, snapshot, size, source.name, account, budget, provider=provider
-            )
             db.execute(
-                "UPDATE snapshots SET byte_size=?,report=? WHERE id=?",
-                (size, encode(report), snapshot),
+                "INSERT INTO source_blocks VALUES(?,?,?)",
+                (snapshot, ordinal, chunk),
             )
+            captured.update(chunk)
+            size += len(chunk)
+            ordinal += 1
+        if captured.digest() != digest.digest():
+            raise VaultError(
+                "Input changed while reading. Retry with a stable export file."
+            )
+        # Apply provider policy to the exact bytes that will be committed.
+        with _snapshot_reader(db, snapshot, size, checkpoint) as reader:
+            _validate_capture_scope(reader, provider, filename, allow_multi_product)
+        report = index_snapshot(
+            db,
+            snapshot,
+            size,
+            filename,
+            account,
+            budget,
+            provider=provider,
+            checkpoint=checkpoint,
+        )
+        db.execute(
+            "UPDATE snapshots SET byte_size=?,report=? WHERE id=?",
+            (size, encode(report), snapshot),
+        )
+        if before_commit:
+            before_commit()
     return {
         "snapshot": snapshot,
         "provider": provider,

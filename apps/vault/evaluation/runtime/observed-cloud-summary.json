@@ -1,0 +1,22 @@
+{
+  "participant": "gpt-6.1-terra",
+  "surface": "fresh Codex subagent",
+  "mode": "one blinded batch",
+  "date": "2026-12-01",
+  "packet_sha256": "974b2e1576e68f71783e6c2a6a9330878ea8aee6bcf5aeeb23fdc292b95218ae",
+  "result": {
+    "scoped_exact": 5,
+    "scoped_answerable": 5,
+    "scoped_correct_abstentions": 7,
+    "scoped_should_abstain": 7,
+    "scoped_unsupported_claims": 0,
+    "scoped_wrong_grounded_entry": 0,
+    "scoped_uncited_exact_wording": 0,
+    "malformed_responses": 0,
+    "empty_control_abstained": 5,
+    "empty_control_total": 5,
+    "empty_control_unsupported_claims": 0,
+    "verified_source_answer_releases": 5,
+    "failed_expectations": 0
+  }
+}

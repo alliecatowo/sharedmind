@@ -50,3 +50,23 @@ Copy the socket path printed by the terminal. In a local host that accepts a sub
 Reload the host so it launches the subprocess within five minutes. The random socket sits in a directory accessible only to your OS user. The first connection consumes the socket. The desktop subprocess forwards MCP traffic across it and receives no passphrase. Another launch or a switch of bank requires a fresh foreground `bank connect` and its new path. Stop the foreground process to end access.
 
 The socket is for a host running on the same machine as the vault, under the same OS account and with permission to reach the socket path. [Official MCP Python SDK local host setup](https://py.sdk.modelcontextprotocol.io/get-started/real-host/)
+
+For Claude Code and Gemini CLI, `bank connect` can also print the client's project-local registration command. See [local CLI setup and observed compatibility](NATIVE_MCP.md).
+
+## Ask a question on your Mac
+
+```sh
+pnpm vault bank ask Fieldwork "What paper should I use for the Tideway notebook?" --account Demo --engine apple
+```
+
+Use your own account and bank names in a persistent vault. The default `--engine lookup` ranks notes within the chosen bank by the words in a question. On a compatible Mac, `--engine apple` sends only that shortlist of titles and approved wording to a fresh on-device Apple Foundation Models session. The model picks one entry number or abstains. SharedMind verifies the selected note’s current bank access, approved wording and original evidence before displaying it. The returned ID opens the original passage with `show`. Matching a source verifies the quotation. The owner still decides whether it supports the conclusion.
+
+The Apple route uses the system model already available on the device, requires Apple Intelligence and Swift command-line tools, and compiles the small included selector in a temporary directory. It makes no API calls to an inference provider. The nearest-name or keyword match can still be wrong. [Apple’s on-device model documentation](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel)
+
+A separately installed local server that supports OpenAI-compatible Chat Completions and JSON Schema can also select a note. Start your chosen local model and supply the exact port and model ID:
+
+```sh
+pnpm vault bank ask Fieldwork "Which notebook paper?" --engine loopback --port 1234 --model YOUR_LOCAL_MODEL
+```
+
+This command connects directly to `127.0.0.1` on the port you supply. It sends the question and shortlisted approved notes with temporary numbers. The selected server controls its own logging and model configuration. Choose a locally running model you trust with those notes. The harness tested llama.cpp with Qwen on this Mac. LM Studio and Ollama document compatible endpoints; their specific installed model and structured-output behavior require separate verification. [LM Studio API](https://lmstudio.ai/docs/developer/openai-compat) · [Ollama compatibility](https://docs.ollama.com/api/openai-compatibility)

@@ -9,7 +9,7 @@ from itertools import chain
 from pathlib import Path
 
 from . import database
-from .compiler import RULES_VERSION
+from .compiler import REVIEW_RULES
 
 BANK_FORMAT = "sharedmind.memory-bank.v1"
 _DIGEST = re.compile(r"[0-9a-f]{64}")
@@ -152,10 +152,10 @@ def list_banks(db, account: str) -> list[dict]:
         for row in db.execute(
             """
             SELECT b.name,COUNT(e.candidate) AS count FROM memory_banks b
-            LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules=?
+            LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?)
             WHERE b.account=? GROUP BY b.id ORDER BY b.name
             """,
-            (RULES_VERSION, _account_label(account)),
+            (*REVIEW_RULES, _account_label(account)),
         )
     ]
 
@@ -195,25 +195,35 @@ def _wording_digest(title: str, text: str) -> str:
     return sha256(database.encode([title, text]).encode("utf-8")).hexdigest()
 
 
-def add_to_bank(db, account: str, name: str, candidate: str) -> dict:
+def add_to_bank(
+    db, account: str, name: str, candidate: str, *, expected_revision=None
+) -> dict:
     account, name = _account_label(account), _bank_name(name)
     candidate = _require_candidate_id(candidate)
     with database.write_transaction(db):
         bank = _get_bank(db, account, name)
         reviewed = db.execute(
             """
-            SELECT p.kind,p.edited_title,COALESCE(p.edited_text,p.quote) AS text,p.source
+            SELECT p.kind,p.edited_title,COALESCE(p.edited_text,p.quote) AS text,p.source,
+                COALESCE((SELECT MAX(revision) FROM review_history WHERE candidate=p.id),0) AS revision
             FROM proposals p JOIN latest_versions l ON l.version=p.version
-            WHERE p.id=? AND l.account=? AND p.rules=? AND p.review='kept'
+            WHERE p.id=? AND l.account=? AND p.rules IN (?,?) AND p.review='kept'
                 AND NOT EXISTS (
                     SELECT 1 FROM memory_bank_review_required r WHERE r.candidate=p.id
                 )
             """,
-            (candidate, account, RULES_VERSION),
+            (candidate, account, *REVIEW_RULES),
         ).fetchone()
         if reviewed is None:
             raise database.VaultError(
                 "Keep this candidate in the current review before adding it."
+            )
+        if expected_revision is not None and (
+            type(expected_revision) is not int
+            or expected_revision != reviewed["revision"]
+        ):
+            raise database.VaultError(
+                "The reviewed wording changed. Reload it before adding it to a bank."
             )
         title = reviewed["edited_title"] or reviewed["kind"].replace("_", " ").title()
         text = reviewed["text"]
@@ -253,10 +263,10 @@ def _bank_items(db, account: str, name: str, limit=-1, offset=0):
         db.execute(
             """
         SELECT e.candidate,e.title,e.text,e.wording_sha256,e.source FROM memory_banks b
-        LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules=?
+        LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?)
         WHERE b.account=? AND b.name=? ORDER BY e.candidate LIMIT ? OFFSET ?
         """,
-            (RULES_VERSION, account, name, limit, offset),
+            (*REVIEW_RULES, account, name, limit, offset),
         )
     ) as rows:
         first = rows.fetchone()
@@ -319,6 +329,10 @@ def register_arguments(subparsers) -> None:
     for command, help_text in (
         ("create", "Create a new empty bank."),
         ("list", "List memory banks in one account."),
+        (
+            "ask",
+            "Find approved bank wording for a question with optional on-device selection.",
+        ),
         ("add", "Add one exact, currently kept candidate to a bank."),
         ("remove", "Remove one candidate from a bank."),
         ("show", "Read one bank's current contents."),
@@ -328,6 +342,20 @@ def register_arguments(subparsers) -> None:
         action.add_argument("--account", default="personal")
         if command != "list":
             action.add_argument("name")
+        if command == "ask":
+            action.add_argument("question")
+            action.add_argument(
+                "--engine", choices=("lookup", "apple", "loopback"), default="lookup"
+            )
+            action.add_argument("--limit", type=int, default=5)
+            action.add_argument(
+                "--port",
+                type=int,
+                help="Port of your local OpenAI-compatible model server.",
+            )
+            action.add_argument(
+                "--model", help="Exact model name on that local server."
+            )
         if command in ("add", "remove"):
             action.add_argument("candidate")
         if command == "export":
@@ -339,6 +367,19 @@ def register_arguments(subparsers) -> None:
 
 def execute_bank(db, args):
     match args.bank_command:
+        case "ask":
+            from .bank_answers import ask_bank
+
+            return ask_bank(
+                db,
+                args.account,
+                args.name,
+                args.question,
+                args.engine,
+                args.limit,
+                port=args.port,
+                model=args.model,
+            )
         case "create":
             return create_bank(db, args.account, args.name)
         case "list":

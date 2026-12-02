@@ -13,8 +13,18 @@ from sqlcipher3 import dbapi2 as sql
 
 BLOCK = 1024 * 1024
 APPLICATION_ID = 0x534D5641
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
+_REVIEW_HISTORY = """
+CREATE TABLE review_history (
+    candidate TEXT NOT NULL REFERENCES proposals ON DELETE CASCADE,
+    revision INTEGER NOT NULL CHECK(revision>=1),
+    event TEXT NOT NULL, decision TEXT NOT NULL,
+    title TEXT, wording TEXT, related TEXT REFERENCES proposals ON DELETE SET NULL,
+    effective_on TEXT, recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(candidate,revision)
+) WITHOUT ROWID;
+"""
 _SNAPSHOTS = """
 CREATE TABLE snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, provider TEXT NOT NULL DEFAULT 'chatgpt', digest TEXT NOT NULL, filename TEXT NOT NULL,
@@ -134,18 +144,21 @@ def open_vault(path: Path, passphrase: str, *, create=False, readonly=False):
                 "BEGIN IMMEDIATE;\n"
                 + _SCHEMA
                 + BANK_SCHEMA
+                + _REVIEW_HISTORY
                 + f"\nPRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
             )
         else:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if app != APPLICATION_ID or version not in (1, SCHEMA_VERSION):
+            if app != APPLICATION_ID or version not in (1, 2, SCHEMA_VERSION):
                 raise VaultError("This file is not a supported SharedMind local vault.")
-            if version == 1:
+            if version < SCHEMA_VERSION:
                 if readonly:
                     raise VaultError(
                         "Open this earlier vault with the snapshots command to upgrade it, then retry."
                     )
-                _upgrade_provider_tables(db)
+                if version == 1:
+                    _upgrade_provider_tables(db)
+                _upgrade_review_history(db)
         initialized = True
         yield db
     finally:
@@ -177,7 +190,7 @@ def _upgrade_provider_tables(db):
     db.execute("PRAGMA legacy_alter_table=ON")
     try:
         with write_transaction(db):
-            if db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION:
+            if db.execute("PRAGMA user_version").fetchone()[0] >= 2:
                 return
             triggers = [
                 row[0]
@@ -235,10 +248,24 @@ def _upgrade_provider_tables(db):
                 raise VaultError(
                     "Could not upgrade the vault because a source reference is inconsistent."
                 )
-            db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            db.execute("PRAGMA user_version=2")
     finally:
         db.execute("PRAGMA legacy_alter_table=OFF")
         db.execute("PRAGMA foreign_keys=ON")
+
+
+def _upgrade_review_history(db):
+    with write_transaction(db):
+        if db.execute("PRAGMA user_version").fetchone()[0] >= 3:
+            return
+        db.execute(_REVIEW_HISTORY)
+        db.execute("""
+            INSERT INTO review_history(candidate,revision,event,decision,title,wording,recorded_at)
+            SELECT id,1,'existing_review',review,edited_title,
+                CASE WHEN review='kept' THEN COALESCE(edited_text,quote) END,reviewed_at
+            FROM proposals WHERE reviewed_at IS NOT NULL
+        """)
+        db.execute("PRAGMA user_version=3")
 
 
 class SnapshotReader(io.RawIOBase):

@@ -1090,3 +1090,164 @@ main {
     margin: 4px 0 10px;
   }
 }
+.passage-selector,
+.review-ledger,
+.correction-flow {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 12px;
+}
+.passage-selector label,
+.correction-flow label {
+  margin-top: 12px;
+}
+.passage-selector textarea {
+  width: 100%;
+  min-height: 130px;
+  max-height: 300px;
+  resize: vertical;
+  background: var(--soft);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  font:
+    13px/1.6 Consolas,
+    monospace;
+}
+.selected-quote,
+.history-wording {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+  padding: 10px;
+  border-left: 3px solid var(--green);
+  background: var(--soft);
+  font-size: 13px;
+}
+.passage-selector .fineprint {
+  margin: 8px 0;
+}
+.passage-selector button {
+  margin: 6px 8px 4px 0;
+  font-size: 12px;
+}
+.review-ledger > summary,
+.correction-flow > summary {
+  font-size: 12px;
+}
+.history-current {
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 8px;
+  margin-top: 12px;
+}
+.history-entry {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+}
+.history-meta {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.history-entry p {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.correction-flow select,
+.correction-flow input {
+  margin-bottom: 10px;
+}
+.correction-pair {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.correction-pair > p {
+  font-size: 12px;
+  font-weight: 600;
+  margin: 8px 0;
+}
+.correction-flow .fineprint {
+  margin: 10px 0;
+}
+.stale-review {
+  padding: 12px;
+  margin: 10px 0;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.coverage-controls {
+  max-width: 500px;
+  margin: 14px 0;
+}
+#coverage-summary {
+  margin-top: 14px;
+}
+#coverage-items {
+  max-height: 40vh;
+  overflow: auto;
+}
+.review-ledger .paging,
+.correction-flow .paging {
+  padding: 10px 0;
+}
+.review-ledger button,
+.correction-flow button {
+  font-size: 12px;
+}
+.bank-ask {
+  margin: 0 22px 22px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.bank-ask h3 {
+  margin-bottom: 6px;
+}
+.bank-ask .fineprint {
+  margin: 8px 0;
+}
+.bank-ask label {
+  margin-top: 10px;
+}
+.bank-ask-controls {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin: 10px 0;
+}
+.bank-ask-controls > div {
+  flex: 1;
+  max-width: 340px;
+}
+#bank-answer {
+  display: grid;
+  gap: 10px;
+}
+#bank-answer h4 {
+  font-size: 14px;
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .bank-ask {
+    margin: 0 18px 18px;
+    padding: 12px;
+  }
+  .bank-ask-controls {
+    flex-wrap: wrap;
+  }
+  .bank-ask-controls > div {
+    min-width: 150px;
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .bank-ask-controls > button {
+    width: 100%;
+  }
+}

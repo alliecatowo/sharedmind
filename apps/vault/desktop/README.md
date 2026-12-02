@@ -1,0 +1,13 @@
+# SharedMind Vault for Mac
+
+The native launcher opens the local encrypted vault in your browser. Its app bundle includes the Python runtime, SQLCipher, archive readers, and local web assets. The packaged app opens and imports without a separate Python, Node or uv installation. The optional Apple on-device model needs the Swift tools and an available system model.
+
+From a trusted repository checkout, build and open the app with:
+
+```sh
+pnpm vault:desktop
+```
+
+Building requires an Apple Silicon Mac, Xcode command-line tools, Python 3.12 or newer and uv. The default build lands in `dist/desktop/SharedMind Vault.app` within the checkout. Choose **Try the demo**, **Create vault**, or **Open vault**. For imports, set the source account label and select your files in the local picker. The passphrase goes to the bundled process through a private pipe. It is held in memory for the current operation. **End local session** closes the decrypted workspace. Closing the native app also ends its engine.
+
+The private prerelease uses a local ad-hoc signature. It has no Apple Developer ID or Apple notarization. Use the locally built app if your Mac requires a trusted development checkout. The command-line package remains available on supported Python platforms. Source distribution notices are inside the bundle’s Resources/ThirdPartyNotices folder.

@@ -97,3 +97,29 @@ class UpgradeTests(unittest.TestCase):
                         db.execute("SELECT COUNT(*) FROM nodes").fetchone()[0], 0
                     )
                     self.assertEqual(list(db.execute("PRAGMA foreign_key_check")), [])
+
+    def test_first_history_row_preserves_the_previous_release_review(self):
+        from sharedmind_vault.demo import seed
+        from sharedmind_vault.review import candidates, decide, review_history
+
+        with tempfile.TemporaryDirectory() as folder:
+            vault = seed(Path(folder), "synthetic unlock")
+            with store.open_vault(vault, "synthetic unlock") as db:
+                [entry] = candidates(db, "Demo", "kept")
+                db.execute("DROP TABLE review_history")
+                db.execute("PRAGMA user_version=2")
+            with (
+                self.assertRaisesRegex(store.VaultError, "upgrade"),
+                store.open_vault(vault, "synthetic unlock", readonly=True),
+            ):
+                pass
+            with store.open_vault(vault, "synthetic unlock") as db:
+                [prior] = review_history(db, "Demo", entry["id"])
+                self.assertEqual(prior["event"], "existing_review")
+                self.assertEqual(prior["wording"], entry["edited_text"])
+                self.assertEqual(
+                    decide(db, "Demo", entry["id"], "dismissed", expected_revision=1)[
+                        "revision"
+                    ],
+                    2,
+                )
