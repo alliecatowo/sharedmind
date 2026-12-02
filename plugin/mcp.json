@@ -11,6 +11,9 @@
             "client": {
               "mode": "dcr"
             },
+            "authorizationUrl": "https://sharedmind.alliecatowo.workers.dev/authorize",
+            "tokenUrl": "https://sharedmind.alliecatowo.workers.dev/oauth/token",
+            "registrationUrl": "https://sharedmind.alliecatowo.workers.dev/oauth/register",
             "baseScopes": [
               "sharedmind:read",
               "sharedmind:write",
