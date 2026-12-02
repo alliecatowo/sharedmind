@@ -562,6 +562,9 @@
       const option = element("option", "Apple on-device selection (this Mac)");
       option.value = "apple";
       $("bank-ask-engine").append(option);
+      const semantic = element("option", "English paraphrases and on-device selection");
+      semantic.value = "apple-semantic";
+      $("bank-ask-engine").append(semantic);
     }
   });
   document.addEventListener("vault:bank", (event) => {
@@ -621,7 +624,7 @@
             ? "No approved wording in this bank matched those words."
             : result.status === "insufficient_evidence"
               ? "The local selector found insufficient evidence in this bank for the question."
-              : `${result.memories.length} ${result.engine === "apple" ? "selected" : "matching"} saved wording${result.memories.length === 1 ? "" : "s"} from ${name}.`;
+              : `${result.memories.length} ${result.engine.startsWith("apple") ? "selected" : "matching"} saved wording${result.memories.length === 1 ? "" : "s"} from ${name}.`;
         $("bank-answer").replaceChildren(
           ...result.memories.map((memory) => {
             const article = element("article", undefined, "bank-item");

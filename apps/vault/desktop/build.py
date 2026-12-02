@@ -121,7 +121,7 @@ def main():
         )
         helpers = contents / "Helpers"
         helpers.mkdir()
-        for name in ("select_memory", "propose_memory"):
+        for name in ("select_memory", "propose_memory", "rank_memories"):
             helper = helpers / name
             run(
                 "xcrun",

@@ -345,7 +345,9 @@ def register_arguments(subparsers) -> None:
         if command == "ask":
             action.add_argument("question")
             action.add_argument(
-                "--engine", choices=("lookup", "apple", "loopback"), default="lookup"
+                "--engine",
+                choices=("lookup", "apple", "apple-semantic", "loopback"),
+                default="lookup",
             )
             action.add_argument("--limit", type=int, default=5)
             action.add_argument(

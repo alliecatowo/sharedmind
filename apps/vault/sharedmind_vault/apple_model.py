@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .database import VaultError
 
-_ADAPTERS = {"select_memory.swift", "propose_memory.swift"}
+_ADAPTERS = {"select_memory.swift", "propose_memory.swift", "rank_memories.swift"}
 
 
 @contextmanager
@@ -70,19 +70,18 @@ def _binary(source_name):
         yield binary
 
 
-def run_adapter(source_name, requests, *, timeout=120):
+def _run(binary, requests, timeout):
     packet = json.dumps(requests, ensure_ascii=True, separators=(",", ":")).encode()
     if len(packet) > 1024**2:
         raise VaultError("This local model batch is too large.")
     try:
-        with _binary(source_name) as binary:
-            response = subprocess.run(
-                [str(binary)],
-                input=packet,
-                capture_output=True,
-                check=False,
-                timeout=timeout,
-            )
+        response = subprocess.run(
+            [str(binary)],
+            input=packet,
+            capture_output=True,
+            check=False,
+            timeout=timeout,
+        )
         if response.returncode:
             raise VaultError("The on-device model adapter could not complete.")
         choices = json.loads(response.stdout)
@@ -93,3 +92,17 @@ def run_adapter(source_name, requests, *, timeout=120):
     if not isinstance(choices, list) or len(choices) != len(requests):
         raise VaultError("The on-device model result was incomplete.")
     return choices
+
+
+@contextmanager
+def adapter(source_name, *, timeout=120):
+    try:
+        with _binary(source_name) as binary:
+            yield lambda requests: _run(binary, requests, timeout)
+    except subprocess.TimeoutExpired as error:
+        raise VaultError("The on-device model adapter timed out.") from error
+
+
+def run_adapter(source_name, requests, *, timeout=120):
+    with adapter(source_name, timeout=timeout) as run:
+        return run(requests)

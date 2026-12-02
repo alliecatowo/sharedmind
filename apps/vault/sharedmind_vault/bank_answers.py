@@ -207,20 +207,32 @@ def ask_bank(
     port=None,
     model=None,
 ):
-    if engine not in ("lookup", "apple", "loopback"):
-        raise VaultError("Choose lookup, apple or loopback.")
+    if engine not in ("lookup", "apple", "apple-semantic", "loopback"):
+        raise VaultError("Choose lookup, apple, apple-semantic or loopback.")
     if engine != "loopback" and (port is not None or model is not None):
         raise VaultError("Model and port options belong to the loopback engine.")
     reader = BankReader(db, account, _get_bank(db, account, name)["id"])
-    options = ranked_options(reader, question, limit)
+    if engine == "apple-semantic":
+        from .semantic import semantic_options
+
+        options = semantic_options(reader, question, limit)
+    else:
+        options = ranked_options(reader, question, limit)
     if not options:
-        return {"status": "no_matching_words", "engine": engine, "memories": []}
+        status = (
+            "no_semantic_candidates"
+            if engine == "apple-semantic"
+            else "no_matching_words"
+        )
+        return {"status": status, "engine": engine, "memories": []}
     if engine != "lookup":
         packet = {
             "question": question,
             "entries": [{"title": o["title"], "wording": o["text"]} for o in options],
         }
-        if engine == "apple":
+        if engine == "apple-semantic":
+            packet["verifySupport"] = True
+        if engine in ("apple", "apple-semantic"):
             [selection] = choose([packet])
         else:
             selection = _loopback_choice(options, question, port, model)

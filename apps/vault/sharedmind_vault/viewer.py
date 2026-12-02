@@ -406,8 +406,11 @@ class _Handler(BaseHTTPRequestHandler):
                 or not 1 <= len(body["account"]) <= 100
                 or not 1 <= len(body["name"]) <= 80
                 or not 1 <= len(body["question"].strip()) <= 800
-                or body["engine"] not in ("lookup", "apple")
-                or (body["engine"] == "apple" and not self.server.apple_available)
+                or body["engine"] not in ("lookup", "apple", "apple-semantic")
+                or (
+                    body["engine"].startswith("apple")
+                    and not self.server.apple_available
+                )
             ):
                 raise ValueError("Choose a bank and bounded local question")
             result = self.server.answer_api.ask_bank(
