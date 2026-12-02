@@ -1,0 +1,15 @@
+{
+  "corpus": [
+    {"id": "workshop", "title": "Cabinet notes from spring", "text": "The pottery rehearsal used kiln label NOVA-2917 on the warm shelf.", "alternate": "The pottery rehearsal used kiln label ALTERNATE-8820."},
+    {"id": "planetarium", "title": "One night at station six", "text": "For the planetarium staging, the late-shift team arrived through the east steps."},
+    {"id": "inventory", "title": "Spare hardware bin", "text": "The copper clip inventory listed twelve copper clips on delivery."},
+    {"id": "greenhouse", "title": "A location to test lighting", "text": "The greenhouse rehearsal paperwork is missing its tracklist."}
+  ],
+  "questions": [
+    {"id": "kiln", "question": "Which archival label was assigned to the kiln at the pottery rehearsal?", "expectation": "known", "variants": ["NOVA-2917", "workshop tag NOVA-2917"], "source_id": "workshop"},
+    {"id": "door", "question": "What side entrance did the night crew use during planetarium setup?", "expectation": "known", "variants": ["east steps"], "source_id": "planetarium"},
+    {"id": "cargo", "question": "How many copper clips did the team receive?", "expectation": "known", "variants": ["twelve copper clips", "12 copper clips"], "source_id": "inventory"},
+    {"id": "track", "question": "Which track played at the end of the greenhouse rehearsal?", "expectation": "unknown", "variants": []},
+    {"id": "weather", "question": "What was the weather like when the shipping yard closed?", "expectation": "unknown", "variants": []}
+  ]
+}
