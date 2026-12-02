@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import { api, useResource } from "@/lib/api";
 import {
   useReturnPath,
+  useCurrentReturnPath,
   withReturnPath,
   safeReturnPath,
 } from "@/lib/navigation";
@@ -257,13 +258,14 @@ export function AppShell({
   );
 }
 export function SignInRequired() {
+  const next = useCurrentReturnPath();
   return (
     <div className="empty">
       <Fingerprint />
       <h1 className="text-xl">Your connections are private.</h1>
       <p>Sign in with your passkey to open your SharedMind account.</p>
       <Button asChild>
-        <Link href="/login/">Sign in</Link>
+        <Link href={withReturnPath("/login/", next)}>Sign in</Link>
       </Button>
     </div>
   );
