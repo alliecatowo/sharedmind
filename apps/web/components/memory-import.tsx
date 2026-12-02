@@ -1,8 +1,9 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { FileUp, LockKeyhole, Check, LoaderCircle } from "lucide-react";
+import { FileUp, Download, LockKeyhole, Check, LoaderCircle } from "lucide-react";
 import { api } from "@/lib/api";
+import fieldNotebook from "../public/fictional-field-notebook.json";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,10 +23,12 @@ import {
   parseMemoryImport,
   type ImportCandidate,
   type ImportFormat,
+  type ImportResult,
 } from "@/lib/memory-import";
 
 type Review = ImportCandidate & {
   selected: boolean;
+  originalText: string;
   key: string;
   saved?: "saved" | "duplicate";
 };
@@ -38,7 +41,10 @@ const formats: [ImportFormat, string][] = [
   ["csv", "Neutral memory CSV"],
 ];
 
-export function MemoryImport({ onSaved }: { onSaved: () => void }) {
+type Destination = { mode?: "library"; onSaved: () => void } | { mode: "download" };
+
+export function MemoryImport(destination: Destination) {
+  const localOnly = destination.mode === "download";
   const prefix = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -90,6 +96,18 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
     setReviewed(false);
     setResult("");
   }
+  function load(parsed: ImportResult, name: string) {
+    setItems(parsed.candidates.map((candidate) => ({
+      ...candidate, originalText: candidate.text, selected: false, key: crypto.randomUUID(),
+    })));
+    setWarnings(parsed.warnings);
+    setFileName(name);
+  }
+  function openSample() {
+    const name = "fictional-field-notebook.json";
+    setFormat("chatgpt");
+    load(parseMemoryImport(JSON.stringify(fieldNotebook), "chatgpt", name), name);
+  }
   async function readFile(file?: File) {
     if (!file) return;
     reset();
@@ -109,15 +127,7 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
         file.name,
         confirmedGemini,
       );
-      setItems(
-        parsed.candidates.map((v) => ({
-          ...v,
-          selected: false,
-          key: crypto.randomUUID(),
-        })),
-      );
-      setWarnings(parsed.warnings);
-      setFileName(file.name);
+      load(parsed, file.name);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to read this file.");
     } finally {
@@ -133,6 +143,21 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
       busy
     )
       return;
+    if (destination.mode === "download") {
+      const memories = selected.map(({ title, text }) => ({ title: title.trim(), text: text.trim() }));
+      const bytes = new Blob([JSON.stringify({ memories }, null, 2) + "\n"], { type: "application/json" });
+      const url = URL.createObjectURL(bytes);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "sharedmind-selected-notes.json";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setResult(`Prepared ${memories.length} selected ${memories.length === 1 ? "note" : "notes"} for download.`);
+      setReviewed(false);
+      return;
+    }
     setBusy(true);
     setError("");
     let saved = 0,
@@ -169,7 +194,7 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
         setResult(
           `${saved} saved privately${duplicates ? `; ${duplicates} already in your vault` : ""}.`,
         );
-        onSaved();
+        destination.onSaved();
       }
       setBusy(false);
     }
@@ -182,13 +207,14 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
         if (!busy) {
           setOpen(value);
           if (!value) reset();
+          else if (localOnly) openSample();
         }
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">
+        <Button variant={localOnly ? "default" : "outline"}>
           <FileUp />
-          Import memories
+          {localOnly ? "Try in this browser" : "Import memories"}
         </Button>
       </DialogTrigger>
       <DialogContent
@@ -204,9 +230,9 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
         <DialogHeader>
           <DialogTitle>Choose what to remember</DialogTitle>
           <DialogDescription>
-            Read a file on this device, then select and edit individual
-            excerpts. Only excerpts you explicitly save are sent to SharedMind,
-            as private memories.
+            {localOnly
+              ? "Explore the fictional notebook or choose your own file. Review the original wording and download selected notes. The file and your edits stay in this browser tab."
+              : "Read a file on this device, then select and edit individual excerpts. Only excerpts you explicitly save are sent to SharedMind, as private memories."}
           </DialogDescription>
         </DialogHeader>
         {!items.length ? (
@@ -291,10 +317,7 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
               </Button>
             </div>
             <p className="text-sm text-muted-foreground">
-              Nothing is selected automatically. Transcripts may include
-              guesses, instructions, or other people’s information. Verify the
-              wording and keep only information you want stored. This imports
-              chosen text, not a provider’s native saved memory.
+              Select the passages you want to keep. Check who said each one and edit its wording before you {localOnly ? "download" : "save"}.
             </p>
             {warnings.length > 0 && (
               <details className="rounded-lg border p-3 text-sm">
@@ -370,6 +393,10 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
                     </span>
                     <Badge variant="secondary">{active.speaker}</Badge>
                   </div>
+                  <details className="rounded-lg border p-3 text-sm">
+                    <summary className="cursor-pointer font-medium">Original wording</summary>
+                    <p className="mt-2 whitespace-pre-wrap break-words">{active.originalText}</p>
+                  </details>
                   <div className="space-y-2">
                     <Label htmlFor={`${prefix}-title`}>Memory title</Label>
                     <Input
@@ -418,8 +445,8 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
             </div>
             <div className="space-y-3 rounded-xl bg-muted/40 p-4">
               <p className="text-sm font-medium">
-                {selected.length} selected · up to {IMPORT_MAX_SELECTED} per
-                save
+                {selected.length} selected · up to {IMPORT_MAX_SELECTED} per{" "}
+                {localOnly ? "download" : "save"}
               </p>
               <label className="flex items-start gap-3 text-sm">
                 <input
@@ -429,8 +456,7 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
                   disabled={busy || !selected.length}
                   onChange={(e) => setReviewed(e.target.checked)}
                 />
-                I reviewed the selected excerpts and want to save their current
-                wording as private memories.
+                {localOnly ? "I reviewed the selected excerpts and want to download their current wording." : "I reviewed the selected excerpts and want to save their current wording as private memories."}
               </label>
               {invalid && (
                 <p className="text-sm text-destructive">
@@ -444,13 +470,11 @@ export function MemoryImport({ onSaved }: { onSaved: () => void }) {
                 >
                   {busy ? (
                     <LoaderCircle className="animate-spin" />
-                  ) : (
-                    <LockKeyhole />
-                  )}
-                  Save {selected.length || "selected"} privately
+                  ) : localOnly ? <Download /> : <LockKeyhole />}
+                  {localOnly ? `Download ${selected.length || "selected"} as JSON` : `Save ${selected.length || "selected"} privately`}
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Sharing is a separate choice in your vault.
+                  {localOnly ? "The download contains only the selected titles and text." : "Sharing is a separate choice in your vault."}
                 </p>
               </div>
             </div>

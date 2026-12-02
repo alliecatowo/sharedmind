@@ -2,6 +2,10 @@
 
 Keep the original export on your computer, find the turn behind a memory, and choose the wording an assistant can read. This is a separate desktop tool in the private SharedMind repository. The hosted memory library works with an ordinary account in the browser.
 
+## Try a notebook in your browser
+
+Open the [vault guide](https://sharedmind.alliecatowo.workers.dev/vault/) and choose **Try in this browser**. Review a fictional conversation, select a passage, edit it alongside the original, and download the selected titles and text as JSON. **Choose another file** accepts supported small exports on this device. Closing the dialog clears its state. The downloadable notes can be imported as neutral JSON into the hosted library.
+
 ## Open the Mac app
 
 Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.2.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
