@@ -8,7 +8,7 @@ Open the [vault guide](https://sharedmind.alliecatowo.workers.dev/vault/) and ch
 
 ## Open the Mac app
 
-Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.5.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
+Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.5.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
 
 ## Try the fictional notebook
 
@@ -37,7 +37,7 @@ Choose a strong passphrase in the terminal. The default file is `~/.sharedmind-v
 
 SQLCipher protects the original file, index, candidate ledger and banks together. The source export you downloaded and any JSON or ZIP you later export have their original plaintext format. Keep the passphrase for each backup. The app has no recovery key. For scripted runs, the explicit `--passphrase-stdin` option reads a line from standard input. Supply that line from a secret store. Avoid putting a personal passphrase in a command, environment file, or assistant configuration.
 
-A tool or third party that receives released wording can retain a copy. On this Mac or another device with the private repository, `pnpm vault --help` lists every operation. After dependencies are installed, `uv run --offline --frozen --project apps/vault sharedmind-vault …` runs from the local cache.
+A tool or third party that receives released wording can retain a copy. On this Mac or another device with the repository, `pnpm vault --help` lists every operation. After dependencies are installed, `uv run --offline --frozen --project apps/vault sharedmind-vault …` runs from the local cache.
 
 ### Verify and back up a Vault
 
