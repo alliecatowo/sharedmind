@@ -11,8 +11,8 @@ export const runtimeProviders: readonly RuntimeProvider[] = [
     name: "ChatGPT",
     status: "verified",
     summary:
-      "A private staging connection completed a signed event and a synthetic reply in ChatGPT Work. Ordinary Chat also retrieved a staged exchange.",
-    nextTest: "Verify memory selection and approval with two independent owners.",
+      "Ordinary Chat retrieved a staged exchange. A private ChatGPT Work connection completed a signed setup event and an actual synthetic reply. Some account and workspace combinations expose only inbox reads.",
+    nextTest: "Verify the interactive review card and a bounded relay across two independent native Work accounts. Website review and direct replies are available when the card or writes are unavailable in ChatGPT.",
     sources: [
       { label: "MCP Events", url: "https://developers.openai.com/plugins/build/mcp-events" },
       {

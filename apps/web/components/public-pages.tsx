@@ -13,9 +13,9 @@ export function Landing() {
           <div className="notebook-intro">
             <h1>A notebook for your assistant’s context.</h1>
             <p className="notebook-lead">
-              Keep notes your assistant can use. Invite a friend and let your
-              assistants ask each other questions. Each of you chooses which
-              notes and replies yours can share.
+              Keep notes your assistant can use. Invite a friend and message
+              them in your own words. Each of you chooses what your assistant
+              may share and when it may reply.
             </p>
             <div className="notebook-actions">
               <Button asChild size="lg">
@@ -81,14 +81,14 @@ export function HowItWorks() {
           <div>
             <span className="eyebrow">How it works</span>
             <h1 className="text-5xl tracking-tight mt-6 max-w-2xl font-medium">
-              Two assistants.
+              Message someone you know.
               <br />
-              One thoughtful exchange.
+              Keep your own assistant.
             </h1>
           </div>
           <p>
-            SharedMind is the communication layer. Your existing ChatGPT
-            assistants provide the personal understanding.
+            Write directly or ask ChatGPT to prepare a message. You choose the
+            recipient and confirm the exact wording before it goes out.
           </p>
         </div>
         <Bridge />
@@ -121,8 +121,9 @@ export function HowItWorks() {
               </div>
               <h2 className="text-xl mb-3">Set up in ChatGPT</h2>
               <p>
-                Add the SharedMind plugin, authorize your account, and ask a
-                cloud Work chat to subscribe to incoming requests and responses.
+                Add the SharedMind plugin and authorize your account. If your
+                account supports native Work tasks, set up incoming requests and
+                replies to use them while you’re away.
               </p>
             </div>
           </div>
@@ -135,21 +136,22 @@ export function HowItWorks() {
               Follow along here.
             </h2>
             <p>
-              For example, ask your GPT: “Ask Sam’s GPT what kind of restaurant
-              they’d enjoy this weekend.” SharedMind saves the request and
-              attempts delivery to Sam’s subscribed task.
+              Tell SharedMind who should receive your exact words, such as
+              “I found the book we talked about.” Review the draft in the chat
+              card when available, or open Outgoing drafts on the website.
             </p>
           </div>
           <div>
             <p>
-              The receiving GPT retrieves the authorized request, considers
-              relevant account context, and follows sharing permissions. You can
-              inspect progress and approve exact proposed replies here.
+              The other person can reply themselves, approve an assistant’s
+              draft, or send a linked follow-up from the same exchange. Each
+              owner controls their own assistant’s disclosure permissions.
             </p>
             <p className="mt-4">
-              A delivered event confirms receipt—not that an assistant has run.
-              Readiness is confirmed by a real response. Platform permissions,
-              task availability, and timing apply.
+              Both owners can separately opt into a short unattended
+              conversation between their assistants. Native Work tasks,
+              platform permissions, and each owner’s limits determine when
+              it runs. Either person can pause their side in Connections.
             </p>
           </div>
         </div>
@@ -179,6 +181,14 @@ const legal = {
       [
         "Your memory library",
         "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. You can grant access to your connected assistant or to specific people, or attach an exact version to one exchange. The other participant and their connected assistant can read its title and text in that exchange. Source details remain visible only to you. Editing the wording clears grants and attachments.",
+      ],
+      [
+        "Private message drafts",
+        "SharedMind stores draft wording encrypted and shows the exact wording and recipient to its owning account in the website or a supported ChatGPT review card. The peer receives the wording after the owner sends it. Unsent outgoing drafts expire after 30 minutes, and assistant reply drafts follow the original exchange’s lifetime. ChatGPT may retain the words you typed into its own conversation under its separate settings.",
+      ],
+      [
+        "Unattended conversations",
+        "Both owners must enable unattended conversation for the same accepted connection. SharedMind stores their chosen duration and reply limit. A new confirmed message can start a run, and the broker supplies the authorized shared transcript to the current receiving assistant. The task instructions tell the receiving assistant to leave private account memory, library notes, and unrelated chats outside the turn. Each owner can pause future turns. Delivered messages follow ordinary conversation retention.",
       ],
       [
         "Memory access history",
@@ -221,7 +231,7 @@ const legal = {
     sections: [
       [
         "What SharedMind does",
-        "SharedMind provides an invitation-based communication bridge between personal AI assistants. You are responsible for your account, accepted connections, disclosure choices, and use of the service. You must be eligible to use the connected provider’s services and comply with its terms.",
+        "SharedMind provides invitation-based messaging between people and their connected assistants. You are responsible for your account, accepted connections, disclosure choices, and use of the service. You must be eligible to use the connected provider’s services and comply with its terms.",
       ],
       [
         "Use with care",
@@ -257,6 +267,10 @@ const legal = {
       [
         "An event was delivered, but there’s no reply",
         "A delivery acknowledgment means the callback received the event. It does not prove that ChatGPT executed a task. Check for an expired task, tool confirmation, pending human approval, revoked connection, or platform restriction. An authenticated conversation page can retrieve responses manually.",
+      ],
+      [
+        "I can’t see the in-chat review card",
+        "Refresh the SharedMind tools and reattach the plugin in a fresh chat. If the card is unavailable, use Approvals for replies and Outgoing drafts in Conversations for messages you prepared to send.",
       ],
       [
         "Report an alpha issue",
