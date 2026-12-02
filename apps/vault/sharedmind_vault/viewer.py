@@ -48,6 +48,9 @@ class _VaultServer(HTTPServer):
             bank_api,
             vault_error,
         )
+        from .reply_viewer import ReplyViewer
+
+        self.reply = ReplyViewer()
         self.review_account = None
         self.review_token = None
         self.review_activated_at = None
@@ -64,8 +67,12 @@ class _VaultServer(HTTPServer):
             "/viewer.css": ("viewer.css", "text/css; charset=utf-8"),
             "/review.js": ("review.js", "text/javascript; charset=utf-8"),
             "/curation.js": ("curation.js", "text/javascript; charset=utf-8"),
+            "/reply.js": ("reply.js", "text/javascript; charset=utf-8"),
             "/icon.svg": ("icon.svg", "image/svg+xml"),
         }
+
+    def service_actions(self):
+        self.reply.expire()
 
     def handle_error(self, request, client_address):
         # Never write request metadata, a credential, or private content to logs.
@@ -420,6 +427,7 @@ class _Handler(BaseHTTPRequestHandler):
         allowed = {
             "/api/review/confirm",
             "/api/review/lock",
+            "/api/review/local-reply",
             "/api/review/compile",
             "/api/review/suggest",
             "/api/review/decide",
@@ -450,6 +458,7 @@ class _Handler(BaseHTTPRequestHandler):
                     or account not in accounts
                 ):
                     raise ValueError("Confirm selected account")
+                self.server.reply.clear()
                 self.server.review_account = account
                 self.server.review_token = secrets.token_urlsafe(32)
                 self.server.review_activated_at = time.monotonic()
@@ -481,10 +490,20 @@ class _Handler(BaseHTTPRequestHandler):
                 )
                 return
             if path == "/api/review/lock":
+                self.server.reply.clear()
                 self.server.review_token = None
                 self.server.review_account = None
                 self.server.review_activated_at = None
                 payload = {"ok": True}
+            elif path == "/api/review/local-reply":
+                payload = self.server.reply.handle(
+                    self.server.db,
+                    body,
+                    min(
+                        self.server.review_activated_at + REVIEW_SECONDS,
+                        self.server.activated_at + SESSION_SECONDS,
+                    ),
+                )
             elif path == "/api/review/compile":
                 if (
                     set(body) != {"account", "version"}

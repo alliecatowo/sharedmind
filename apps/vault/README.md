@@ -8,7 +8,7 @@ Open the [vault guide](https://sharedmind.alliecatowo.workers.dev/vault/) and ch
 
 ## Open the Mac app
 
-Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.3.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
+Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Private Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.4.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
 
 ## Try the fictional notebook
 
@@ -92,6 +92,8 @@ pnpm vault bank export Travel ./travel-memories.json
 Choose **Memories → Import → JSON** in the hosted app to preview the exported wording. Select the individual entries to save. Their opaque evidence IDs let you find the original quote locally with `pnpm vault show CANDIDATE_ID --account personal`. The hosted app receives each selected note and the opaque ID. Private transcripts, account labels and the bank’s source filenames stay on this computer during that transfer. Notes saved online start private. You can grant assistant or connection access afterward. **Export my memories** downloads your own live hosted notes with source references. Exporting or importing creates an independent copy.
 
 For an assistant operating directly against one local bank, use its read-only MCP connection. The owner binds the session to a bank at launch. Tool calls can read current approved wording in that bank. [Bank MCP setup](BANK_MCP.md)
+
+To use one local bank note to answer an incoming SharedMind exchange, prepare a draft in the terminal and approve its exact wording on the website. [Reply from a local Vault bank](LOCAL_REPLY.md)
 
 Read the extraction rules and synthetic evaluation before using memory recall as a quality measure. [Compiler and provenance](EVIDENCE.md) · [Measured archive evaluation](evaluation/README.md)
 

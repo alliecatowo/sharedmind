@@ -203,6 +203,16 @@ def arguments():
         action="store_true",
         help="Print the one-time loopback access link instead of launching a browser.",
     )
+    q = sub.add_parser("reply", help="Prepare a reply from one reviewed local bank.")
+    q.add_argument("bank")
+    q.add_argument("--account", default="personal")
+    q.add_argument(
+        "--exchange", required=True, help="Incoming SharedMind conversation URL."
+    )
+    q.add_argument(
+        "--no-open", action="store_true", help="Print the browser consent link."
+    )
+    q.add_argument("--allow-loopback-test", action="store_true", help=argparse.SUPPRESS)
     q = sub.add_parser(
         "candidates",
         help="List evidence-linked proposals awaiting review or already reviewed.",
@@ -446,6 +456,10 @@ def main(argv=None):
 
             run_demo(open_browser=not args.no_open)
             return 0
+        if args.command == "reply":
+            from .local_reply import run_local_reply
+
+            return run_local_reply(args)
         if args.command == "bank" and args.bank_command in (
             "serve",
             "connect",
