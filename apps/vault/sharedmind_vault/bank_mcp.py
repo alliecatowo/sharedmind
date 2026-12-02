@@ -284,8 +284,11 @@ def _connect_bank(reader: BankReader, registration: list[str] | None = None) -> 
             if registration is not None:
                 attach = [
                     sys.executable,
-                    "-m",
-                    "sharedmind_vault.cli",
+                    *(
+                        []
+                        if getattr(sys, "frozen", False)
+                        else ["-m", "sharedmind_vault.cli"]
+                    ),
                     "bank",
                     "attach",
                     str(path),
