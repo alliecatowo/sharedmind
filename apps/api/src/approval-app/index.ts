@@ -93,17 +93,19 @@ export const approvalAppResource = {
   mimeType: MIME_TYPE,
 };
 
-export function readApprovalAppResource(uri: string) {
+export function readApprovalAppResource(uri: string, origin: string) {
   if (uri !== RESOURCE_URI) throw new McpError(-32602, 'Unknown resource');
   return {
     contents: [{
       uri,
       mimeType: MIME_TYPE,
-      text: approvalCard(DECIDE_TOOL),
+      text: approvalCard(DECIDE_TOOL, origin),
       _meta: {
-        ui: { prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } },
+        ui: { domain: origin, prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } },
+        'openai/ui': { availableDisplayModes: ['inline'] },
+        'openai/widgetDomain': origin,
         'openai/widgetPrefersBorder': true,
-        'openai/widgetCSP': { connect_domains: [], resource_domains: [] },
+        'openai/widgetCSP': { connect_domains: [], resource_domains: [], redirect_domains: [origin] },
       },
     }],
   };

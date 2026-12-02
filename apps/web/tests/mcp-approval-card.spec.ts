@@ -14,7 +14,7 @@ const draft = {
 
 async function mountGuest(page: Page, supported: boolean) {
   const result = {
-    structuredContent: { status: "ready", reviewUrl: "https://sharedmind.example/approvals/" },
+    structuredContent: { status: "ready", reviewUrl: "https://sharedmind.example/approvals/", outgoingReviewUrl: "https://sharedmind.example/compose/" },
     _meta: { "sharedmind/review": {
       items: [
         { ...draft, expiresAt: Math.floor(Date.now() / 1000) + 180 },
@@ -45,7 +45,7 @@ async function mountGuest(page: Page, supported: boolean) {
   `;
   await page.route(host + "/card", (route) => route.fulfill({
     contentType: "text/html; charset=utf-8",
-    body: approvalCard(action),
+    body: approvalCard(action, "https://sharedmind.example"),
   }));
   await page.route(host + "/guest", (route) => route.fulfill({
     contentType: "text/html; charset=utf-8",
@@ -58,6 +58,10 @@ async function mountGuest(page: Page, supported: boolean) {
 test("the sandboxed review shows exact wording and only sends after an actual user action", async ({ page }) => {
   const widget = await mountGuest(page, true);
   await expect(widget.getByText(draft.text, { exact: true })).toBeVisible();
+  await expect(widget.getByRole("link", { name: "Open Approvals on the website" }))
+    .toHaveAttribute("href", "https://sharedmind.example/approvals/");
+  await expect(widget.getByRole("link", { name: "Open outgoing drafts on the website" }))
+    .toHaveAttribute("href", "https://sharedmind.example/compose/");
   await expect(widget.getByText("To Juniper Quinn (@juniper)", { exact: true })).toBeVisible();
   await expect(widget.getByText("To Moss Finch (@moss)", { exact: true })).toBeVisible();
   await expect(widget.getByRole("button", { name: "as text", exact: true })).toHaveCount(0);

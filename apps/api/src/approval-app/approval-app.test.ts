@@ -77,11 +77,13 @@ describe('MCP approval card', () => {
     const [review, release] = approvalAppTools;
     expect(review._meta?.ui).toEqual({ resourceUri: approvalAppResource.uri, visibility: ['model', 'app'] });
     expect(release._meta?.ui).toEqual({ resourceUri: approvalAppResource.uri, visibility: ['app'] });
-    const { contents: [resource] } = readApprovalAppResource(approvalAppResource.uri);
+    const { contents: [resource] } = readApprovalAppResource(approvalAppResource.uri, env.ORIGIN);
     expect(resource.mimeType).toBe('text/html;profile=mcp-app');
     expect(resource.text).toContain('Keep private');
     expect(resource.text).not.toContain(answer);
-    expect(() => readApprovalAppResource('ui://different/resource.html')).toThrow();
+    expect(resource._meta.ui).toMatchObject({ domain: env.ORIGIN, csp: { connectDomains: [], resourceDomains: [] } });
+    expect(resource._meta['openai/widgetCSP'].redirect_domains).toEqual([env.ORIGIN]);
+    expect(() => readApprovalAppResource('ui://different/resource.html', env.ORIGIN)).toThrow();
   });
 
 

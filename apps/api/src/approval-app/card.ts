@@ -1,5 +1,5 @@
 // Kept as one self-contained resource so the sandbox requests no assets.
-export function approvalCard(decideTool: string) {
+export function approvalCard(decideTool: string, websiteOrigin: string) {
   return `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -36,6 +36,7 @@ a{color:inherit;text-underline-offset:3px}
   const protocol = "2026-01-26";
   const parent = window.parent;
   const decideTool = ${JSON.stringify(decideTool)};
+  const websiteOrigin = ${JSON.stringify(websiteOrigin)};
   const list = document.getElementById("items");
   const status = document.getElementById("status");
   const website = document.getElementById("website");
@@ -67,7 +68,7 @@ a{color:inherit;text-underline-offset:3px}
     if (typeof url !== "string") return;
     try {
       const target = new URL(url);
-      if (target.protocol === "https:" && target.pathname === pathname && !target.search && !target.hash) {
+      if (target.origin === websiteOrigin && target.pathname === pathname && !target.search && !target.hash) {
         link.href = target.href;
         link.hidden = false;
       }

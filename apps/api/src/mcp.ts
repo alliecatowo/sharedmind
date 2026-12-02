@@ -80,7 +80,7 @@ export function resourceServer(env: Env) {
           resources: [approvalAppResource],
         }));
         server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) =>
-          readApprovalAppResource(params.uri),
+          readApprovalAppResource(params.uri, bindings.ORIGIN),
         );
         server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const tool = tools.find((t) => t.name === request.params.name);
