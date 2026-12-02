@@ -65,6 +65,11 @@ def arguments():
         help="Capture every byte of a mixed Google Takeout ZIP locally, including other products.",
     )
     imp.add_argument("--index-mib", type=int, default=DEFAULT_INDEX_BYTES // (1024**2))
+    picker = sub.add_parser(
+        "import-ui", help="Choose export files in a private local import window."
+    )
+    picker.add_argument("--account", default="personal")
+    picker.add_argument("--no-open", action="store_true", help="Print the local link.")
     sub.add_parser("snapshots", help="List saved files and coverage reports.")
     c = sub.add_parser("conversations", help="List current conversation versions.")
     c.add_argument("--account", default="personal")
@@ -401,6 +406,13 @@ def main(argv=None):
             from .viewer import serve
 
             serve(args.vault, secret, open_browser=not args.no_open, review=args.review)
+            return 0
+        if args.command == "import-ui":
+            from .import_ui import serve_import
+
+            serve_import(
+                args.vault, secret, args.account, open_browser=not args.no_open
+            )
             return 0
         bank_lookup = args.command == "bank" and args.bank_command == "ask"
         with open_vault(

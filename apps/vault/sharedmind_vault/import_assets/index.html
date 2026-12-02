@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Import into SharedMind Vault</title>
+  <link rel="stylesheet" href="/import.css">
+  <script defer src="/import.js"></script>
+</head>
+<body>
+  <header class="header"><span class="brand-mark" aria-hidden="true">S</span><strong>SharedMind Vault</strong></header>
+  <main>
+    <div class="heading">
+      <h1>Import conversations</h1>
+      <p>Choose an export to save its original bytes in your encrypted Vault and index any supported conversations.</p>
+    </div>
+    <p id="session-status" class="notice" role="status">Opening the local import session…</p>
+    <form id="import-form" hidden>
+      <div class="account">Source account <strong id="account"></strong></div>
+      <fieldset id="selection">
+        <div class="field">
+          <label for="provider">Export provider</label>
+          <select id="provider" required>
+            <option value="">Choose a provider</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="claude">Claude</option>
+            <option value="gemini">Gemini Apps</option>
+          </select>
+        </div>
+        <div class="field files">
+          <label for="exports">Export files</label>
+          <input id="exports" type="file" multiple accept=".zip,.json,application/zip,application/json">
+          <p id="limits" class="hint"></p>
+        </div>
+        <div id="mixed-panel" class="mixed" hidden>
+          <label><input id="allow-mixed" type="checkbox"> Allow the full mixed Google Takeout ZIP</label>
+          <p>The Vault will save the entire ZIP, including data from other Google products, and index only Gemini Apps activity. Leave this unchecked for a Gemini-only export.</p>
+        </div>
+      </fieldset>
+      <ul id="file-list" class="file-list" aria-label="Selected files"></ul>
+      <div class="actions">
+        <button type="submit" id="confirm" disabled>Import files</button>
+        <button type="button" id="cancel" class="secondary" hidden>Cancel remaining files</button>
+      </div>
+      <p id="batch-status" class="batch" role="status" aria-live="polite"></p>
+    </form>
+  </main>
+</body>
+</html>
