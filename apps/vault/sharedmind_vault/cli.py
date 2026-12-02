@@ -169,6 +169,13 @@ def arguments():
     q.add_argument("snapshot", type=int)
     q.add_argument("output", type=Path)
     q = sub.add_parser(
+        "ocr",
+        help="Ephemerally recognize one selected PNG/JPEG archive member on this Mac; never saves a memory.",
+    )
+    q.add_argument("snapshot", type=int)
+    q.add_argument("member")
+    q.add_argument("--account", required=True)
+    q = sub.add_parser(
         "reindex", help="Rebuild a snapshot index from the encrypted original."
     )
     q.add_argument("snapshot", type=int)
@@ -310,6 +317,10 @@ def arguments():
 
 def execute(db, args):
     command = args.command
+    if command == "ocr":
+        from .ocr import recognize
+
+        return recognize(db, args.account, args.snapshot, args.member)
     if command == "bank":
         from .banks import execute_bank
 
@@ -531,7 +542,10 @@ def main(argv=None):
             or (args.command == "bank" and args.bank_command == "ask")
         )
         with open_vault(
-            args.vault, secret, create=args.command == "init", readonly=readonly
+            args.vault,
+            secret,
+            create=args.command == "init",
+            readonly=readonly or args.command == "ocr",
         ) as db:
             print(json.dumps(execute(db, args), ensure_ascii=False, indent=2))
             return 0

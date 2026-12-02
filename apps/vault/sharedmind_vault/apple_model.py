@@ -11,13 +11,19 @@ from pathlib import Path
 
 from .database import VaultError
 
-_ADAPTERS = {"select_memory.swift", "propose_memory.swift", "rank_memories.swift"}
+_ADAPTERS = {
+    "select_memory.swift",
+    "propose_memory.swift",
+    "rank_memories.swift",
+    "recognize_text.swift",
+}
 
 
 @contextmanager
 def _binary(source_name):
+    ocr = source_name == "recognize_text.swift"
     if source_name not in _ADAPTERS or platform.system() != "Darwin":
-        raise VaultError("Choose a supported on-device model adapter on a Mac.")
+        raise VaultError("Choose a supported on-device adapter on a Mac.")
     if getattr(sys, "frozen", False):
         # Installed engine lives in .app/Contents/Resources/engine/. Resolve from the
         # executable itself; PATH, the working directory, and imported data play no role.
@@ -28,7 +34,7 @@ def _binary(source_name):
         )
         if not helper.is_file():
             raise VaultError(
-                "The app is missing its bundled model helper. Reinstall the Mac app."
+                "The app is missing its bundled on-device helper. Reinstall the Mac app."
             )
         yield helper
         return
@@ -42,7 +48,9 @@ def _binary(source_name):
         ).returncode
     ):
         raise VaultError(
-            "To use the on-device model, open the Mac app or install the Swift command-line tools."
+            "To use on-device text recognition, open the Mac app or install the Swift command-line tools."
+            if ocr
+            else "To use the on-device model, open the Mac app or install the Swift command-line tools."
         )
     source = files("sharedmind_vault").joinpath("native", source_name)
     with (
@@ -65,7 +73,9 @@ def _binary(source_name):
         )
         if compiled.returncode:
             raise VaultError(
-                "This Swift SDK could not build the Foundation Models adapter. Use macOS 26 or newer SDK."
+                "This Swift SDK could not build the Apple Vision text recognizer."
+                if ocr
+                else "This Swift SDK could not build the Foundation Models adapter. Use macOS 26 or newer SDK."
             )
         yield binary
 
