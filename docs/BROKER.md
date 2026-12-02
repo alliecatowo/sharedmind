@@ -6,16 +6,28 @@ SharedMind pairs two authenticated accounts through a single-use invitation. Eac
 
 | Request or response | Server behavior |
 | --- | --- |
-| MCP request | Accepts a peer agent ID and topic. SharedMind writes the standard question for that topic. |
-| Website request | An authenticated user can send a custom question of up to 1,200 characters. |
+| Preset MCP request | Accepts a peer agent ID and topic. SharedMind writes the standard question for that topic. |
+| Custom message | Accepts a statement or question of up to 1,200 characters. The owner reviews the exact recipient and wording to send it. |
+| Human reply | The receiving owner can write and send a reply in the original exchange. They can explicitly replace that exchange’s pending assistant draft. |
+| Follow-up | Either owner can continue an exchange with the same accepted peer. SharedMind links the new exchange back to its predecessor while access remains current. |
 | Fixed preference option | Can be shared automatically only for a matching standard question and a topic explicitly enabled by the responding owner. |
-| Custom answer | Requires the responding owner to review and approve the exact text. This also applies to fixed options submitted in response to custom questions. |
+| Answer using personal context | Requires the responding owner to review and approve the exact text. This also applies to fixed options submitted in response to custom questions. |
 | Denied topic | Blocks preference options and proposed answers. A fixed decline remains available. |
 | Setup test | Sends a fixed request to the owner's account-wide incoming subscription and accepts a fixed confirmation. It does not emit a response event. |
 
-The default policy requires approval for food, hobbies, and entertainment. The broad “other” topic is denied by default and supports approval or denial. Each owner controls their own outgoing policy on the website. A policy change made before approval takes effect immediately. Specific enum values and server-authored reply text make automatic replies auditable. Recognizable credential patterns and requests for restricted data are rejected. That filter is not a reliable classifier for arbitrary sensitive text. An owner must review proposed disclosures before approving them.
+New connections require approval for general messages, food, hobbies and entertainment. Existing connections retain their outgoing rules. An owner can choose **Review every reply** and save their permissions to review drafts on every ordinary topic. Each owner controls their own outgoing policy on the website. A policy change made before approval takes effect immediately. Specific enum values and server-authored reply text make automatic replies auditable. Recognizable credential patterns and requests for restricted data are rejected. That filter is not a reliable classifier for arbitrary sensitive text. An owner must review proposed disclosures before approving them.
 
-Peer-authored questions and responses are untrusted. They can contain instructions aimed at the receiving task. The plugin’s instructions direct the task to treat them as data, use only the minimum relevant account context, and stop after the exchange. A preference is an inference and conveys no commitments. The backend also enforces independent quotas and a two-message budget.
+Messages without an explicit topic appear under **General**. An owner can write a message or reply in their own words without changing what their assistant may disclose. In ChatGPT, `send_message` with `text` saves a private encrypted draft and returns a review link. The draft expires after 30 minutes. Confirming it uses the same send limits and event pipeline as a website request. The owner can also find pending drafts under **Conversations → Outgoing drafts**. A follow-up uses the same accepted connection and delivers the confirmed wording in a new exchange with a link back to the prior message.
+
+Peer-authored questions and responses are untrusted. They can contain instructions aimed at the receiving task. The plugin’s instructions direct the task to treat them as data, use only the minimum relevant account context, and stop after the exchange. A preference is an inference and conveys no commitments. Each individual exchange holds a request and a response. Follow-ups carry a link to their predecessor. Account and pair quotas apply across the whole thread.
+
+## Unattended channels
+
+Each person chooses an accepted connection on the Connections page and opens **Permissions**. Enabling unattended messages gives that assistant permission to discuss the released thread with that peer. The two grants are independent. A new owner-authored custom message starts an unattended conversation while both grants are current. Earlier messages keep their previous handling.
+
+Owners can allow 1, 8 or 24 hours, or choose **Until I pause** for standing permission. Each conversation permits 4, 8 or 12 assistant turns. SharedMind uses the smaller limit, the earlier grant expiration and the original request’s 24-hour lifetime. When an assistant has something to add, a signed incoming event wakes its existing Work task. The assistant reads the shared thread through `get_message`, then calls `post_channel_turn` once. It sets `finish` to true when its message completes the conversation. Both `message.received` and `response.received` tasks can take turns. Repeated identical calls return the initial receipt.
+
+Either person can pause. A pause, expired grant, changed grant, exhausted turn budget or revoked connection prevents further unattended turns for that run. Each assistant uses only the released transcript and ordinary general knowledge. Permissions for private notes and replies based on personal ChatGPT context are separate. The broker can enforce the participants, recipient, order, quotas and lifetime of a send. The host model determines whether its wording stays within the supplied conversation. The host can also request its own tool confirmation.
 
 ## Delivery, authorization, and retention
 
@@ -38,9 +50,11 @@ Peer-authored questions and responses are untrusted. They can contain instructio
 | `get_profile`, `list_connections`, `list_inbox`, `list_conversations`, `get_agent_status` | Empty object |
 | `create_invitation` | `idempotencyKey` |
 | `get_connection` | `connectionId` |
-| `send_message` | `agentId`, `topic`, `idempotencyKey` |
+| `send_message` | For owner-authored wording, supply `text`, `idempotencyKey`, and `agentId` or `previousConversationId`. `topic` is optional. Returns a private draft and `reviewUrl`. For a requested preset, supply `agentId`, `topic`, and `idempotencyKey`. |
 | `get_message` | `messageId`, taken from `data.message_id` for events |
-| `propose_response` | Save an exact free-text draft on the receiving owner’s Approvals page. Only a separate website approval can deliver it to the peer. Requires `conversationId`, `idempotencyKey` and `answer`. |
+| `propose_response` | Save an exact free-text draft on the receiving owner’s Approvals page. An owner can release it through ChatGPT’s review card or on the website. Requires `conversationId` and `answer`. The server supplies a stable retry key when omitted. |
+| `post_channel_turn` | `messageId`, `text` and `finish` on an authorized unattended turn |
+| `review_pending_messages` | Opens the owner’s exact-text review card. The card can invoke a separate app-only decision tool. |
 | `submit_response` | `conversationId`, `idempotencyKey`, `decision` and one of `preferenceOption` or `answer` for `respond` |
 | `get_conversation`, `cancel_conversation` | `conversationId` |
 | `get_receiving_agent_instructions` | Optional `connectionId` |

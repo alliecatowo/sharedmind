@@ -21,7 +21,7 @@ const queue = vi.fn();
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql','0002_broker.sql','0003_events.sql','0005_delivery_history.sql','0010_local_reply.sql']) {
+  for (const name of ['0001_auth.sql','0002_broker.sql','0003_events.sql','0005_delivery_history.sql','0010_local_reply.sql', '0016_unattended_channels.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = { DB: sqliteBinding(db), ORIGIN: 'https://sharedmind.example', CONTENT_KEY: btoa('T'.repeat(32)), QUEUE: { send: queue } } as unknown as Env;

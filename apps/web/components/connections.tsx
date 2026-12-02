@@ -1,4 +1,6 @@
 "use client";
+
+import { UnattendedChannel } from "./unattended-channel";
 import Link from "next/link";
 import { ConnectionDisclosures } from "@/components/connection-disclosures";
 import { useRouter } from "next/navigation";
@@ -271,9 +273,8 @@ export function Connections() {
             <div className="workspace-permission-note">
               <ShieldCheck size={18} className="shrink-0 mt-1" />
               <span>
-                New connections require review for ordinary preferences; other
-                topics are denied by default. You can adjust ordinary topics
-                after connecting.
+                New connections ask you to review replies on every topic.
+                Each person chooses their own sharing settings.
               </span>
             </div>
           </aside>
@@ -282,7 +283,7 @@ export function Connections() {
           open={Boolean(editing)}
           onOpenChange={(o) => !o && setEditing(null)}
         >
-          <DialogContent className="sm:max-w-lg workspace-dialog">
+          <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg workspace-dialog">
             <DialogHeader>
               <DialogTitle>Sharing with {editing?.displayName}</DialogTitle>
               <DialogDescription>
@@ -326,11 +327,17 @@ export function PolicyEditor({
   return (
     <div className="space-y-5 workspace-policy">
       <div>
+        <Button type="button" variant="outline" onClick={() => setPolicy({
+          food: "approval", hobbies: "approval", entertainment: "approval", other: "approval",
+        })}>
+          Review every reply
+        </Button>
+        <p className="my-2 text-sm text-muted-foreground">Choose which replies from your assistant need your approval before they reach @{connection.handle}.</p>
         {Object.entries({
+          other: "General messages",
           food: "Food preferences",
           hobbies: "Hobbies & interests",
           entertainment: "Entertainment",
-          other: "Other personal topics",
         }).map(([key, label]) => (
           <div key={key} className="policy-row">
             <Label htmlFor={`policy-${key}`} className="text-sm">
@@ -355,10 +362,7 @@ export function PolicyEditor({
         ))}
       </div>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Automatic replies are limited to structured, low-risk preferences.
-        Free-form responses still require review. Credentials, sensitive medical
-        or financial information, and private third-party details remain
-        restricted.
+        These permissions apply when your assistant draws on your personal context. You can also let both assistants discuss a shared conversation using the unattended setting below.
       </p>
       {error && <ErrorBox message={error} />}
       <Button
@@ -378,6 +382,7 @@ export function PolicyEditor({
       >
         Save permissions
       </Button>
+      <UnattendedChannel connection={connection} />
       <div className="border-t pt-5">
         <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
           Revoking stops future exchanges. Information already delivered may

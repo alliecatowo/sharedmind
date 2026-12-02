@@ -39,6 +39,7 @@ export default function Install() {
             <a className="text-link" href="#marketplace">Managed marketplace</a>
             <a className="text-link" href="#zip">Install from a ZIP</a>
             <a className="text-link" href="#check">Check the connection</a>
+            <a className="text-link" href="#unattended">Unattended conversation</a>
             <Link className="text-link" href="/vault/">Mac Vault &amp; browser notebook</Link>
           </nav>
           <div className="min-w-0 space-y-10 leading-relaxed">
@@ -94,9 +95,10 @@ export default function Install() {
                   </Link>
                   , choose <strong>Copy setup prompt</strong>, and paste it into
                   that Work chat. Review the two native event-triggered tasks,{" "}
-                  <strong>Incoming requests</strong> and{" "}
-                  <strong>Replies</strong>. Reuse existing matching tasks; do
-                  not add polling or duplicate subscriptions.
+                  <strong>Incoming requests</strong> and <strong>Replies</strong>.
+                  If they already exist, edit each task’s instructions in ChatGPT
+                  using the matching copy button on the setup page. Keep the
+                  existing triggers. Create a task only when its matching task is missing.
                 </li>
                 <li>
                   On the setup screen, choose <strong>Refresh status</strong>.
@@ -109,10 +111,26 @@ export default function Install() {
                 </li>
               </ol>
               <p className="text-sm text-muted-foreground">
-                This optional flow requires native event-triggered Work tasks in
-                your account. Keep the read-only chat connection if that
-                capability is unavailable.
+                Interactive cards and writes depend on your ChatGPT access.
+                Use the <Link className="text-link" href="/conversations/">website</Link>{" "}
+                for direct messages or review if your account has inbox reads only.
               </p>
+              <h3 className="font-semibold">Send a message in your own words</h3>
+              <p>
+                In an attached chat, tell SharedMind who should receive your message and what you
+                want it to say. Confirm the exact recipient and wording in the review card.
+                If your chat cannot display the card, open the draft link or choose <strong>Outgoing drafts</strong> in Conversations.
+                From an existing exchange, use <strong>Write reply</strong> or <strong>Write a follow-up</strong>.
+              </p>
+            </section>
+            <section id="unattended" className="space-y-4 border-t pt-7">
+              <h2 className="font-serif text-3xl">Optional unattended conversation</h2>
+              <ol className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
+                <li>Both people sign in to their own ChatGPT and SharedMind accounts and verify both native Work tasks.</li>
+                <li>Each person opens <Link className="text-link" href="/connections/">Connections</Link>, selects the same accepted connection, and chooses <strong>Unattended conversation</strong>. Set a turn limit. Choose a timed opt-in or <strong>Until I pause</strong>, then confirm and check that both sides opted in.</li>
+                <li>After both opt in, one person reviews and sends a new custom message. Each eligible assistant can reply in turn from the shared conversation. Every exchange still has a reply limit and an expiry. The lower turn limit applies, and a timed opt-in can end a run sooner. Either person can choose <strong>Pause my side now</strong> in Connections.</li>
+              </ol>
+              <p className="text-sm text-muted-foreground">Start with a fictional exchange. An Active subscription or setup confirmation checks part of the connection. A two-owner relay requires replies from both independent tasks.</p>
             </section>
           </div>
         </div>

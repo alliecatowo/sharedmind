@@ -1,12 +1,16 @@
 import { z } from 'zod';
 import { enqueueEvent, getEventStatus } from '../events/delivery';
+import { currentAccessTokenCondition } from '../token-ledger';
 import {
   approvedQuestions, assertShareable, BrokerError, declineAnswer, preferenceChoices, setupAnswer, setupQuestion,
   type approval, type approvalDecision, type detail, type humanRequestInput, type message, type receipt, type requestInput,
-  type responseInput, type summary, type topic,
+  type ownerReplyInput, type responseInput, type summary, type topic,
 } from './contracts';
+import { channelRetry, getChannelContext, recordChannelStep, startUnattendedRunStatements, type ChannelTurn, type channelTurnInput } from './unattended';
+import type { AssistantReadProof } from './memory-access';
 import { decrypt, encrypt, fingerprint } from './crypto';
-import { activeRelationship, audit, currentPolicy, date, openStates, replyStates, requireRecord, seconds, type BrokerEnv } from './db';
+import { activeRelationship, audit, currentPolicy, date, openStates, readablePredecessor, replyStates, requireRecord, seconds, type BrokerEnv } from './db';
+import type { AppReviewAuthority, DraftReview } from './app-review';
 import { expireLocalReplyGrants, localApprovalActive, localReplyGrantActive, readLocalReplyGrant, type LocalReplyGrant } from './local-reply-grants';
 
 type Topic = z.infer<typeof topic>;
@@ -18,6 +22,16 @@ type State = Summary['state'];
 type PolicyMode = 'auto' | 'approval' | 'deny';
 type ResponseInput = z.infer<typeof responseInput>;
 type RequestInput = z.infer<typeof requestInput> | z.infer<typeof humanRequestInput>;
+export type OutgoingDraftAuthority = { channel: 'website'; sessionId: string }
+  | { channel: 'app'; generation: string; tokenHash: string; expiresAt: number };
+type OutgoingDraftRelease = {
+  id: string;
+  storedRevision: string;
+  previousConversationId: string | null;
+  peerHandle: string;
+  peerName: string;
+  authority: OutgoingDraftAuthority;
+};
 
 const canReadContent = `(
   ${activeRelationship} AND (c.expires_at > ?1 OR c.state IN ('responded', 'declined'))
@@ -46,6 +60,7 @@ type ConversationRow = {
   response_key: string | null;
   response_fingerprint: string | null;
   response_operation_id: string | null;
+  previous_conversation_id?: string | null;
   expires_at: number;
   created_at: number;
   updated_at: number;
@@ -76,6 +91,7 @@ function presentConversation(row: ConversationRow, userId: string, now: number):
     topic: row.topic,
     state: stateAt(row, now),
     requestFormat: row.request_format,
+    ...(row.previous_conversation_id ? { previousConversationId: row.previous_conversation_id } : {}),
     direction: row.kind === 'setup' ? 'setup' : row.requester_user_id === userId ? 'outgoing' : 'incoming',
     peer: { agentId: row.peer_agent_id, handle: row.peer_handle, displayName: row.peer_display_name },
     createdAt: date(row.created_at),
@@ -103,6 +119,17 @@ export async function listConversations(env: BrokerEnv, userId: string) {
   const rows = await env.DB.prepare(`${conversationSelect} ORDER BY c.created_at DESC, c.id LIMIT 100`)
     .bind(now, userId).all<ConversationRow>();
   return rows.results.map((row) => presentConversation(row, userId, now));
+}
+
+export async function listFollowUps(env: BrokerEnv, userId: string, id: string) {
+  const now = seconds();
+  const parent = await env.DB.prepare(`${conversationSelect} AND c.id=?3 AND c.kind='exchange' AND ${canReadContent}`)
+    .bind(now, userId, id).first<ConversationRow>();
+  if (!parent) return [];
+  const children = await env.DB.prepare(`${conversationSelect} AND c.previous_conversation_id=?3 AND c.connection_id=?4
+    AND ${canReadContent} ORDER BY c.created_at DESC,c.id LIMIT 20`)
+    .bind(now, userId, id, parent.connection_id).all<ConversationRow>();
+  return children.results.map(row => presentConversation(row, userId, now));
 }
 
 /** Metadata disclosure uses the same current content-access boundary as reads. */
@@ -145,10 +172,11 @@ export async function getMessage(env: BrokerEnv, userId: string, messageId: stri
     WHERE m.id = ?3 AND c.retention_at > ?1 AND ?2 IN (c.requester_user_id, c.recipient_user_id) AND ${canReadContent}
   `).bind(now, userId, messageId).first<MessageRow>(), 'Message');
   const message = await presentMessage(env, row);
+  const unattended = await getChannelContext(env,userId,messageId);
   const conversation = requireRecord(await env.DB.prepare(`
     ${conversationSelect} AND c.id = ?3 AND ${canReadContent}
   `).bind(seconds(), userId, row.conversation_id).first<ConversationRow>(), 'Message');
-  return { message, conversation: presentConversation(conversation, userId, now), kind: conversation.kind };
+  return { message, conversation: presentConversation(conversation, userId, now), kind: conversation.kind, unattended };
 }
 
 export async function listInbox(env: BrokerEnv, userId: string) {
@@ -207,13 +235,46 @@ async function dispatch(env: BrokerEnv, id: string) {
   }
 }
 
-export async function sendRequest(env: BrokerEnv, userId: string, input: RequestInput) {
+function outgoingDraftGuard(draft: OutgoingDraftRelease) {
+  const authority = draft.authority;
+  const owner = authority.channel === 'website'
+    ? 'EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?15 AND s.user_id=?2 AND s.expires_at>unixepoch())'
+    : `${currentAccessTokenCondition('?2', '?15', '?16')} AND ?17>unixepoch()`;
+  return {
+    condition: `AND receiver.handle=?13 COLLATE BINARY AND receiver.display_name=?14
+      AND EXISTS (SELECT 1 FROM outgoing_message_drafts d
+        WHERE d.id=?10 AND d.revision=?11 AND d.owner_user_id=?2 AND d.peer_user_id=?3
+          AND d.connection_id=k.id AND d.previous_conversation_id IS ?12 AND d.state='pending'
+          AND d.topic=?6 AND ?5='custom' AND d.expires_at>unixepoch())
+      AND (?12 IS NULL OR EXISTS (SELECT 1 FROM conversations p WHERE p.id=?12 AND p.connection_id=k.id
+        AND ${readablePredecessor} AND ((p.requester_user_id=?2 AND p.recipient_user_id=?3)
+          OR (p.requester_user_id=?3 AND p.recipient_user_id=?2))))
+      AND ${owner}`,
+    values: [draft.id, draft.storedRevision, draft.previousConversationId, draft.peerHandle, draft.peerName,
+      ...(authority.channel === 'website' ? [authority.sessionId] : [authority.generation, authority.tokenHash, authority.expiresAt])],
+  };
+}
+
+type RequestAuthority =
+  | { kind: 'draft'; draft: OutgoingDraftRelease }
+  | { kind: 'turn'; turn: ChannelTurn }
+  | { kind: 'website'; sessionId?: string };
+
+export async function sendRequest(env: BrokerEnv, userId: string, input: RequestInput, authority?: RequestAuthority) {
+  const draft = authority?.kind === 'draft' ? authority.draft : undefined;
+  const turn = authority?.kind === 'turn' ? authority.turn : undefined;
+  const browser = authority?.kind === 'website' ? authority : undefined;
+  if (browser && !browser.sessionId) throw new BrokerError(401, 'authentication_required', 'Sign in to send a message.');
   const requestFormat = 'question' in input ? 'custom' : 'standard';
   const question = 'question' in input ? input.question : approvedQuestions[input.topic];
   assertShareable(question);
-  const requestHash = await fingerprint(env.CONTENT_KEY, ['exchange', input.agentId, input.topic, requestFormat, question]);
+  const requestHash = await fingerprint(env.CONTENT_KEY, ['exchange', input.agentId, input.topic, requestFormat, question,
+    ...(draft ? [draft.previousConversationId] : [])]);
   const retry = await requestRetry(env, userId, input.idempotencyKey, requestHash);
-  if (retry) return retry;
+  if (retry) {
+    if (draft?.authority.channel === 'app') throw new BrokerError(409, 'draft_unavailable', 'This confirmation has already been used.');
+    return retry;
+  }
 
   const now = seconds();
   const id = crypto.randomUUID();
@@ -227,14 +288,18 @@ export async function sendRequest(env: BrokerEnv, userId: string, input: Request
     WHERE peer.id = ?2 AND k.state = 'active'
   `).bind(userId, input.agentId).first<{ connection_id: string; peer_user_id: string }>();
   if (!target) throw new BrokerError(404, 'connection_unavailable', 'An active connection is required to contact this agent.');
+  const guard = draft ? outgoingDraftGuard(draft) : browser ? {
+    condition: 'AND EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?10 AND s.user_id=?2 AND s.expires_at>unixepoch())',
+    values: [browser.sessionId!],
+  } : null;
   const result = await env.DB.batch([
     env.DB.prepare(`
       INSERT INTO conversations (
         id, connection_id, requester_user_id, recipient_user_id, kind, request_format, topic, state,
-        request_key, request_fingerprint, created_at, updated_at, expires_at, retention_at
+        request_key, request_fingerprint, created_at, updated_at, expires_at, retention_at${draft ? ',previous_conversation_id' : ''}
       )
       SELECT ?1, k.id, sender.user_id, receiver.user_id, 'exchange', ?5, ?6, 'queued',
-        ?7, ?8, ?9, ?9, ?9 + 86400, ?9 + min(sender.retention_days, receiver.retention_days) * 86400
+        ?7, ?8, ?9, ?9, ?9 + 86400, ?9 + min(sender.retention_days, receiver.retention_days) * 86400${draft ? ',?12' : ''}
       FROM connections k JOIN agents sender ON sender.user_id = ?2 JOIN agents receiver ON receiver.user_id = ?3
       WHERE k.id = ?4 AND k.state = 'active' AND (
           (k.user_a_id = sender.user_id AND k.user_b_id = receiver.user_id) OR
@@ -247,18 +312,31 @@ export async function sendRequest(env: BrokerEnv, userId: string, input: Request
           (requester_user_id = ?2 AND recipient_user_id = ?3) OR (requester_user_id = ?3 AND recipient_user_id = ?2))) < 10
         AND (SELECT count(*) FROM conversations WHERE requester_user_id = ?2 AND kind = 'exchange'
           AND expires_at > ?9 AND state IN ${openStates}) < 5
+        ${guard?.condition ?? ''}
       ON CONFLICT(requester_user_id, request_key) DO NOTHING
-    `).bind(id, userId, target.peer_user_id, target.connection_id, requestFormat, input.topic, input.idempotencyKey, requestHash, now),
+    `).bind(id, userId, target.peer_user_id, target.connection_id, requestFormat, input.topic, input.idempotencyKey,
+      requestHash, now, ...(guard?.values ?? [])),
     env.DB.prepare(`
       INSERT INTO messages (id, conversation_id, sender_user_id, kind, ciphertext, created_at)
       SELECT ?1, id, requester_user_id, 'request', ?2, ?3 FROM conversations WHERE id = ?4
     `).bind(messageId, ciphertext, now, id),
     outbox(env, eventId, 'message.received', 'recipient_user_id', messageId, now),
     audit(env, userId, 'message.sent', id, now),
+    ...(turn ? [recordChannelStep(env,turn,messageId),
+      env.DB.prepare('UPDATE conversations SET previous_conversation_id=(SELECT conversation_id FROM messages WHERE id=?) WHERE id=?').bind(turn.parentId,id)]
+      : requestFormat === 'custom' ? startUnattendedRunStatements(env,id,messageId) : []),
+    ...(draft ? [env.DB.prepare(`UPDATE outgoing_message_drafts SET state='sent',ciphertext=NULL,sent_conversation_id=?2
+      WHERE id=?1 AND owner_user_id=?3 AND state='pending' AND EXISTS (SELECT 1 FROM conversations WHERE id=?2)`)
+      .bind(draft.id, id, userId)] : []),
   ]);
   if (!result[0]?.meta.changes) {
     const duplicate = await requestRetry(env, userId, input.idempotencyKey, requestHash);
-    if (duplicate) return duplicate;
+    if (duplicate) {
+      if (draft?.authority.channel === 'app') throw new BrokerError(409, 'draft_unavailable', 'This confirmation has already been used.');
+      return duplicate;
+    }
+    if (browser && !await env.DB.prepare('SELECT 1 FROM auth_session WHERE id=? AND user_id=? AND expires_at>unixepoch()')
+      .bind(browser.sessionId!,userId).first()) throw new BrokerError(401, 'authentication_required', 'Sign in to send a message.');
     const stillActive = await env.DB.prepare('SELECT 1 FROM connections WHERE id = ? AND state = \'active\'')
       .bind(target.connection_id).first();
     if (!stillActive) throw new BrokerError(409, 'connection_revoked', 'This connection has been revoked.');
@@ -359,7 +437,33 @@ function responseContent(row: ConversationRow, input: ResponseInput): { text: st
   return { text: input.answer, nextState: 'awaiting_approval', policy: row.policy_mode };
 }
 
-export async function submitResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant) {
+export function submitResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant) {
+  return writeResponse(env, userId, input, localGrant);
+}
+
+type OwnerReply = { sessionId: string; expectedApprovalId: string | null };
+
+export async function getOwnerReplyOptions(env: BrokerEnv, userId: string, id: string, sessionId?: string) {
+  if (!sessionId) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+  const row = await env.DB.prepare(`SELECT a.id AS approval_id FROM conversations c
+    LEFT JOIN approvals a ON a.id=c.response_operation_id AND a.owner_user_id=?2 AND a.state='pending'
+    WHERE c.id=?1 AND c.recipient_user_id=?2 AND c.kind='exchange' AND ${activeRelationship}
+      AND c.expires_at>unixepoch() AND c.retention_at>unixepoch()
+      AND ((c.state IN ${replyStates} AND c.response_key IS NULL)
+        OR (c.state='awaiting_approval' AND a.id IS NOT NULL))
+      AND EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?3 AND s.user_id=?2 AND s.expires_at>unixepoch())`)
+    .bind(id, userId, sessionId).first<{ approval_id: string | null }>();
+  return { available: !!row, expectedApprovalId: row?.approval_id ?? null };
+}
+
+export function sendOwnerReply(env: BrokerEnv, userId: string, id: string, input: z.output<typeof ownerReplyInput>, sessionId?: string) {
+  if (!sessionId) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+  assertShareable(input.text);
+  return writeResponse(env, userId, { conversationId: id, decision: 'respond', answer: input.text,
+    idempotencyKey: input.idempotencyKey }, undefined, { sessionId, expectedApprovalId: input.expectedApprovalId });
+}
+
+async function writeResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant, ownerReply?: OwnerReply, turn?: ChannelTurn) {
   if (localGrant && (
     localGrant.owner_user_id !== userId || localGrant.conversation_id !== input.conversationId
     || input.decision !== 'respond' || !input.answer || input.preferenceOption
@@ -369,12 +473,22 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   await expireLocalReplyGrants(env, { userId, conversationId: input.conversationId });
   if (localGrant) await readLocalReplyGrant(env, localGrant.accessHash);
   const row = await responseTarget(env, userId, input.conversationId);
+  if (ownerReply && row.kind !== 'exchange') throw new BrokerError(404, 'not_found', 'Incoming message was not found.');
   const contentHash = await fingerprint(env.CONTENT_KEY, [
     input.conversationId, input.decision, input.preferenceOption ?? null, input.answer ?? null,
+    ...(ownerReply ? ['owner-reply', ownerReply.expectedApprovalId] : []),
   ]);
-  const retry = await responseRetry(env, row, input, contentHash);
-  if (retry) return retry;
-  const { text, nextState, policy } = responseContent(row, input);
+  const replacing = ownerReply && row.state === 'awaiting_approval';
+  if (!replacing || row.response_key === input.idempotencyKey) {
+    const retry = await responseRetry(env, row, input, contentHash);
+    if (retry) return retry;
+  }
+  if (ownerReply && (replacing ? row.response_operation_id : null) !== ownerReply.expectedApprovalId) {
+    throw new BrokerError(409, 'draft_changed', 'The pending reply changed. Review your message again.');
+  }
+  const { text, nextState, policy } = ownerReply || turn
+    ? { text: input.answer!, nextState: 'responded' as const, policy: null }
+    : responseContent(row, input);
   const operationId = crypto.randomUUID();
   const eventId = crypto.randomUUID();
   const ciphertext = await encrypt(env.CONTENT_KEY, operationId, text);
@@ -382,19 +496,25 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   const localFence = localGrant ? `AND EXISTS (
     SELECT 1 FROM local_reply_grants g WHERE g.id=?9 AND g.access_hash=?10 AND ${localReplyGrantActive}
   )` : '';
+  const openReply = `c.state IN ${replyStates} AND c.response_key IS NULL`;
+  const stateFence = ownerReply ? `((?10 IS NULL AND ${openReply}) OR (
+      ?10 IS NOT NULL AND c.state='awaiting_approval' AND c.response_operation_id=?10
+      AND EXISTS (SELECT 1 FROM approvals a WHERE a.id=?10 AND a.conversation_id=c.id AND a.owner_user_id=?7 AND a.state='pending')
+    )) AND c.kind='exchange'
+    AND EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?9 AND s.user_id=?7 AND s.expires_at>unixepoch())` : openReply;
   const update = env.DB.prepare(`
     UPDATE conversations AS c SET state = ?1, response_operation_id = ?2, response_key = ?3,
       response_fingerprint = ?4, updated_at = ?5
     WHERE c.id = ?6 AND c.recipient_user_id = ?7
       AND c.expires_at > unixepoch() AND c.retention_at > unixepoch()
-      AND c.state IN ${replyStates} AND c.response_key IS NULL AND ${activeRelationship}
+      AND ${stateFence} AND ${activeRelationship}
       AND (?8 IS NULL OR ${currentPolicy} = ?8)
       AND (c.kind <> 'setup' OR EXISTS (SELECT 1 FROM oauth_binding b
         WHERE b.user_id = ?7 AND b.generation = c.setup_grant_id AND b.expires_at > unixepoch()))
       ${localFence}
   `).bind(
     nextState, operationId, input.idempotencyKey, contentHash, now, row.id, userId, policy,
-    ...(localGrant ? [localGrant.id, localGrant.accessHash] : []),
+    ...(localGrant ? [localGrant.id, localGrant.accessHash] : ownerReply ? [ownerReply.sessionId, ownerReply.expectedApprovalId] : []),
   );
   const effect = nextState === 'awaiting_approval'
     ? env.DB.prepare(`
@@ -407,12 +527,21 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
     `).bind(operationId, ciphertext, now, row.id);
   const action = row.kind === 'setup' ? 'setup_test.confirmed' : nextState === 'awaiting_approval' ? 'approval.requested' : `response.${nextState}`;
   const statements = [update, effect, audit(env, userId, action, row.id, now)];
+  if (ownerReply?.expectedApprovalId) statements.push(env.DB.prepare(`UPDATE approvals
+    SET state='cancelled',proposed_ciphertext=NULL,decided_at=?2
+    WHERE id=?1 AND state='pending' AND EXISTS (SELECT 1 FROM conversations c
+      WHERE c.id=approvals.conversation_id AND c.response_operation_id=?3)`)
+    .bind(ownerReply.expectedApprovalId, now, operationId));
   const needsEvent = nextState !== 'awaiting_approval' && row.kind === 'exchange';
   if (needsEvent) statements.push(outbox(env, eventId, 'response.received', 'requester_user_id', operationId, now));
+  if (turn) statements.push(recordChannelStep(env,turn,operationId));
   const [write] = await env.DB.batch(statements);
   if (!write?.meta.changes) {
     if (localGrant) await readLocalReplyGrant(env, localGrant.accessHash);
     const refreshed = await responseTarget(env, userId, row.id);
+    if (ownerReply && refreshed.state === 'awaiting_approval' && refreshed.response_key !== input.idempotencyKey) {
+      throw new BrokerError(409, 'draft_changed', 'The pending reply changed or your session ended. Review your message again.');
+    }
     const duplicate = await responseRetry(env, refreshed, input, contentHash);
     if (duplicate) return duplicate;
     if (refreshed.policy_mode !== row.policy_mode) throw new BrokerError(409, 'policy_changed', 'The disclosure policy changed. Review it before retrying.');
@@ -422,8 +551,37 @@ export async function submitResponse(env: BrokerEnv, userId: string, input: Resp
   return receiptFor(env, row.id, 'response');
 }
 
+export async function postChannelTurn(env: BrokerEnv, owner: string, input: z.infer<typeof channelTurnInput>, oauth?: AssistantReadProof) {
+  if (!oauth) throw new BrokerError(403, 'authorization_required', 'A connected assistant is required.');
+  assertShareable(input.text);
+  const turn: ChannelTurn = { parentId: input.messageId, finish: input.finish, owner, oauth };
+  const received = await getMessage(env,owner,input.messageId);
+  const retry = await channelRetry(env,turn,input.text);
+  if (retry) return retry;
+  if (!received.unattended?.canReply) throw new BrokerError(409, 'channel_inactive', 'This message has no available unattended turn.');
+  const idempotencyKey = 'channel-' + input.messageId;
+  try {
+    const result = received.message.kind === 'request'
+      ? await writeResponse(env,owner,{ conversationId: received.conversation.id, idempotencyKey, decision: 'respond', answer: input.text },undefined,undefined,turn)
+      : await sendRequest(env,owner,{ agentId: received.conversation.peer.agentId, topic: received.conversation.topic, question: input.text, idempotencyKey },{kind:'turn',turn});
+    const committed = await channelRetry(env,turn,input.text);
+    if (!committed || result.messageId !== committed.messageId) throw new BrokerError(409, 'channel_turn_taken', 'The exchange already has a different reply.');
+    return committed;
+  } catch (error) {
+    const committed = await channelRetry(env,turn,input.text);
+    if (committed) return committed;
+    if (error instanceof Error && /unattended_steps/.test(error.message + String(error.cause)))
+      throw new BrokerError(409, 'channel_inactive', 'The channel changed before the message could be sent.');
+    throw error;
+  }
+}
+
 type ApprovalRow = {
+  peer_agent_id: string;
   peer_handle: string;
+  peer_display_name: string;
+  connection_id: string;
+  local_reply_grant_id: string | null;
   id: string;
   conversation_id: string;
   proposed_ciphertext: string | null;
@@ -433,7 +591,8 @@ type ApprovalRow = {
   topic: Topic;
 };
 const approvalSelect = `
-  SELECT a.*, c.topic, peer.handle AS peer_handle, min(c.expires_at, COALESCE((
+  SELECT a.*, c.topic, c.connection_id, peer.id AS peer_agent_id, peer.handle AS peer_handle,
+    peer.display_name AS peer_display_name, min(c.expires_at, COALESCE((
     SELECT g.expires_at FROM local_reply_grants g WHERE g.id=a.local_reply_grant_id AND a.state='pending'
   ), c.expires_at)) AS expires_at
   FROM approvals a JOIN conversations c ON c.id = a.conversation_id
@@ -463,12 +622,44 @@ export async function listApprovals(env: BrokerEnv, userId: string): Promise<App
   return proposals.filter(({ id }) => authorized.has(id));
 }
 
+function replyDraftRevision(env: BrokerEnv, row: ApprovalRow) {
+  return fingerprint(env.CONTENT_KEY, [
+    'MCP reply review revision v1', row.id, row.conversation_id, row.connection_id, row.topic,
+    row.proposed_ciphertext, row.peer_agent_id, row.peer_handle, row.peer_display_name, row.expires_at,
+  ]);
+}
+
+export async function listReplyDraftReviews(env: BrokerEnv, userId: string): Promise<DraftReview[]> {
+  const now = seconds();
+  const rows = await env.DB.prepare(`
+    ${approvalSelect}
+    AND a.state = 'pending' AND a.local_reply_grant_id IS NULL AND c.state = 'awaiting_approval'
+    AND c.kind = 'exchange' AND c.expires_at > ?1 AND ${currentPolicy} <> 'deny'
+    ORDER BY a.created_at DESC, a.id LIMIT 5
+  `).bind(now, userId).all<ApprovalRow>();
+  return Promise.all(rows.results.map(async (row) => ({
+    id: row.id, revision: await replyDraftRevision(env, row),
+    peer: { agentId: row.peer_agent_id, handle: row.peer_handle, displayName: row.peer_display_name },
+    text: await decrypt(env.CONTENT_KEY, row.id, requireRecord(row.proposed_ciphertext, 'Approval')),
+    expiresAt: row.expires_at,
+  })));
+}
+
+export const approveReplyDraft = (
+  env: BrokerEnv, userId: string, id: string, revision: string, authority: AppReviewAuthority,
+) => decideApproval(env, userId, id, 'approve', undefined, { revision, authority });
+
 export async function decideApproval(
   env: BrokerEnv, userId: string, id: string, decision: z.infer<typeof approvalDecision>['decision'], sessionId?: string,
+  app?: { revision: string; authority: AppReviewAuthority },
 ) {
   const now = seconds();
   const row = requireRecord(await env.DB.prepare(`${approvalSelect} AND a.id = ?3`).bind(now, userId, id).first<ApprovalRow>(), 'Approval');
   const approvalState = decision === 'approve' ? 'approved' : 'denied';
+  if (app && (row.local_reply_grant_id !== null || row.state !== 'pending'
+    || app.authority.expiresAt <= now || await replyDraftRevision(env, row) !== app.revision)) {
+    throw new BrokerError(409, 'review_changed', 'This draft has changed or was already decided. Open Approvals again.');
+  }
   const settled = row.state === approvalState;
   if (settled) return receiptFor(env, row.conversation_id, 'response');
   if (row.state !== 'pending' || row.expires_at <= now) {
@@ -482,6 +673,14 @@ export async function decideApproval(
   const ciphertext = await encrypt(env.CONTENT_KEY, messageId, text);
   const nextState = decision === 'approve' ? 'responded' : 'declined';
   const writtenAt = seconds();
+  const appFence = app ? `
+    AND ?10 > unixepoch() AND ${currentAccessTokenCondition('?5', '?8', '?9')}
+    AND c.kind = 'exchange' AND c.connection_id = ?14 AND c.topic = ?15 AND c.expires_at = ?16
+    AND EXISTS (SELECT 1 FROM agents peer WHERE peer.user_id = c.requester_user_id
+      AND peer.id = ?11 AND peer.handle = ?12 AND peer.display_name = ?13)
+    AND EXISTS (SELECT 1 FROM approvals a WHERE a.id = ?6 AND a.local_reply_grant_id IS NULL
+      AND a.proposed_ciphertext = ?17)
+  ` : '';
   const [write] = await env.DB.batch([
     env.DB.prepare(`
       UPDATE conversations AS c SET state = ?1, updated_at = ?2, response_operation_id = ?3
@@ -491,7 +690,12 @@ export async function decideApproval(
         AND (?1 = 'declined' OR ${currentPolicy} <> 'deny')
         AND EXISTS (SELECT 1 FROM approvals a WHERE a.id = ?6 AND a.conversation_id = c.id
           AND a.owner_user_id = ?5 AND a.state = 'pending' AND ${localApprovalActive})
-    `).bind(nextState, writtenAt, messageId, row.conversation_id, userId, id, sessionId ?? null),
+        ${appFence}
+    `).bind(nextState, writtenAt, messageId, row.conversation_id, userId, id, sessionId ?? null,
+      ...(app ? [app.authority.generation, app.authority.tokenHash, app.authority.expiresAt,
+        row.peer_agent_id, row.peer_handle, row.peer_display_name, row.connection_id, row.topic,
+        row.expires_at, row.proposed_ciphertext] : [])),
+
     env.DB.prepare(`
       UPDATE approvals AS a SET state = ?1, proposed_ciphertext = NULL, decided_at = ?2
       WHERE a.id = ?3 AND EXISTS (SELECT 1 FROM conversations c WHERE c.id = a.conversation_id AND c.response_operation_id = ?4)
@@ -504,6 +708,7 @@ export async function decideApproval(
     outbox(env, eventId, 'response.received', 'requester_user_id', messageId, writtenAt),
   ]);
   if (!write?.meta.changes) {
+    if (app) throw new BrokerError(409, 'review_changed', 'This draft could not be released. Open Approvals again.');
     if (sessionId && !await env.DB.prepare('SELECT 1 FROM auth_session WHERE id=? AND user_id=? AND expires_at>unixepoch()')
       .bind(sessionId, userId).first()) {
       throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');

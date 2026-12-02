@@ -1,8 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore, useRef } from "react";
-import { Plus, ShieldCheck, RefreshCw } from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
+import { ShieldCheck, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,26 +11,11 @@ import {
   CardTitle,
   CardDescription,
 } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { FollowUps, WriteMessageDialog, WriteOwnerReply } from "@/components/compose-message";
 import { ExchangeAttachments } from "@/components/exchange-attachments";
 import { ExchangePlan } from "@/components/exchange-plan";
 import { RequestRecovery } from "@/components/request-recovery";
+import { UnattendedStatus, type UnattendedSummary } from "@/components/unattended-status";
 import {
   AppShell,
   PageHeading,
@@ -45,25 +29,11 @@ import {
   api,
   useResource,
   type Conversation,
-  type Connection,
   type Approval,
 } from "@/lib/api";
 export function Conversations() {
-  const router = useRouter();
-  const threads = useResource<{ conversations: Conversation[] }>(
-    "/conversations",
-  );
-  const connections = useResource<{ connections: Connection[] }>(
-    "/connections",
-  );
+  const threads = useResource<{ conversations: Conversation[] }>("/conversations");
   const [filter, setFilter] = useState("all");
-  const [open, setOpen] = useState(false);
-  const [agentId, setAgentId] = useState("");
-  const [topic, setTopic] = useState("food");
-  const [question, setQuestion] = useState("");
-  const requestKey = useRef<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const filtered =
     threads.data?.conversations.filter(
       (c) =>
@@ -81,126 +51,8 @@ export function Conversations() {
     <AppShell active="Conversations">
       <PageHeading
         title="A little more understanding."
-        description="Follow each exchange from saved request to your assistant’s response."
-        action={
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button>
-                <Plus />
-                New request
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Ask a connected assistant</DialogTitle>
-                <DialogDescription>
-                  This sends one request through the same bridge your GPT uses.
-                  It doesn’t start a standalone chatbot.
-                </DialogDescription>
-              </DialogHeader>
-              <form
-                className="form-stack"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setBusy(true);
-                  setError(null);
-                  try {
-                    const r = await api<{
-                      receipt: { conversationId: string };
-                    }>("/conversations", {
-                      agentId,
-                      topic,
-                      question,
-                      idempotencyKey: (requestKey.current ??=
-                        crypto.randomUUID()),
-                    });
-                    router.push(
-                      `/conversation/?id=${encodeURIComponent(r.receipt.conversationId)}`,
-                    );
-                  } catch (e) {
-                    setError(errorText(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <div className="field">
-                  <Label htmlFor="recipient">Connection</Label>
-                  <Select
-                    value={agentId}
-                    onValueChange={(value) => {
-                      requestKey.current = null;
-                      setAgentId(value);
-                    }}
-                  >
-                    <SelectTrigger id="recipient">
-                      <SelectValue placeholder="Choose someone" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {connections.data?.connections
-                        .filter((c) => c.state === "active" && !c.revokedAt)
-                        .map((c) => (
-                          <SelectItem key={c.id} value={c.agentId}>
-                            {c.displayName} · @{c.handle}
-                          </SelectItem>
-                        ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="field">
-                  <Label htmlFor="topic">Topic</Label>
-                  <Select
-                    value={topic}
-                    onValueChange={(value) => {
-                      requestKey.current = null;
-                      setTopic(value);
-                    }}
-                  >
-                    <SelectTrigger id="topic">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="food">Food preferences</SelectItem>
-                      <SelectItem value="hobbies">Hobbies</SelectItem>
-                      <SelectItem value="entertainment">
-                        Entertainment
-                      </SelectItem>
-                      <SelectItem value="other">
-                        Other · approval required
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="field">
-                  <Label htmlFor="question">Your question</Label>
-                  <Textarea
-                    id="question"
-                    value={question}
-                    onChange={(e) => {
-                      requestKey.current = null;
-                      setQuestion(e.target.value);
-                    }}
-                    maxLength={1200}
-                    required
-                    placeholder="What kind of restaurant would they enjoy this weekend?"
-                    className="min-h-28"
-                  />
-                  <small>
-                    Keep it specific and low risk. Their sharing permissions
-                    apply.
-                  </small>
-                </div>
-                {error && <ErrorBox message={error} />}
-                <Button
-                  type="submit"
-                  disabled={busy || !agentId || !question.trim()}
-                >
-                  {busy ? "Saving request…" : "Send request"}
-                </Button>
-              </form>
-            </DialogContent>
-          </Dialog>
-        }
+        description="Write a message, reply yourself, or review a draft from your assistant."
+        action={<div className="flex flex-wrap items-center gap-3"><Link className="text-link" href="/compose/">Outgoing drafts</Link><WriteMessageDialog /></div>}
       />
       <div
         role="group"
@@ -243,15 +95,15 @@ export function Conversations() {
                   <h3>
                     {t.peer?.displayName ?? "Your assistant"}
                     <span className="ml-2 text-muted-foreground font-normal">
-                      · {t.topic}
+                      · {t.topic === "other" ? "General" : t.topic}
                     </span>
                   </h3>
                   <p>
                     {t.direction === "incoming"
-                      ? "Incoming request"
+                      ? "Incoming message"
                       : t.direction === "setup"
                         ? "Connection test"
-                        : "Outgoing request"}{" "}
+                        : "Outgoing message"}{" "}
                     · {dateText(t.createdAt)}
                   </p>
                 </div>
@@ -262,22 +114,16 @@ export function Conversations() {
             <Empty
               title={
                 filter === "all"
-                  ? "There’s room for a good question."
+                  ? "Your messages will appear here."
                   : "No exchanges here yet."
               }
-              description="Connect someone and ask your GPT a question, or send a request here."
-              action={
-                <Button variant="outline" onClick={() => setOpen(true)}>
-                  Start an exchange
-                </Button>
-              }
+              description="Choose New message to write to an accepted connection."
             />
           )}
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground leading-relaxed mt-5">
-        Delivery receipt, assistant execution, and human approval are distinct
-        steps. Conversations expire and support one request and one response.
+        Each exchange has one message and one reply. Write a linked follow-up to continue it.
       </p>
     </AppShell>
   );
@@ -288,7 +134,7 @@ export function ConversationDetail() {
     () => new URLSearchParams(window.location.search).get("id"),
     () => null,
   );
-  const detail = useResource<{ conversation: Conversation; localReply?: "start" | "manage" | null }>(
+  const detail = useResource<{ conversation: Conversation; localReply?: "start" | "manage" | null; unattended?: UnattendedSummary | null }>(
     id ? `/conversations/${encodeURIComponent(id)}` : null,
     10_000,
   );
@@ -325,10 +171,12 @@ export function ConversationDetail() {
         <ErrorBox message={detail.error} />
       ) : c ? (
         <>
+          {detail.data?.unattended && <UnattendedStatus summary={detail.data.unattended} />}
           <div className="flex flex-wrap items-center gap-3 mb-5">
+            {detail.data?.unattended && <span className="text-xs text-muted-foreground">Message delivery:</span>}
             <StatusBadge state={c.state} />
             <span className="text-xs text-muted-foreground capitalize">
-              {c.topic} · Expires {dateText(c.expiresAt)}
+              {c.topic === "other" ? "General" : c.topic} · Expires {dateText(c.expiresAt)}
             </span>
           </div>
           {c.direction === "incoming" && c.state === "queued" && c.messages?.some(message => message.kind === "request") && (
@@ -339,7 +187,7 @@ export function ConversationDetail() {
               <article key={m.id} className="message">
                 <div className="message-meta">
                   <strong className="font-medium text-foreground capitalize">
-                    {m.kind}
+                    {m.kind === "request" ? "Message" : "Reply"}
                   </strong>
                   <span>{dateText(m.createdAt)}</span>
                 </div>
@@ -352,6 +200,16 @@ export function ConversationDetail() {
               description="Refresh to retrieve the authorized messages for this exchange."
             />
           )}
+          {c.connectionId && !!c.messages?.length && c.state !== "expired" && c.state !== "cancelled" && (
+            <>
+              {c.direction === "incoming" && ["queued", "event_delivered", "awaiting_response", "awaiting_approval", "failed"].includes(c.state) && (
+                <div className="mt-5">
+                  <WriteOwnerReply key={c.id} conversation={c} onSent={() => { void detail.reload(); }} />
+                </div>
+              )}
+              <FollowUps key={c.id + ":" + detailRefresh} conversation={c} />
+            </>
+          )}
           {c.connectionId && !!c.messages?.length && [
             "queued", "event_delivered", "awaiting_response", "awaiting_approval", "failed", "responded",
           ].includes(c.state) && (
@@ -362,8 +220,7 @@ export function ConversationDetail() {
           ) : null}
           <div className="notice mt-6">
             <p>
-              Event delivery confirms receipt. A submitted response confirms
-              that an assistant completed the exchange.
+              A reply may come from the other account owner or their assistant. Sharing rules apply to assistant replies.
             </p>
             {c.state === "awaiting_approval" && (
               <Link className="text-link inline-block mt-3" href="/approvals/">

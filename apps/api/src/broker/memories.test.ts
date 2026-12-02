@@ -30,7 +30,7 @@ beforeEach(async () => {
   db = new DatabaseSync(':memory:');
   for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0004_support.sql',
     '0005_delivery_history.sql', '0006_oauth_token_ledger.sql', '0007_oauth_grant_state.sql', '0008_memory_vault.sql',
-    '0009_exchange_memories.sql', '0010_local_reply.sql', '0011_memory_access_history.sql']) {
+    '0009_exchange_memories.sql', '0010_local_reply.sql', '0011_memory_access_history.sql', '0016_unattended_channels.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = {

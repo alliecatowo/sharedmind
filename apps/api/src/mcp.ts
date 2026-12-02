@@ -2,6 +2,8 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import {
   ListToolsRequestSchema,
+  ListResourcesRequestSchema,
+  ReadResourceRequestSchema,
   CallToolRequestSchema,
   McpError,
   type Tool,
@@ -10,6 +12,7 @@ import { OAuthResourceServer } from "@cloudflare/workers-oauth-provider";
 import { listBrokerTools, executeBrokerTool } from "./broker";
 import { scopes, validateMcpToken, type AuthenticatedPrincipal } from "./oauth";
 import type { Env } from "./env";
+import { approvalAppResource, approvalAppTools, callApprovalApp, readApprovalAppResource } from "./approval-app";
 import {
   EventListRequestSchema,
   EventSubscribeRequestSchema,
@@ -50,7 +53,7 @@ export function resourceServer(env: Env) {
             status: 405,
             headers: { Allow: "POST" },
           });
-        const tools = listBrokerTools();
+        const tools = [...listBrokerTools(), ...approvalAppTools];
         const resourceMetadata =
           bindings.ORIGIN + "/.well-known/oauth-protected-resource/mcp";
         const principal = {
@@ -58,10 +61,10 @@ export function resourceServer(env: Env) {
           grantId: ctx.props.generation,
           tokenHash: ctx.props.tokenHash,
         };
-        const capabilities = { tools: {}, events: {} };
+        const capabilities = { tools: {}, events: {}, resources: {} };
         const server = new Server(
           {
-            name: "sharedmind", title: "SharedMind", version: "0.2.0",
+            name: "sharedmind", title: "SharedMind", version: "0.4.0",
             icons: [{ src: bindings.ORIGIN + "/sharedmind.png", mimeType: "image/png", sizes: ["512x512"] }],
           },
           {
@@ -73,6 +76,12 @@ export function resourceServer(env: Env) {
         server.setRequestHandler(ListToolsRequestSchema, async () => ({
           tools: tools.map(publishedTool),
         }));
+        server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+          resources: [approvalAppResource],
+        }));
+        server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) =>
+          readApprovalAppResource(params.uri, bindings.ORIGIN),
+        );
         server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const tool = tools.find((t) => t.name === request.params.name);
           if (!tool) throw new McpError(-32602, "Unknown tool");
@@ -92,6 +101,15 @@ export function resourceServer(env: Env) {
                 ],
               },
             };
+          if (approvalAppTools.includes(tool)) {
+            return callApprovalApp(bindings, {
+              userId: principal.userId,
+              generation: principal.grantId,
+              tokenHash: principal.tokenHash,
+              clientId: ctx.auth.clientId ?? "",
+              expiresAt: ctx.auth.expiresAt,
+            }, tool.name, request.params.arguments ?? {}, ctx.auth.scope.includes("sharedmind:write"));
+          }
           return executeBrokerTool(
             bindings,
             principal.userId,
