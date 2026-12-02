@@ -156,7 +156,9 @@ describe('MCP approval card', () => {
     ] } });
     const outgoing = resultItems(result).find(item => item.kind === 'outgoing')!;
     expect(db.prepare("SELECT COUNT(*) AS count FROM messages WHERE kind='request'").get()?.count).toBe(1);
-    expect(await send(outgoing.proof)).toMatchObject({ structuredContent: { status: 'sent' } });
+    const results = await Promise.all([send(outgoing.proof), send(outgoing.proof)]);
+    expect(results.filter(result => result.isError !== true)).toMatchObject([{ structuredContent: { status: 'sent' } }]);
+    expect(await send(outgoing.proof)).toMatchObject({ isError: true });
     expect(db.prepare("SELECT COUNT(*) AS count FROM messages WHERE kind='request'").get()?.count).toBe(2);
     expect((await getConversation(env, 'partner', exchangeId)).messages.map(message => message.kind)).toEqual(['request']);
     expect((await listApprovals(env, 'owner'))[0].proposedText).toBe(answer);
