@@ -23,6 +23,7 @@ import {
 import { expireMemories } from "./broker/memories";
 import { createLocalReplyRoutes } from "./broker/local-reply";
 import { expireLocalReplyGrants } from "./broker/local-reply-grants";
+import { expireMemoryReadReceipts } from "./broker/memory-access";
 import { encrypt } from "./broker/crypto";
 import {
   consumeEventQueue,
@@ -32,7 +33,7 @@ import {
 } from "./events/delivery";
 export { WebhookTransportContainer } from "./events/container";
 
-const app = new Hono<{ Bindings: Env; Variables: { userId: string } }>();
+const app = new Hono<{ Bindings: Env; Variables: { userId: string; sessionId?: string } }>();
 app.onError((err, c) => {
   if (err instanceof HTTPException)
     return c.json({ error: err.message }, err.status);
@@ -207,6 +208,7 @@ app.use("/api/*", async (c, next) => {
   const session = await getSession(c);
   if (!session) return c.json({ error: "Sign in to SharedMind." }, 401);
   c.set("userId", session.id);
+  c.set("sessionId", session.sessionId);
   await next();
 });
 app.get("/api/event-diagnostics", async (c) =>
@@ -226,6 +228,7 @@ export default {
     await expireLocalReplyGrants(env);
     await maintainBroker(env);
     await expireMemories(env);
+    await expireMemoryReadReceipts(env);
     await expireTokenLedger(env.DB);
     await expireGrantState(env.DB);
     await env.DB.batch([
