@@ -26,6 +26,15 @@ const attachmentJoin = `FROM exchange_memory_attachments g
   JOIN conversations c ON c.id = g.conversation_id
   JOIN memories m ON m.id = g.memory_id AND m.owner_user_id = g.owner_user_id`;
 
+export const exchangeMemoryExpiresAt = `min(m.retention_at, c.retention_at,
+  CASE WHEN c.state='responded' THEN c.retention_at ELSE c.expires_at END)`;
+
+export function outgoingExchangeMemorySelection(columns: string, suffix = '') {
+  return `SELECT ${columns} ${attachmentJoin}
+    WHERE c.connection_id = ?1 AND g.owner_user_id = ?2 AND ${participant}
+      AND ${liveExchange} AND ${currentMemory} ${suffix}`;
+}
+
 type ExchangeEnv = Pick<BrokerEnv, 'DB' | 'CONTENT_KEY'>;
 type AttachmentRow = {
   id: string; owner_user_id: string; memory_id: string; ciphertext: string; content_revision: string; connection_id: string;

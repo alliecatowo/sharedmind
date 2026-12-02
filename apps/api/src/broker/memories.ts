@@ -225,9 +225,34 @@ export async function deleteMemory(env: BrokerEnv, userId: string, id: string) {
   requireRecord(write?.meta.changes ? write : null, 'Memory');
 }
 
-const peerMemoryQuery = `FROM connections k JOIN memory_shares s ON s.connection_id = k.id
-  JOIN memories m ON m.id = s.memory_id AND m.owner_user_id = CASE WHEN k.user_a_id = ?2 THEN k.user_b_id ELSE k.user_a_id END
-  WHERE k.id = ?1 AND k.state = 'active' AND ?2 IN (k.user_a_id, k.user_b_id) AND m.retention_at > unixepoch()`;
+const activeConnection = "k.id = ?1 AND k.state = 'active' AND ?2 IN (k.user_a_id, k.user_b_id)";
+const activeConnectionSession = `${activeConnection}
+  AND (?3 IS NULL OR EXISTS (SELECT 1 FROM auth_session a WHERE a.id=?3 AND a.user_id=?2 AND a.expires_at>unixepoch()))`;
+
+export function connectionMemorySelection(side: 'owner' | 'peer', columns: string, suffix = '') {
+  const owner = side === 'owner' ? '?2' : 'CASE WHEN k.user_a_id = ?2 THEN k.user_b_id ELSE k.user_a_id END';
+  return `SELECT ${columns} FROM connections k JOIN memory_shares s ON s.connection_id = k.id
+    JOIN memories m ON m.id = s.memory_id AND m.owner_user_id = ${owner}
+    WHERE ${activeConnection} AND m.retention_at > unixepoch() ${suffix}`;
+}
+
+export function activeMemoryConnection(env: MemoryEnv, connectionId: string, userId: string, sessionId?: string) {
+  return env.DB.prepare(`SELECT k.id FROM connections k WHERE ${activeConnectionSession}`).bind(connectionId, userId, sessionId ?? null);
+}
+
+export async function revokeConnectionMemory(env: BrokerEnv, userId: string, connectionId: string, memoryId: string, sessionId?: string) {
+  const targetNote = `SELECT m.id FROM memories m JOIN connections k ON ${activeConnectionSession}
+    WHERE m.owner_user_id = ?2 AND m.id = ?4 AND m.retention_at > unixepoch()`;
+  const [, , , target] = await env.DB.batch([
+    env.DB.prepare(`DELETE FROM memory_shares WHERE connection_id = ?1 AND memory_id IN (${targetNote})`)
+      .bind(connectionId, userId, sessionId ?? null, memoryId),
+    env.DB.prepare('UPDATE memories SET revision=?1 WHERE id=?2 AND owner_user_id=?3 AND changes()>0')
+      .bind(crypto.randomUUID(), memoryId, userId),
+    audit(env, userId, 'memory.shares_updated', memoryId, seconds()),
+    env.DB.prepare(targetNote).bind(connectionId, userId, sessionId ?? null, memoryId),
+  ]);
+  requireRecord(target?.results[0], 'Shared memory');
+}
 
 async function readGrantedMemories(
   env: MemoryEnv,
@@ -272,11 +297,9 @@ export async function readSharedMemories(
   access: MemoryReadAccess = { channel: 'assistant' },
 ) {
   const { connectionId, memoryId } = input;
-  const connection = env.DB.prepare(`
-    SELECT id FROM connections WHERE id = ? AND state = 'active' AND ? IN (user_a_id, user_b_id)
-  `).bind(connectionId, userId);
+  const connection = activeMemoryConnection(env, connectionId, userId);
   return readGrantedMemories(env, memoryId,
-    (columns, suffix = '') => `SELECT ${columns} ${peerMemoryQuery} ${suffix}`, [connectionId, userId],
+    (columns, suffix) => connectionMemorySelection('peer', columns, suffix), [connectionId, userId],
     { userId, access, connectionId }, connection);
 }
 
