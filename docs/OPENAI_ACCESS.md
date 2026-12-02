@@ -51,7 +51,7 @@ On December 2 UTC, SharedMind submitted the synthetic setup request at 03:07:38.
 
 For another test account, open [ChatGPT Plugins](https://chatgpt.com/plugins?view=personal), add the staging endpoint as a personal OAuth plugin, then select **Settings → Connect**. ChatGPT’s details page says connecting may share relevant chats and memories with the app. Review that notice and make the linking decision in ChatGPT. Use the designated synthetic account through the [staging reviewer sign-in](https://sharedmind-staging.alliecatowo.workers.dev/reviewer) in the same browser, then review and complete SharedMind’s OAuth consent screen. Keep reviewer credentials in the staging login form.
 
-1. Return to the private plugin and refresh its metadata. The current catalog contains 18 tools and the `message.received` and `response.received` events. Record which tools are enabled for the current plan and workspace.
+1. Return to the private plugin and refresh its metadata. The current catalog contains 19 tools and the `message.received` and `response.received` events. Record which tools are enabled for the current plan and workspace.
 2. In a fresh **Work** chat, use an account-wide incoming-event subscription for the synthetic setup test. Ask ChatGPT to fetch the setup request by ID and call `submit_response` with the `confirm_setup` decision for that request only. Keep the instructions limited to synthetic setup data.
 3. Initiate the self-test from the staging Setup page. Record the webhook acknowledgment, the native task run, and the persisted setup response independently. If the host asks for confirmation or declines the write, record the exact behavior with credentials and identifiers redacted.
 

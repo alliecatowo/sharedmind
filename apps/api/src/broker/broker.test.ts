@@ -107,6 +107,29 @@ describe('authenticated exchanges', () => {
     expect(JSON.stringify(db.prepare('SELECT * FROM messages').all())).not.toContain('thai');
   });
 
+  it('keeps a private draft off the peer inbox and webhook, including on an automatic topic and after retries', async () => {
+    await updatePolicy(env, 'bob', connectionId, fullPolicy);
+    const sent = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', idempotencyKey: 'draft-request' });
+    const draft = { conversationId: sent.conversationId, answer: 'A picnic with fresh bread.', idempotencyKey: 'draft-reply' };
+    const propose = (user: string, args: object) => executeBrokerTool(env, user, 'propose_response', args);
+    expect(listBrokerTools().find(t => t.name === 'propose_response')?.annotations).toMatchObject({
+      readOnlyHint: false, destructiveHint: false, openWorldHint: false, idempotentHint: true,
+    });
+    for (const extra of [{ decision: 'confirm_setup' }, { preferenceOption: 'thai' }, { decision: 'decline' }]) {
+      expect(await propose('bob', { ...draft, ...extra })).toMatchObject({ isError: true });
+    }
+    expect(await propose('alice', draft)).toMatchObject({ isError: true });
+    const [first, retry] = await Promise.all([propose('bob', draft), propose('bob', draft)]);
+    expect(first).toEqual(retry);
+    expect(first).toMatchObject({ structuredContent: { receipt: { state: 'awaiting_approval', messageId: null } } });
+    expect((await getConversation(env, 'alice', sent.conversationId)).messages).toHaveLength(1);
+    expect(await listInbox(env, 'alice')).toHaveLength(0);
+    expect(await listApprovals(env, 'alice')).toHaveLength(0);
+    expect(await listApprovals(env, 'bob')).toMatchObject([{ proposedText: draft.answer }]);
+    expect(queue).toHaveBeenCalledTimes(1);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM outbox_events WHERE event_type='response.received'").get()).toMatchObject({ n: 0 });
+  });
+
   it('holds free-form replies and custom requests for exact human approval even when auto is enabled', async () => {
     await updatePolicy(env, 'bob', connectionId, fullPolicy);
     const sent = await sendRequest(env, 'alice', {
@@ -208,7 +231,7 @@ describe('interfaces and encrypted records', () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ profile: { handle: 'alice' } });
     expect(result.headers.get('cache-control')).toBe('no-store');
-    expect(listBrokerTools()).toHaveLength(18);
+    expect(listBrokerTools()).toHaveLength(19);
     expect(listBrokerTools().every((tool) => tool.inputSchema.type === 'object' && tool.outputSchema?.type === 'object')).toBe(true);
     expect(listBrokerTools().find(({ name }) => name === 'send_message')?.annotations).toMatchObject({
       readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
