@@ -56,6 +56,7 @@ export function resourceServer(env: Env) {
         const principal = {
           userId: ctx.props.userId,
           grantId: ctx.props.generation,
+          tokenHash: ctx.props.tokenHash,
         };
         const capabilities = { tools: {}, events: {} };
         const server = new Server(
