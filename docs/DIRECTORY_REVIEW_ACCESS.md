@@ -1,6 +1,6 @@
 # Production directory review access
 
-The exact production MCP endpoint is the normal OAuth server. Its public login continues to use passkeys. Directory review has a separately enabled sign-in at `/reviewer` with a dedicated browser cookie. The route is available only in production with the review flag, two distinct credentials, and the existing authentication rate limiter. Staging continues to use its existing reviewer and probe accounts.
+The exact production MCP endpoint is the normal OAuth server. Its public login continues to use passkeys. Directory review has a separately enabled sign-in at `/reviewer` with a dedicated browser cookie. The route is available only in production with the review flag, two distinct credentials, and the existing authentication rate limiter. Directory demo accounts use the hosted inbox, OAuth and approval flows. Local Vault pairing is unavailable for the demo cohort. Staging continues to use its existing reviewer and probe accounts.
 
 ## Configure the demo
 

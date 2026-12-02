@@ -10,10 +10,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getSession } from '../auth';
 import type { Env } from '../env';
 import { sqliteBinding } from '../sqlite-test-binding';
+import { reviewerRoutes } from '../reviewer';
 import { acceptInvitation, createInvitation, getProfile, revokeConnection, setProfile, updatePolicy } from './account';
 import { createBrokerRoutes } from './index';
 import { createLocalReplyRoutes } from './local-reply';
-import { decideApproval, getConversation, listApprovals, submitResponse } from './messaging';
+import { expireLocalReplyGrants, issueLocalReplyCode } from './local-reply-grants';
+import { encrypt } from './crypto';
+import { decideApproval, getConversation, listApprovals, listInbox, submitResponse } from './messaging';
 
 vi.mock('../oauth', () => ({ grantIsLive: vi.fn() }));
 
@@ -52,6 +55,7 @@ beforeEach(async () => {
 
   app = new Hono<TestEnv>();
   app.route('/local-reply', createLocalReplyRoutes());
+  app.route('/reviewer', reviewerRoutes);
   app.use('/api/*', async (c, next) => {
     const session = await getSession(c);
     if (!session) return c.json({ error: 'unauthorized' }, 401);
@@ -179,6 +183,74 @@ it('requires the selected recipient, same-origin consent, and single-use state-b
   expect((await propose(accessToken, { conversationId: next })).status).toBe(400);
   expect((await propose(accessToken, { answer: 'Spoof' })).status).toBe(400);
   expect((await getConversation(env, 'alice', next)).messages).toHaveLength(1);
+});
+
+it('blocks reviewer Vault grants and old codes across enable, disable and password rotation', async () => {
+  const reviewerId = 'directory-review-synthetic-alpha';
+  const password = randomSecret();
+  Object.assign(env, {
+    ENVIRONMENT: 'production', DIRECTORY_REVIEW_ENABLED: '1',
+    DIRECTORY_REVIEW_PASSWORD_A: password, DIRECTORY_REVIEW_PASSWORD_B: randomSecret(),
+    AUTH_LIMITER: { limit: async () => ({ success: true }) },
+  });
+  const authenticated = await http('/reviewer', {
+    method: 'POST', headers: { Origin: env.ORIGIN },
+    body: new URLSearchParams({ username: 'directory-review-alder', credential: password }),
+  });
+  expect(authenticated.status).toBe(303);
+  const header = authenticated.headers.get('Set-Cookie')!.split(';')[0];
+  const request = (await listInbox(env, reviewerId)).find(item => item.conversation.topic === 'food')!;
+  const id = request.conversation.id;
+  const sessionId = db.prepare('SELECT id FROM auth_session WHERE user_id=?').get(reviewerId)!.id as string;
+  const { verifier, state, form, query } = pairing(id);
+  const detail = await http('/api/conversations/' + id, { headers: { Cookie: header } });
+  expect(await detail.json()).toMatchObject({ localReply: null });
+  expect((await http(query, { headers: { Cookie: header } })).status).toBe(404);
+  const issuance = await http('/local-reply', {
+    method: 'POST', headers: { Origin: env.ORIGIN, Cookie: header },
+    body: new URLSearchParams({ ...form, subject: reviewerId }),
+  });
+  expect(issuance.status).toBe(403);
+  expect(await issuance.json()).toMatchObject({ error: { code: 'local_reply_unavailable' } });
+  await expect(issueLocalReplyCode(env, { userId: reviewerId, sessionId }, id, form.challenge, state))
+    .rejects.toMatchObject({ code: 'local_reply_unavailable' });
+
+  // Verify stale records left by an earlier build cannot be redeemed or used,
+  // even while the browser session and exchange timestamps are still live.
+  const legacyCode = randomSecret();
+  const legacyBearer = randomSecret();
+  const hash = (value: string) => sha256(value).digest('base64url');
+  const legacyId = crypto.randomUUID();
+  db.prepare(`INSERT INTO local_reply_grants
+    (id,conversation_id,owner_user_id,connection_id,session_id,challenge,request_state,code_hash,expires_at)
+    VALUES (?,?,?,?,?,?,?,?,unixepoch()+600)`)
+    .run(legacyId, id, reviewerId, request.conversation.connectionId, sessionId, form.challenge, state, hash(legacyCode));
+  for (const [enabled, secret] of [['1', password], ['0', password], ['1', randomSecret()]] as const) {
+    env.DIRECTORY_REVIEW_ENABLED = enabled;
+    env.DIRECTORY_REVIEW_PASSWORD_A = secret;
+    db.prepare('UPDATE local_reply_grants SET code_hash=?, access_hash=NULL WHERE id=?').run(hash(legacyCode), legacyId);
+    expect((await redeem(legacyCode, verifier, state)).status).toBe(401);
+    db.prepare('UPDATE local_reply_grants SET code_hash=NULL, access_hash=? WHERE id=?').run(hash(legacyBearer), legacyId);
+    expect((await exchange(legacyBearer)).status).toBe(401);
+    expect((await propose(legacyBearer)).status).toBe(401);
+  }
+  expect((await getConversation(env, reviewerId, id)).messages).toHaveLength(1);
+  const oldDraftId = crypto.randomUUID();
+  db.prepare(`INSERT INTO approvals (id,conversation_id,owner_user_id,proposed_ciphertext,state,created_at,local_reply_grant_id)
+    VALUES (?,?,?,?,'pending',unixepoch(),?)`)
+    .run(oldDraftId, id, reviewerId, await encrypt(env.CONTENT_KEY, oldDraftId, 'A stale synthetic local draft.'), legacyId);
+  db.prepare("UPDATE conversations SET state='awaiting_approval', response_operation_id=? WHERE id=?")
+    .run(oldDraftId, id);
+  expect(await listApprovals(env, reviewerId)).toEqual([]);
+  await expect(decideApproval(env, reviewerId, oldDraftId, 'approve', sessionId)).rejects.toMatchObject({ status: 404 });
+  await expireLocalReplyGrants(env);
+  expect(db.prepare('SELECT 1 FROM local_reply_grants WHERE id=?').get(legacyId)).toBeUndefined();
+  expect(await getConversation(env, reviewerId, id)).toMatchObject({ state: 'awaiting_response' });
+
+  const ordinary = await incoming('normal-vault-after-demo-rotation');
+  const normalToken = await grant(ordinary);
+  expect((await exchange(normalToken)).status).toBe(200);
+  expect((await propose(normalToken)).status).toBe(202);
 });
 
 it('copies the selected exchange link or a terminal command that passes shell-sensitive labels literally', async () => {
