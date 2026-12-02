@@ -6,7 +6,9 @@ With an initialized Vault, run this from the SharedMind checkout and enter your 
 pnpm vault import-ui --account personal
 ```
 
-In the browser, choose ChatGPT, Claude, or Gemini Apps. Choose one or more exports from that provider, review the file list, then select **Import files**. Run the command with `--account work` or another label to bind a different source account. Use `--no-open` to print the private, one-time link when you prefer to open it yourself.
+In the browser, choose ChatGPT, Claude.ai export, Claude Code session, Gemini Apps, or Markdown / Obsidian notes. Choose one or more files for that source, review the file list, then select **Import files**. Run the command with `--account work` or another label to bind a different source account. Use `--no-open` to print the private, one-time link when you prefer to open it yourself.
+
+**Claude Code session** accepts individual `.jsonl` files. The importer saves each selected file and indexes supported conversation text for source browsing. [Claude Code import guide](CLAUDE_CODE.md)
 
 If the terminal reports that the Vault needs an upgrade, run `pnpm vault snapshots` once and reopen the picker.
 

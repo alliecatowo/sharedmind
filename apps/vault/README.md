@@ -57,7 +57,8 @@ With `--new-passphrase`, the terminal prompts twice for the backup passphrase. W
 | Source | Capture and retrieval |
 | --- | --- |
 | ChatGPT | Choose the ZIP or a conversations JSON array. The exact input, archived files, parent/child links, alternate branches, roles, timestamps and raw mapping nodes are retained when present. |
-| Claude | Add `--provider claude` to import a supported conversation export. The index recognizes human/assistant text and records structural limitations. Ambiguous branch selection is excluded from automatic proposals. |
+| Claude.ai | Add `--provider claude` to import a supported conversation export. The index recognizes human/assistant text and records structural limitations. Ambiguous branch selection is excluded from automatic proposals. |
+| Claude Code | Add `--provider claude-code` for an explicitly selected session `.jsonl`. The full file stays encrypted. Supported turns are searchable with UUID, parent, and line provenance. Session text is browse-only. [Claude Code import guide](CLAUDE_CODE.md) |
 | Gemini Apps | Add `--provider gemini` for supported Google Takeout activity JSON or a Gemini-only ZIP. Activity entries are searchable historical records. They carry the activity role and do not enter the preference compiler. A mixed-product Takeout ZIP requires explicit `--allow-multi-product` to retain the whole input locally. Only supported Gemini activity is indexed. |
 
 Inspect the coverage report after each import. It records parsed members, mapping issues, attachment references, and unsupported or skipped input. An unknown file retained as bytes can still be recovered. Importing identical bytes with the same provider and account reuses the snapshot. New exports can add versions of the same conversation. The most recently imported version supplies the default search and review view. Older versions retain their source references until their last snapshot is forgotten.

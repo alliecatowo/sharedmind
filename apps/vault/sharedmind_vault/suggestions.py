@@ -8,6 +8,7 @@ from collections import Counter
 from hashlib import sha256
 
 from .apple_model import run_adapter
+from .code_transcripts import PROVIDER as CODE_PROVIDER
 from .compiler import (
     MODEL_EXCERPT_VERSION,
     CompileMessage,
@@ -72,12 +73,16 @@ def _spans(text):
 
 def _current(db, account, version):
     row = db.execute(
-        "SELECT v.digest FROM latest_versions l JOIN versions v ON v.id=l.version "
+        "SELECT v.digest, v.provider FROM latest_versions l JOIN versions v ON v.id=l.version "
         "WHERE l.account=? AND l.version=?",
         (account, version),
     ).fetchone()
     if not row:
         raise VaultError("Choose a current conversation version in this account.")
+    if row["provider"] == CODE_PROVIDER:
+        raise VaultError(
+            "Claude Code session transcripts are available for source browsing only."
+        )
     return row[0]
 
 

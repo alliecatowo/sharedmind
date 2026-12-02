@@ -75,6 +75,7 @@
   document.addEventListener("vault:evidence", (event) => {
     const { record, host, account } = event.detail;
     if (
+      record.provider === "claude-code" ||
       !record.active ||
       !record.visible ||
       !["user", "assistant", "activity", "note"].includes(record.speaker) ||

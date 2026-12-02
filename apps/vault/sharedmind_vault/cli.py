@@ -17,6 +17,7 @@ from .database import (
     write_transaction,
 )
 from .ingest import DEFAULT_INDEX_BYTES, import_file, index_snapshot
+from .provider_sources import PROVIDERS
 from .query import (
     conversation_nodes,
     list_conversations,
@@ -71,7 +72,7 @@ def arguments():
     )
     imp = sub.add_parser(
         "import",
-        help="Capture an explicitly selected export or Markdown source, then index supported records.",
+        help="Capture an explicitly selected export, Markdown source, or Claude Code session.",
     )
     imp.add_argument("file", type=Path)
     imp.add_argument(
@@ -81,7 +82,7 @@ def arguments():
     )
     imp.add_argument(
         "--provider",
-        choices=("chatgpt", "claude", "gemini", "markdown"),
+        choices=PROVIDERS,
         default="chatgpt",
     )
     imp.add_argument(
@@ -148,7 +149,7 @@ def arguments():
             "note",
         ),
     )
-    q.add_argument("--provider", choices=("chatgpt", "claude", "gemini", "markdown"))
+    q.add_argument("--provider", choices=PROVIDERS)
     q.add_argument(
         "--at-snapshot",
         type=int,
