@@ -1,0 +1,87 @@
+import Link from "next/link";
+import { CopyButton, Footer, Header } from "@/components/shared";
+import { Button } from "@/components/ui/button";
+
+export const metadata = {
+  title: "Install SharedMind",
+  description: "Connect SharedMind to ChatGPT, install the desktop plugin, and check your first connection.",
+};
+
+const origin = "https://sharedmind.alliecatowo.workers.dev";
+const endpoint = origin + "/mcp";
+const repository = "https://github.com/alliecatowo/sharedmind";
+const installCommands = [
+  "codex plugin marketplace add alliecatowo/sharedmind --ref main",
+  "codex plugin add sharedmind@sharedmind-marketplace",
+].join("\n");
+
+function CopyText({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-2 rounded-md border bg-muted px-3 py-2">
+      <code className="my-1 min-w-0 flex-1 whitespace-pre-wrap break-all text-sm">{value}</code>
+      <CopyButton text={value} label={label} />
+    </div>
+  );
+}
+
+export default function Install() {
+  return (
+    <>
+      <Header />
+      <main className="wrap py-10 md:py-16">
+        <div className="max-w-2xl">
+          <h1 className="font-serif text-5xl leading-tight tracking-tight md:text-6xl">Install SharedMind</h1>
+          <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">Connect your own account, check whose inbox you can see, then invite someone you know.</p>
+        </div>
+        <div className="mt-10 grid items-start gap-8 border-t pt-7 lg:grid-cols-[13rem_minmax(0,42rem)] lg:gap-14">
+          <nav aria-label="Installation methods" className="flex flex-wrap gap-x-5 gap-y-3 text-sm lg:sticky lg:top-6 lg:grid">
+            <a className="text-link" href="#chatgpt">Personal ChatGPT</a>
+            <a className="text-link" href="#marketplace">Managed marketplace</a>
+            <a className="text-link" href="#zip">Install from a ZIP</a>
+            <a className="text-link" href="#check">Check the connection</a>
+            <Link className="text-link" href="/vault/">Mac Vault &amp; browser notebook</Link>
+          </nav>
+          <div className="min-w-0 space-y-10 leading-relaxed">
+            <section id="chatgpt" className="space-y-4">
+              <h2 className="font-serif text-3xl">Personal ChatGPT</h2>
+              <ol className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
+                <li><Link className="text-link" href="/register/">Create a SharedMind account</Link> with a passkey. You can register before either person creates an invitation. Returning users can <Link className="text-link" href="/login/">sign in</Link> with their existing passkey.</li>
+                <li>Open <a className="text-link" href="https://chatgpt.com/plugins">ChatGPT Plugins</a> in the account you want to connect. Where available, choose <strong>Add → Add custom MCP server</strong>. Enter <strong>SharedMind</strong> as the name and paste this endpoint.</li>
+              </ol>
+              <CopyText value={endpoint} label="Copy SharedMind endpoint" />
+              <ol start={3} className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
+                <li>Choose OAuth with dynamic registration. Create the plugin, connect, and check the SharedMind account shown on the consent screen before selecting <strong>Allow</strong>.</li>
+                <li>Refresh the plugin’s tools. Open a fresh chat and select SharedMind from the @ menu.</li>
+              </ol>
+              <p className="text-sm text-muted-foreground">The controls available depend on your ChatGPT plan and workspace settings. You can try the <Link className="text-link" href="/vault/">browser notebook</Link> immediately without signing in.</p>
+            </section>
+            <section id="marketplace" className="space-y-4 border-t pt-7">
+              <h2 className="font-serif text-3xl">Managed marketplace</h2>
+              <p>The <a className="text-link" href={repository}>SharedMind plugin catalog</a> lets a desktop client or workspace follow new releases. Each person connects their own account.</p>
+              <h3 className="font-semibold">On a computer with Codex CLI</h3>
+              <CopyText value={installCommands} label="Copy marketplace installation commands" />
+              <p>Restart the desktop app and open a new chat. To check for updates, run <code className="break-words">codex plugin marketplace upgrade sharedmind-marketplace</code>. For ChatGPT on the web, use the personal connection steps above.</p>
+              <h3 className="font-semibold">For a ChatGPT workspace admin</h3>
+              <p>In <strong>Admin console → Plugins → Add → Import marketplace</strong>, paste the repository URL below. Leave Path empty and use the default branch to receive daily updates. Select Import, review access for SharedMind, and let members authorize their own connections.</p>
+              <CopyText value={repository} label="Copy marketplace repository URL" />
+            </section>
+            <section id="zip" className="space-y-4 border-t pt-7">
+              <h2 className="font-serif text-3xl">Install from a ZIP</h2>
+              <p>Download the production plugin below. In ChatGPT Plugins, choose <strong>Add → Upload plugin archive</strong> if the option is available, and select the ZIP as downloaded. If ChatGPT labels it “Desktop only”, open it in the desktop app. To use the web connection, follow Personal ChatGPT above.</p>
+              <Button asChild variant="outline"><a href="/downloads/sharedmind-plugin.zip" download="sharedmind-plugin.zip">Download plugin ZIP</a></Button>
+              <p className="text-sm text-muted-foreground">The ZIP contains the setup skill, icons, and the connection to SharedMind. The separate <Link className="text-link" href="/vault/">Mac Vault</Link> is for keeping a conversation archive on your device.</p>
+            </section>
+            <section id="check" className="space-y-4 border-t pt-7">
+              <h2 className="font-serif text-3xl">Check the connection</h2>
+              <p>With SharedMind selected in a fresh chat, try this read-only check.</p>
+              <CopyText value="Who am I connected as on SharedMind? Use get_profile." label="Copy connection check" />
+              <p>Check that the returned handle matches yours. If your host exposes only search and fetch, ask “Search my recent SharedMind inbox.” An empty inbox is expected on a new account. In <Link className="text-link" href="/connections/">Connections</Link>, choose <strong>Create invitation → Copy invitation link</strong> and send it privately to your friend. Opening the link fills in the pairing code for them. You can change access or disconnect in <Link className="text-link" href="/settings/">Settings</Link>.</p>
+              <p className="text-sm text-muted-foreground">If the chat reports zero tools, refresh the plugin’s tools, attach it to a new chat and try the profile check again. For receiving tasks, the <Link className="text-link" href="/setup/">setup screen</Link> can check whether your host registered the events.</p>
+            </section>
+          </div>
+        </div>
+      </main>
+      <Footer />
+    </>
+  );
+}

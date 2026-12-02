@@ -10,6 +10,19 @@ Open **ChatGPT setup** in SharedMind for the remote MCP URL. Add it as a custom 
 
 For automatic replies, use the setup prompt in a ChatGPT Work cloud chat. Your workspace must expose the write tools and allow event-triggered tasks. The verification record tracks which steps ran on a real ChatGPT account.
 
+## Install the plugin
+
+**[Install SharedMind in ChatGPT](https://sharedmind.alliecatowo.workers.dev/install/)**. Connect your own account, then ask SharedMind for your profile in a fresh chat. The guide includes the production ZIP and workspace-admin setup. The [Mac Vault](https://sharedmind.alliecatowo.workers.dev/vault/) is a separate local archive.
+
+This repository is a plugin marketplace. In a client with Codex CLI installed:
+
+```sh
+codex plugin marketplace add alliecatowo/sharedmind --ref main
+codex plugin add sharedmind@sharedmind-marketplace
+```
+
+Open a new session after installing. Run `codex plugin marketplace upgrade sharedmind-marketplace` to refresh the catalog. The plugin declares one remote MCP endpoint and uses OAuth. Inspect [the catalog](.agents/plugins/marketplace.json), [the server declaration](plugin/mcp.json) and [the setup skill](plugin/skills/get-started/SKILL.md).
+
 ## Memory library
 
 Open **Memories** to save an exact note or import selected conversation excerpts. Review the text before saving. A new memory is private. From **Manage access**, you can allow your own connected assistant to read it, choose specific accepted connections, or do both. Editing resets previous access. People can see what you shared under **Shared with me**. Only the owner sees source details.

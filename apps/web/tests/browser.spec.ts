@@ -103,7 +103,7 @@ test("landing renders clearly at desktop and mobile, toggles themes and passes a
 }, info) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "My GPT talks",
+    "A notebook for",
   );
   expect(
     await page.evaluate(
@@ -172,7 +172,9 @@ for (const path of [
   "/diagnostics/",
   "/invite/?code=synthetic-invitation",
 ]) {
-  test(`account page fits the viewport and is accessible on ${path}`, async ({ page }) => {
+  test(`account page fits the viewport and is accessible on ${path}`, async ({
+    page,
+  }) => {
     await fixtures(page);
     await page.goto(path);
     await page.waitForLoadState("networkidle");
@@ -321,6 +323,10 @@ test("a signed-out conversation citation keeps its local destination across auth
   await expect(
     page.getByRole("heading", { name: "Your connections are private." }),
   ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Create an account", exact: true })).toHaveAttribute(
+    "href",
+    `/register/?next=${encodeURIComponent(citation)}`,
+  );
   const login = page.getByRole("link", { name: "Sign in", exact: true });
   await expect(login).toHaveAttribute(
     "href",

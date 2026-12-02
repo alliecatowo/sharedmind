@@ -1,0 +1,12 @@
+{
+  "name": "sharedmind-marketplace",
+  "interface": { "displayName": "SharedMind" },
+  "plugins": [
+    {
+      "name": "sharedmind",
+      "source": { "source": "local", "path": "./plugin" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}
