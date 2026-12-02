@@ -33,6 +33,7 @@ class _VaultServer(HTTPServer):
         query_api,
         *,
         review_mode=False,
+        demo_mode=False,
         review_api=None,
         bank_api=None,
         coverage_api=None,
@@ -44,6 +45,7 @@ class _VaultServer(HTTPServer):
         self.db = db
         self.query_api = query_api
         self.review_mode = review_mode
+        self.demo_mode = demo_mode
         self.coverage_api = coverage_api
         self.answer_api, self.apple_available = answer_api, apple_available
         self.ocr_api = ocr_api
@@ -202,6 +204,7 @@ class _Handler(BaseHTTPRequestHandler):
                 payload = {
                     "reviewMode": self.server.review_mode,
                     "reviewDurationSeconds": REVIEW_SECONDS,
+                    "demoInterview": self.server.demo_mode,
                     "appleBankAsk": self.server.apple_available,
                     "appleImageText": bool(
                         self.server.ocr_api and self.server.ocr_api.available()
@@ -441,6 +444,16 @@ class _Handler(BaseHTTPRequestHandler):
             if urlsplit(self.path).query:
                 raise ValueError("Unexpected interview query")
             body = self._body(384 * 1024)
+            if body.get("action") == "example":
+                from .demo import sample_interview
+
+                if not self.server.demo_mode or body != {
+                    "action": "example",
+                    "account": "Demo",
+                }:
+                    raise ValueError("Open the fictional demo notebook.")
+                self._json(200, sample_interview(self.server.db))
+                return
             self._json(200, viewer_interview(self.server.db, body))
         except (ValueError, TypeError, UnicodeError):
             self._json(
@@ -842,7 +855,12 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def serve(
-    db_path: Path, passphrase: str, *, open_browser: bool = True, review: bool = False
+    db_path: Path,
+    passphrase: str,
+    *,
+    open_browser: bool = True,
+    review: bool = False,
+    demo_mode: bool = False,
 ) -> None:
     """Browse read-only by default; review still needs scoped browser consent."""
     from . import bank_answers, banks, coverage, ocr, query
@@ -857,6 +875,7 @@ def serve(
             db,
             query,
             review_mode=review,
+            demo_mode=demo_mode,
             review_api=review_api,
             bank_api=banks,
             coverage_api=coverage,

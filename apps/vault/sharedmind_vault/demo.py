@@ -111,4 +111,47 @@ def run_demo(open_browser=True):
             "Opened a temporary vault with two fictional chats. Search for footbridge or review the Fieldwork bank.",
             flush=True,
         )
-        serve(path, secret, open_browser=open_browser, review=True)
+        serve(path, secret, open_browser=open_browser, review=True, demo_mode=True)
+
+
+def sample_interview(db):
+    from .interview import parse_study, verify_study
+    from .query import evidence_ref, list_conversations
+
+    version = next(
+        row
+        for row in list_conversations(db, "Demo")
+        if row["conversation"] == "tideway"
+    )
+    quote = "For project Tideway, we decided to use waterproof paper."
+    result = {
+        "format": "sharedmind.interview.v1",
+        "questions": [
+            {
+                "id": "notebook-paper",
+                "question": "Which paper should we use for the Tideway field notebook?",
+                "expectation": "known",
+                "variants": [
+                    "waterproof paper",
+                    "Use waterproof paper for the Tideway field notebook.",
+                ],
+                "sources": [
+                    {
+                        "ref": evidence_ref("Demo", version["digest"], "node-1"),
+                        "start": 0,
+                        "end": len(quote),
+                        "quote": quote,
+                    }
+                ],
+            },
+            {
+                "id": "paper-donor",
+                "question": "Who donated the paper for the Tideway notebook?",
+                "expectation": "unknown",
+                "variants": [],
+                "sources": [],
+            },
+        ],
+    }
+    verify_study(db, parse_study(result), account_scope="Demo")
+    return result

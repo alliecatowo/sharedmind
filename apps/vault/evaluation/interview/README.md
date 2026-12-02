@@ -93,3 +93,9 @@ uv run --offline --locked python -m unittest discover -s evaluation/interview -p
 ```
 
 The fixtures use four fictional archived records and five questions with varied wording. A real temporary SQLCipher Vault supplies the three known sources. The test checks that the blinded packet and the local retrieval stay the same when the answer key changes, that the archived alternate fact stays out of default retrieval, and that source drift fails verification. Synthetic arm responses exercise exact matches, wrong answers, citation checks, explicit abstentions, and omissions. These are harness tests with no external provider sessions.
+
+## Run the fictional interview on a Mac
+
+Open **Try the demo**, expand **Test what an assistant remembers**, and choose **Try the two-question notebook interview**. The sample asks which paper was selected and who donated it. The archive identifies waterproof paper and gives no donor. Select **Fieldwork**, choose a local method, and score the two answers. Ordinary owner vaults open with an empty interview.
+
+On the development Mac, keyword matching and Apple's first on-device selector both retrieved the waterproof-paper note for both questions. The source scorer marked the donor answer unsupported. The optional English paraphrase method returned the same note for the first question and abstained on the donor. These two questions demonstrate how to inspect an actual error. The larger independent fixtures and their misses are in the [semantic evaluation](../semantic/README.md).

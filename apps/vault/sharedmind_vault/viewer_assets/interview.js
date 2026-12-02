@@ -23,6 +23,9 @@
   };
 
   function refresh() {
+    $("example").hidden =
+      !state.demoInterview || state.account !== "Demo" || items.length > 0;
+    $("example").disabled = busy;
     const known = $("expect").value === "known";
     $("evidence").hidden = !known;
     $("answer").required = known;
@@ -113,6 +116,22 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  $("example").addEventListener("click", () =>
+    work(async (current) => {
+      const key = await request("/api/interview", {
+        action: "example",
+        account: state.account,
+      });
+      if (!current()) return;
+      items = key.questions;
+      $("score-panel").open = true;
+      $("use-bank").checked = true;
+      $("use-bank").dispatchEvent(new Event("change"));
+      say(
+        "Two sample questions are ready. Choose a method and score the Fieldwork bank.",
+      );
+    }),
+  );
   $("expect").addEventListener("change", refresh);
   document.addEventListener("vault:account", () => {
     invalidate();
@@ -223,6 +242,7 @@
     refresh();
   });
   document.addEventListener("vault:ready", () => {
+    refresh();
     const select = document.getElementById("bank-ask-engine");
     for (const option of select.options) {
       if (option.value !== "lookup") $("method").append(option.cloneNode(true));

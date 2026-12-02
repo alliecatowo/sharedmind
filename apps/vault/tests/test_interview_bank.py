@@ -7,7 +7,7 @@ from sharedmind_vault import banks
 from sharedmind_vault.bank_answers import ranked_options
 from sharedmind_vault.bank_mcp import BankReader
 from sharedmind_vault.database import VaultError, open_vault
-from sharedmind_vault.demo import seed
+from sharedmind_vault.demo import sample_interview, seed
 from sharedmind_vault.interview import viewer_interview
 
 
@@ -61,3 +61,12 @@ class InterviewBankTests(unittest.TestCase):
         with self.assertRaises(VaultError):
             viewer_interview(self.db, self.body)
         self.assertFalse(self.db.in_transaction)
+
+    def test_guided_demo_keeps_answers_out_of_the_question_packet(self):
+        key = sample_interview(self.db)
+        packet = viewer_interview(
+            self.db, {"action": "verify", "account": "Demo", "study": key}
+        )
+        self.assertEqual(len(packet["questions"]), 2)
+        self.assertTrue(all(set(q) == {"id", "question"} for q in packet["questions"]))
+        self.assertNotIn("waterproof", str(packet))
