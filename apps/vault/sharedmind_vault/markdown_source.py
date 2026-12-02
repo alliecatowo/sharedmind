@@ -6,7 +6,6 @@ import unicodedata
 import zipfile
 from collections import Counter
 from hashlib import sha256
-from heapq import merge
 from pathlib import PurePosixPath
 from urllib.parse import unquote
 
@@ -18,9 +17,9 @@ MAX_MEMBER_DIAGNOSTICS = 200
 MAX_EMBED_REFERENCES = 1000
 _IGNORED = {".obsidian", ".git", ".trash", "__macosx"}
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-_WIKI = re.compile(r"!\[\[([^\]\r\n]+)\]\]")
+_WIKI = re.compile(r"!\[\[([^\[\]\r\n]{1,2048})\]\]")
 _INLINE = re.compile(
-    r"!\[[^\]\r\n]*\]\(\s*(?:<([^>\r\n]+)>|([^\s()]+))(?:\s+[^)\r\n]*)?\)"
+    r"!\[[^\[\]\r\n]{0,2048}\]\([ \t]{0,64}(?:<([^<>\r\n]{1,2048})>|([^\s()]{1,2048}))(?:[ \t]{1,64}[^)\r\n]{0,2048})?\)"
 )
 
 
@@ -84,16 +83,21 @@ def _embeds(text, path):
         if fence is None:
             visible.append(line)
     body = "".join(visible)
-    found = merge(
-        ((m.start(), "wiki", m[1]) for m in _WIKI.finditer(body)),
-        ((m.start(), "markdown", m[1] or m[2]) for m in _INLINE.finditer(body)),
-    )
-    detected = omitted = 0
-    for _, kind, original in found:
-        detected += 1
-        if len(references) >= MAX_EMBED_REFERENCES:
-            omitted += 1
+    detected = processed = cursor = 0
+    # Bound both failed and successful parse attempts, including malformed input.
+    while processed < MAX_EMBED_REFERENCES:
+        start = body.find("![", cursor)
+        if start < 0:
+            break
+        processed += 1
+        cursor = start + 2
+        match = _WIKI.match(body, start)
+        kind = "wiki" if match else "markdown"
+        match = match or _INLINE.match(body, start)
+        if not match:
             continue
+        original = match[1] if kind == "wiki" else match[1] or match[2]
+        detected += 1
         target = unquote(original.split("|", 1)[0].split("#", 1)[0])
         remote = bool(_SCHEME.match(target)) or target.startswith("//")
         resolved = None
@@ -120,8 +124,8 @@ def _embeds(text, path):
         references,
         list(dict.fromkeys(attachments)),
         ignored,
-        max(0, body.count("![") - detected),
-        omitted,
+        processed - detected,
+        max(0, body.count("![") - processed),
     )
 
 

@@ -297,6 +297,17 @@ class MarkdownSourceTests(unittest.TestCase):
         self.assertEqual(len(evidence["raw"]["embed_references"]), 1000)
         self.assertEqual(report["coverage"]["markdown_omitted_embed_references"], 5)
 
+    def test_malformed_markers_are_bounded_and_never_drop_source(self):
+        text = ("![[" * 100_000 + "\n").encode()
+        report = self.load(self.note("malformed.md", text))["report"]
+        [version] = list_conversations(self.db, "Notes")
+        [node] = conversation_nodes(self.db, "Notes", version["version"])["nodes"]
+        self.assertEqual(read_evidence(self.db, node["ref"])["body"].encode(), text)
+        self.assertEqual(report["coverage"]["markdown_unparsed_embed_markers"], 1000)
+        self.assertEqual(
+            report["coverage"]["markdown_omitted_embed_references"], 99_000
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
