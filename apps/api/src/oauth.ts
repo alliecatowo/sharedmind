@@ -7,6 +7,7 @@ import {
 import type { Context } from "hono";
 import type { Env } from "./env";
 import { getSession } from "./auth";
+import { consistentGrantStore, findGrantState } from "./oauth-grant-store";
 import {
   allowAccessToken,
   fenceToken,
@@ -97,12 +98,17 @@ export async function bindingExists(
   );
 }
 export async function grantIsLive(
-  env: Pick<Env, "DB" | "ORIGIN" | "ENVIRONMENT" | "OAUTH_KV">,
+  env: Pick<Env, "DB" | "ORIGIN" | "ENVIRONMENT" | "OAUTH_KV" | "CONTENT_KEY">,
   userId: string,
   generation: string,
 ) {
   if (!(await bindingExists(env, userId, generation))) return false;
-  const helpers = authorization(env).getOAuthApi(env as Env);
+  const state = await findGrantState(env.DB, userId, generation);
+  if (state)
+    return Boolean(state.active) && bindingExists(env, userId, generation);
+  const helpers = authorization(env).getOAuthApi(
+    consistentGrantStore(env as Env),
+  );
   let cursor: string | undefined;
   do {
     const page = await helpers.listUserGrants(userId, { limit: 100, cursor });
@@ -307,9 +313,10 @@ async function revokeTokenRequest(
 
 export async function serveTokenEndpoint(
   req: Request,
-  env: Env,
+  bindings: Env,
   ctx: ExecutionContext,
 ) {
+  const env = consistentGrantStore(bindings);
   const mediaType = req.headers
     .get("Content-Type")
     ?.split(";")[0]
@@ -370,7 +377,12 @@ export async function revokeGrants(
   userId: string,
   generation: string,
 ) {
-  const oauth = authorization(env).getOAuthApi(env);
+  const oauth = authorization(env).getOAuthApi(consistentGrantStore(env));
+  const state = await findGrantState(env.DB, userId, generation);
+  if (state) {
+    await oauth.revokeGrant(state.provider_grant_id, userId);
+    return;
+  }
   let cursor: string | undefined;
   do {
     const page = await oauth.listUserGrants(userId, { cursor, limit: 100 });
@@ -395,7 +407,7 @@ export async function authorize(
   c: Context<{ Bindings: Env; Variables: { userId: string } }>,
 ) {
   const req = c.req.raw;
-  const oauth = authorization(c.env).getOAuthApi(c.env);
+  const oauth = authorization(c.env).getOAuthApi(consistentGrantStore(c.env));
   const session = await getSession(c);
   if (!session) {
     return c.redirect(

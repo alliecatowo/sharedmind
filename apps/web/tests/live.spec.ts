@@ -77,7 +77,16 @@ test("deployed static assets, CSP hydration, private reviewer dashboard and them
     path: `test-results/live-dashboard-${info.project.name}.png`,
     fullPage: true,
   });
+  const statusLoaded = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/status" &&
+      response.status() === 200,
+  );
   await page.goto("/setup/");
+  const { status } = await (await statusLoaded).json();
+  await expect(
+    page.getByText("SharedMind profile", { exact: true }).locator(".."),
+  ).toContainText(status.profileReady ? "Active" : "Not connected");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
     "Give your assistant a bridge",
   );
