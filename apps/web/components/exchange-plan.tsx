@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api, useResource, type Conversation } from "@/lib/api";
-import { formatPlanTime, localPlanTimes, type PlanTime } from "@/lib/plan-time";
+import { formatPlanTime, formatReviewedTime, localPlanTimes, type PlanTime } from "@/lib/plan-time";
 import { ErrorBox, errorText } from "@/components/shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,7 +30,7 @@ function ExactPlan({ title, wording, timing, choosingTime = false }: PlanContent
       {timing ? (
         <div className="text-sm">
           <p>
-            <time dateTime={timing.startsAt}>{formatPlanTime(timing.startsAt, timing.timeZone)}</time>
+            <time dateTime={timing.startsAt}>{formatReviewedTime(timing)}</time>
             <span className="text-muted-foreground">{" · "}{timing.timeZone}</span>
           </p>
           <p className="text-muted-foreground">{formatPlanTime(timing.startsAt, "UTC")}</p>

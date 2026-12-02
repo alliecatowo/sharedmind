@@ -7,23 +7,33 @@ type PlanEnv = Pick<BrokerEnv, 'DB' | 'CONTENT_KEY'>;
 type Access = { userId: string; sessionId?: string };
 type State = 'proposed' | 'confirmed' | 'declined' | 'withdrawn';
 
-function validZone(value: string) {
-  if (!/^[A-Za-z][A-Za-z0-9_+/-]{0,79}$/.test(value)) return false;
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 const timing = z.strictObject({
   startsAt: z.iso.datetime({ precision: 3 }).refine(value => {
     const instant = Date.parse(value);
     return Number.isFinite(instant) && new Date(instant).toISOString() === value;
   }),
-  timeZone: z.string().refine(validZone),
+  timeZone: z.string().regex(/^[A-Za-z][A-Za-z0-9_+/-]{0,79}$/),
+  localDateTime: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+  utcOffsetSeconds: z.number().int().min(-86_399).max(86_399),
+}).refine(({ startsAt, localDateTime, utcOffsetSeconds }) => {
+  const wall = Date.parse(localDateTime + ':00Z');
+  return Number.isFinite(wall) && new Date(wall).toISOString().slice(0, 16) === localDateTime
+    && Date.parse(startsAt) + utcOffsetSeconds * 1_000 === wall;
 });
+
+function matchesReviewedTimezone(time: z.output<typeof timing>) {
+  try {
+    const render = new Intl.DateTimeFormat('en-CA', {
+      timeZone: time.timeZone, calendar: 'iso8601', numberingSystem: 'latn', hourCycle: 'h23',
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    });
+    const parts = Object.fromEntries(render.formatToParts(new Date(time.startsAt)).map(part => [part.type, part.value]));
+    const clock = `${parts.year?.padStart(4, '0')}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}`;
+    return clock === time.localDateTime + ':00';
+  } catch {
+    return false;
+  }
+}
 const title = z.string().min(1).max(100)
   .refine(value => value === value.trim() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value));
 const wording = z.string().max(1_200).refine(value => {
@@ -123,6 +133,9 @@ export async function proposeExchangePlan(env: PlanEnv, access: Access, conversa
   assertShareable(details.title + '\n' + details.wording);
   const requestHash = await fingerprint(env.CONTENT_KEY, ['exchange plan', conversationId, access.userId, details]);
   if (initial.revision === null) {
+    if (details.timing && !matchesReviewedTimezone(details.timing)) {
+      throw new BrokerError(400, 'invalid_plan_time', 'Choose a time and offset that match the named timezone.');
+    }
     const revision = crypto.randomUUID();
     const peer = initial.requester_user_id === access.userId ? initial.recipient_user_id : initial.requester_user_id;
     const ciphertext = await encrypt(env.CONTENT_KEY,

@@ -1,4 +1,4 @@
-export type PlanTime = { startsAt: string; timeZone: string };
+export type PlanTime = { startsAt: string; timeZone: string; localDateTime: string; utcOffsetSeconds: number };
 
 export function localPlanTimes(input: string, timeZone: string): PlanTime[] {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(input)) return [];
@@ -24,7 +24,21 @@ export function localPlanTimes(input: string, timeZone: string): PlanTime[] {
     const at = nominal - offset;
     if (Number.isFinite(at) && wall(at) === input + ":00") candidates.add(new Date(at).toISOString());
   }
-  return [...candidates].sort().map(startsAt => ({ startsAt, timeZone }));
+  return [...candidates].sort().map(startsAt => ({
+    startsAt, timeZone, localDateTime: input, utcOffsetSeconds: (nominal - Date.parse(startsAt)) / 1_000,
+  }));
+}
+
+export function formatReviewedTime(time: PlanTime) {
+  const wall = new Intl.DateTimeFormat("en", {
+    timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric",
+    hour: "numeric", minute: "2-digit",
+  }).format(new Date(time.localDateTime + ":00Z"));
+  const offset = Math.abs(time.utcOffsetSeconds);
+  const hour = String(Math.floor(offset / 3_600)).padStart(2, "0");
+  const minute = String(Math.floor((offset % 3_600) / 60)).padStart(2, "0");
+  const seconds = offset % 60 ? ":" + String(offset % 60).padStart(2, "0") : "";
+  return wall + " UTC" + (time.utcOffsetSeconds < 0 ? "−" : "+") + hour + ":" + minute + seconds;
 }
 
 export function formatPlanTime(instant: string, timeZone: string) {

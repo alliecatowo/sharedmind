@@ -20,7 +20,10 @@ const migrations = new URL('../../migrations/', import.meta.url);
 const proposal = {
   title: 'Meet at the trailhead',
   wording: 'Bring a small notebook.\nUse the northeast entrance.',
-  timing: { startsAt: '2027-11-07T06:30:00.000Z', timeZone: 'America/New_York' },
+  timing: {
+    startsAt: '2027-11-07T06:30:00.000Z', timeZone: 'America/New_York',
+    localDateTime: '2027-11-07T01:30', utcOffsetSeconds: -18_000,
+  },
   idempotencyKey: 'owner-plan-review-fixture',
 };
 let db: DatabaseSync;
@@ -118,7 +121,7 @@ it('shares immutable exact wording and time, then lets only the other owner conf
   expect(await propose('alice', id)).toEqual(initiated);
   expect((await request('alice', id, { ...proposal, wording: 'Changed wording for the same retry key.' })).status).toBe(409);
   const saved = db.prepare('SELECT * FROM exchange_plans').get()!;
-  for (const text of [proposal.title, proposal.wording, proposal.timing.startsAt, proposal.timing.timeZone]) {
+  for (const text of [proposal.title, proposal.wording, proposal.timing.startsAt, proposal.timing.timeZone, proposal.timing.localDateTime]) {
     expect(JSON.stringify(saved)).not.toContain(text);
   }
   const otherContext = JSON.stringify(['exchange plan', crypto.randomUUID(), connectionId, 'alice', 'bob', initiated.revision]);
@@ -176,7 +179,9 @@ it('is stable across retries, competing proposers, and simultaneous decisions', 
   const saved = db.prepare('SELECT proposer_user_id AS proposer, peer_user_id AS peer FROM exchange_plans').get() as { proposer: string; peer: string };
   const plan = plans[0]!.plan!;
   if (saved.proposer === 'alice') {
-    const mismatch = await request('alice', id, { ...proposal, timing: { ...proposal.timing, startsAt: '2027-11-07T05:30:00.000Z' } });
+    const mismatch = await request('alice', id, { ...proposal, timing: {
+      ...proposal.timing, startsAt: '2027-11-07T05:30:00.000Z', utcOffsetSeconds: -14_400,
+    } });
     expect(mismatch.status).toBe(409);
     expect(await mismatch.json()).toMatchObject({ error: { code: 'idempotency_conflict' } });
   }
@@ -198,11 +203,33 @@ it('validates bounded wording and timezone-aware instants, and requires an actua
     { ...proposal, title: '  ' },
     { ...proposal, wording: ' padded ' },
     { ...proposal, wording: 'x'.repeat(1_201) },
-    { ...proposal, timing: { startsAt: '2027-11-07T01:30:00.000', timeZone: 'America/New_York' } },
+    { ...proposal, timing: { ...proposal.timing, startsAt: '2027-11-07T01:30:00.000' } },
     { ...proposal, timing: { ...proposal.timing, timeZone: 'America/Somewhere' } },
+    { ...proposal, timing: { ...proposal.timing, utcOffsetSeconds: -14_400 } },
+    { ...proposal, timing: { ...proposal.timing, startsAt: '2027-11-07T07:30:00.000Z', utcOffsetSeconds: -21_600 } },
+    { ...proposal, timing: { ...proposal.timing, localDateTime: '2027-04-31T12:00' } },
+    { ...proposal, timing: {
+      ...proposal.timing, localDateTime: '2027-03-14T02:30', startsAt: '2027-03-14T07:30:00.000Z', utcOffsetSeconds: -18_000,
+    } },
   ]) expect((await request('alice', id, invalid)).status).toBe(400);
   const timeless = await request('alice', id, { ...proposal, timing: null });
   expect((await timeless.json<PlanResult>()).plan?.timing).toBeNull();
+});
+
+it('keeps the reviewed wall time and offset when the named timezone is no longer recognized', async () => {
+  const id = await exchange('immutable-clock');
+  await propose('alice', id);
+  const changedRules = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(() => {
+    throw new RangeError('Synthetic timezone rules changed.');
+  });
+  try {
+    const response = await request('bob', id);
+    expect(response.status).toBe(200);
+    expect((await response.json<PlanResult>()).plan?.timing).toEqual(proposal.timing);
+    expect(changedRules).not.toHaveBeenCalled();
+  } finally {
+    changedRules.mockRestore();
+  }
 });
 
 it('rechecks relationship revocation in the final decision statement', async () => {

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { localPlanTimes } from "../lib/plan-time";
+import { formatReviewedTime, localPlanTimes, type PlanTime } from "../lib/plan-time";
 
 test.use({ timezoneId: "America/New_York" });
 
@@ -13,10 +13,15 @@ test("wall times distinguish clock gaps and both occurrences, including a half-h
   expect(localPlanTimes("2027-04-04T01:45", "Australia/Lord_Howe").map(choice => choice.startsAt)).toEqual([
     "2027-04-03T14:45:00.000Z", "2027-04-03T15:15:00.000Z",
   ]);
-  expect(localPlanTimes("2027-12-20T15:20", "UTC")).toEqual([{ startsAt: "2027-12-20T15:20:00.000Z", timeZone: "UTC" }]);
+  expect(localPlanTimes("2027-12-20T15:20", "UTC")).toEqual([{
+    startsAt: "2027-12-20T15:20:00.000Z", timeZone: "UTC", localDateTime: "2027-12-20T15:20", utcOffsetSeconds: 0,
+  }]);
+  const exact = localPlanTimes("2027-11-07T01:30", "America/New_York")[1]!;
+  expect(formatReviewedTime(exact)).toContain("1:30 AM UTC−05:00");
+  expect(formatReviewedTime({ ...exact, timeZone: "Retired/Example_Zone" })).toBe(formatReviewedTime(exact));
 });
 
-type Content = { title: string; wording: string; timing: { startsAt: string; timeZone: string } | null };
+type Content = { title: string; wording: string; timing: PlanTime | null };
 type PlanFixture = Content & { revision: string; state: string; owner: string; last: string };
 
 test("both owners review the same plan and may confirm, decline, and withdraw", async ({ page, browser }, info) => {
@@ -122,11 +127,12 @@ test("both owners review the same plan and may confirm, decline, and withdraw", 
     await expect(card.getByText("Waiting for Bob to confirm")).toBeVisible();
     expect(changes[0]).toEqual({ user: "Alice", id: "dated", path: "/plan", input: {
       title: "Meet at the trailhead", wording: "Bring a notebook.\nUse the northeast entrance.",
-      timing: { startsAt: instant, timeZone: "America/New_York" }, idempotencyKey: expect.any(String),
+      timing: { startsAt: instant, timeZone: "America/New_York", localDateTime: "2027-11-07T01:30", utcOffsetSeconds: -18_000 }, idempotencyKey: expect.any(String),
     } });
     await expect(card.getByRole("button", { name: "Confirm exact plan" })).toHaveCount(0);
     await peer.getByRole("button", { name: "Refresh status" }).click();
     await expect(received.locator("time[datetime='" + instant + "']")).toBeVisible();
+    await expect(received.getByText(/1:30 AM UTC−05:00/)).toBeVisible();
     await received.getByRole("button", { name: "Confirm exact plan" }).click();
     await expect(received.getByText("Confirmed by you")).toBeVisible();
     expect(changes[1]).toEqual({ user: "Bob", id: "dated", path: "/plan/action", input: { action: "confirm", revision: "dated-revision" } });
