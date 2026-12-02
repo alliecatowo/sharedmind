@@ -140,6 +140,26 @@ def arguments():
         help="Re-run the same rules on previously compiled versions.",
     )
     q.add_argument("--account", default="personal")
+    q = sub.add_parser(
+        "suggest",
+        help="Ask the on-device Apple model to propose exact excerpts from a current version.",
+    )
+    q.add_argument("version", type=int)
+    q.add_argument("--account", default="personal")
+    q.add_argument(
+        "--limit",
+        type=int,
+        default=15,
+        help="Inspect up to 30 turns per run; repeat to continue.",
+    )
+    q.add_argument(
+        "--report",
+        action="store_true",
+        help="Read saved coverage without invoking a model.",
+    )
+    q.add_argument(
+        "--offset", type=int, default=0, help="Start the report at this batch number."
+    )
     q = sub.add_parser("browse", help="Open a session-only, local source viewer.")
     q.add_argument(
         "--review",
@@ -322,6 +342,16 @@ def execute(db, args):
         if args.all:
             return compile_account(db, args.account, args.rebuild)
         return compile_and_store(db, args.account, args.version)
+    if command == "suggest":
+        from .suggestions import suggest, suggestion_report
+
+        if args.report:
+            return suggestion_report(db, args.account, args.version, offset=args.offset)
+        if args.offset:
+            raise VaultError(
+                "Use --offset with --report to page through saved batches."
+            )
+        return suggest(db, args.account, args.version, limit=args.limit)
     if command == "coverage":
         from .coverage import coverage_items, coverage_report
 

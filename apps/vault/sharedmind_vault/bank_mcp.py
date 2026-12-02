@@ -45,7 +45,7 @@ class BankReader:
             f"""
             SELECT e.candidate,e.title,e.text,e.wording_sha256
             FROM memory_banks b JOIN current_memory_bank_entries e ON e.bank=b.id
-            WHERE b.id=? AND b.account=? AND e.rules IN (?,?) {constraint}
+            WHERE b.id=? AND b.account=? AND e.rules IN (?,?,?) {constraint}
             ORDER BY e.candidate
             """,
             (self.bank_id, self.account, *REVIEW_RULES, *bindings),

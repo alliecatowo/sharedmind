@@ -104,3 +104,11 @@ pnpm vault search "blue bridge" --match phrase --provider chatgpt --at-snapshot 
 Dates select the original turn’s UTC calendar date. A date range excludes turns without a usable timestamp. An optional snapshot selects which retained conversation versions were known at the time of that import. Hidden and alternate controls still apply. Use `--match any` for a ranked union of words, `phrase` for adjacent tokens, or the default `all` for messages containing every term.
 
 Run `pnpm vault coverage` to see how many retained input bytes, current source nodes and compiled turns belong to the selected account. It also reports reasons for skipped turns, proposal decisions and distinct banked memories. `pnpm vault coverage --reason no_supported_pattern` locates visible text the rules skipped. Use `--reason uncompiled` to locate new versions. Hidden and alternate turns have references, with their excerpts omitted from the coverage list.
+
+## Find additional passages with the on-device model
+
+On a supported Mac, choose one current conversation from `pnpm vault conversations`, then run `pnpm vault suggest 1 --account personal` with its version number. This reads up to 15 turns and shows the source reference and outcome for each. Repeat to continue from the saved position. Use `--limit 30` for a larger batch or `--report` to inspect previous decisions without running the model. Add `--offset 10` to read the next ten saved batches.
+
+The model sees only bounded visible, active user messages with supported first-person wording. Each message starts a new on-device session. It can select one exact sentence, label it, or abstain. The vault verifies the source range and fingerprints, then adds the suggestion to the pending review list. Keeping, editing and granting the note to a bank are separate owner actions. The label is a suggestion and can be wrong. Run the ordinary English compiler for its recognized patterns. You can manually select passages in any language.
+
+The current admission rules recognize some English, French, Spanish and Japanese forms. Long, quoted, ambiguous and unsupported cases appear in the coverage report. Read the [fictional model trial](evaluation/proposals/README.md) for exact recall, false proposals and examples.

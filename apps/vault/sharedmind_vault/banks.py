@@ -152,7 +152,7 @@ def list_banks(db, account: str) -> list[dict]:
         for row in db.execute(
             """
             SELECT b.name,COUNT(e.candidate) AS count FROM memory_banks b
-            LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?)
+            LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?,?)
             WHERE b.account=? GROUP BY b.id ORDER BY b.name
             """,
             (*REVIEW_RULES, _account_label(account)),
@@ -207,7 +207,7 @@ def add_to_bank(
             SELECT p.kind,p.edited_title,COALESCE(p.edited_text,p.quote) AS text,p.source,
                 COALESCE((SELECT MAX(revision) FROM review_history WHERE candidate=p.id),0) AS revision
             FROM proposals p JOIN latest_versions l ON l.version=p.version
-            WHERE p.id=? AND l.account=? AND p.rules IN (?,?) AND p.review='kept'
+            WHERE p.id=? AND l.account=? AND p.rules IN (?,?,?) AND p.review='kept'
                 AND NOT EXISTS (
                     SELECT 1 FROM memory_bank_review_required r WHERE r.candidate=p.id
                 )
@@ -263,7 +263,7 @@ def _bank_items(db, account: str, name: str, limit=-1, offset=0):
         db.execute(
             """
         SELECT e.candidate,e.title,e.text,e.wording_sha256,e.source FROM memory_banks b
-        LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?)
+        LEFT JOIN current_memory_bank_entries e ON e.bank=b.id AND e.rules IN (?,?,?)
         WHERE b.account=? AND b.name=? ORDER BY e.candidate LIMIT ? OFFSET ?
         """,
             (*REVIEW_RULES, account, name, limit, offset),
