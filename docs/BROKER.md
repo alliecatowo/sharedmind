@@ -85,3 +85,23 @@ The panel shows up to 100 receipts per note from the last 30 days. Deleting or e
 From **Connections**, choose **Preview shares** next to an accepted connection. **Connection shares** shows notes you granted across that connection. **Exchange attachments** shows notes you attached to specific exchanges, with an exchange link and the effective access expiry. The list displays titles and deadlines. Open a row to see the exact wording the peer can retrieve. An owner preview leaves no read receipt.
 
 Each revoke applies to the one share you selected. An exchange revocation ends that attachment's access. A connection-share revocation preserves the note and its other grants and attachments. Revoking the connection itself ends access along that relationship.
+
+## Agree on a plan after an exchange
+
+Once a peer response is released, either participant can choose **Propose a plan** in the exchange. Review the exact title, wording, and optional time before sharing. A time is selected in the browser’s named timezone. When a wall time occurs twice, choose the occurrence shown with its UTC time. A clock gap requires a different time. Both people see the reviewed wall time and offset alongside the UTC instant, even if their devices use different timezone rules.
+
+The other participant can confirm that revision or decline. Either participant can withdraw a proposed or confirmed plan. Each exchange keeps one immutable plan and its current decision until the exchange’s retained access ends. Connection revocation and account deletion remove related plans. The title, wording, and optional time are encrypted with the immutable revision and participant context.
+
+Confirmation records agreement in SharedMind through the signed-in website. Plan activity stays in the exchange; calendar changes, staff or provider actions, and notifications are outside the workflow.
+
+The optional staging probe uses only the two dedicated synthetic protocol accounts. Run it with the serving Worker version from staging and the private probe credential file:
+
+```sh
+SHAREDMIND_PLAN_PROBE=discover \
+SHAREDMIND_EXPECTED_WORKER_VERSION=WORKER_VERSION_UUID \
+SHAREDMIND_PROBE_CREDENTIALS_FILE=/private/path/to/staging-secrets.json \
+PLAYWRIGHT_BASE_URL=https://sharedmind-staging.alliecatowo.workers.dev \
+pnpm --filter @sharedmind/web test:browser tests/exchange-plans.staging.spec.ts --project=desktop
+```
+
+Discovery leaves existing exchanges untouched. After the plan routes deploy, repeat with `SHAREDMIND_PLAN_PROBE=prove` and `SHAREDMIND_PLAN_EXCHANGE_ID=VERIFIED_SYNTHETIC_EXCHANGE_UUID` to exercise a dated proposal and confirmation in two real browser sessions. Both accounts must see an empty plan before any plan action. The proof finishes by withdrawing its synthetic plan. That plan remains as the exchange’s terminal record until expiry.
