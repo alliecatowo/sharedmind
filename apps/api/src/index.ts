@@ -20,6 +20,7 @@ import {
   deleteBrokerAccount,
   maintainBroker,
 } from "./broker";
+import { expireMemories } from "./broker/memories";
 import { encrypt } from "./broker/crypto";
 import {
   consumeEventQueue,
@@ -216,6 +217,7 @@ export default {
   async scheduled(_event: ScheduledController, env: Env) {
     await recoverEvents(env);
     await maintainBroker(env);
+    await expireMemories(env);
     await expireTokenLedger(env.DB);
     await expireGrantState(env.DB);
     await env.DB.batch([
