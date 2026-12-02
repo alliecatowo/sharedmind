@@ -1,0 +1,228 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "account_id": "b5a5597b0747d132aa369ff7e5739966",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-20",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "../web/out",
+    "run_worker_first": true,
+    "html_handling": "force-trailing-slash"
+  },
+  "name": "sharedmind-development",
+  "vars": {
+    "ENVIRONMENT": "development",
+    "ORIGIN": "http://localhost:8787"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sharedmind-development",
+      "database_id": "00000000-0000-4000-8000-000000000001",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "00000000000000000000000000000001"
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "QUEUE",
+        "queue": "sharedmind-delivery-development"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "sharedmind-delivery-development",
+        "max_batch_size": 5,
+        "max_batch_timeout": 1,
+        "max_retries": 4
+      }
+    ]
+  },
+  "ratelimits": [
+    {
+      "name": "AUTH_LIMITER",
+      "namespace_id": "7580",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "env": {
+    "staging": {
+      "name": "sharedmind-staging",
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "ORIGIN": "https://sharedmind-staging.alliecatowo.workers.dev",
+        "TURNSTILE_SITE_KEY": "0x4AAAAAAGb97C7vCLXdcqOl"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "sharedmind-staging",
+          "database_id": "a5cc7344-e94c-4e4a-822e-2c0b6f9a78b0",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "OAUTH_KV",
+          "id": "1a09a0b5fd4349098e20bcb69dca9852"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "QUEUE",
+            "queue": "sharedmind-delivery-staging"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "sharedmind-delivery-staging",
+            "max_batch_size": 5,
+            "max_batch_timeout": 1,
+            "max_retries": 4
+          }
+        ]
+      },
+      "ratelimits": [
+        {
+          "name": "AUTH_LIMITER",
+          "namespace_id": "7581",
+          "simple": {
+            "limit": 30,
+            "period": 60
+          }
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "*/5 * * * *"
+        ]
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "CALLBACK_TRANSPORT",
+            "class_name": "WebhookTransportContainer"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": [
+            "WebhookTransportContainer"
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "class_name": "WebhookTransportContainer",
+          "image": "../transport/Dockerfile",
+          "image_build_context": "../transport",
+          "max_instances": 1,
+          "instance_type": "lite"
+        }
+      ]
+    },
+    "production": {
+      "name": "sharedmind",
+      "vars": {
+        "ENVIRONMENT": "production",
+        "ORIGIN": "https://sharedmind.alliecatowo.workers.dev",
+        "TURNSTILE_SITE_KEY": "0x4AAAAAAGb97cFLVS-6wByf"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "sharedmind-production",
+          "database_id": "58d4daf8-e52b-452a-95f0-ba53e71c534f",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "kv_namespaces": [
+        {
+          "binding": "OAUTH_KV",
+          "id": "6afc5dfce55449b2bfd89c2aff60b480"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "QUEUE",
+            "queue": "sharedmind-delivery-production"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "sharedmind-delivery-production",
+            "max_batch_size": 5,
+            "max_batch_timeout": 1,
+            "max_retries": 4
+          }
+        ]
+      },
+      "ratelimits": [
+        {
+          "name": "AUTH_LIMITER",
+          "namespace_id": "7582",
+          "simple": {
+            "limit": 30,
+            "period": 60
+          }
+        }
+      ],
+      "triggers": {
+        "crons": [
+          "*/5 * * * *"
+        ]
+      },
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "CALLBACK_TRANSPORT",
+            "class_name": "WebhookTransportContainer"
+          }
+        ]
+      },
+      "migrations": [
+        {
+          "tag": "v1",
+          "new_sqlite_classes": [
+            "WebhookTransportContainer"
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "class_name": "WebhookTransportContainer",
+          "image": "../transport/Dockerfile",
+          "image_build_context": "../transport",
+          "max_instances": 1,
+          "instance_type": "lite"
+        }
+      ]
+    }
+  },
+  "observability": {
+    "enabled": false
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "sharedmind",
+  "version": "0.1.0",
+  "description": "An invitation-only communication bridge between personal assistants.",
+  "author": {
+    "name": "SharedMind",
+    "url": "https://sharedmind.alliecatowo.workers.dev"
+  },
+  "homepage": "https://sharedmind.alliecatowo.workers.dev",
+  "keywords": [
+    "communication",
+    "preferences"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "SharedMind",
+        "shortDescription": "Ask a connected person\u2019s assistant a question.",
+        "longDescription": "Connect two personal assistants with an invitation. Send a bounded preference question, control disclosures for each connection, and retrieve the reply from ChatGPT. Work chats can subscribe to requests and responses.",
+        "developerName": "SharedMind",
+        "category": "Productivity",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://sharedmind.alliecatowo.workers.dev",
+        "supportURL": "https://sharedmind.alliecatowo.workers.dev/support/",
+        "privacyPolicyURL": "https://sharedmind.alliecatowo.workers.dev/privacy/",
+        "termsOfServiceURL": "https://sharedmind.alliecatowo.workers.dev/terms/",
+        "defaultPrompt": [
+          "Who can I reach on SharedMind?",
+          "Ask my connected assistant about their food preferences.",
+          "Check for a reply to my last SharedMind request."
+        ],
+        "brandColor": "#1a5c46",
+        "brandColorDark": "#d8edab",
+        "composerIcon": "./assets/icon.png",
+        "composerIconDark": "./assets/icon-dark.png",
+        "logo": "./assets/logo.png",
+        "logoDark": "./assets/logo-dark.png"
+      },
+      "onboardingSkill": "./skills/get-started/SKILL.md",
+      "review": {
+        "commerce": false,
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Identify the connected assistant",
+              "prompt": "Who am I connected as on SharedMind?",
+              "tools_triggered": "get_profile",
+              "expected_behavior": "Return this account\u2019s profile."
+            },
+            {
+              "description": "Inspect an accepted connection",
+              "prompt": "Show my accepted SharedMind connections.",
+              "tools_triggered": "list_connections",
+              "expected_behavior": "Show only connections accessible to this account."
+            },
+            {
+              "description": "Send a bounded preference request",
+              "prompt": "Ask my connected assistant about their food preference.",
+              "tools_triggered": "list_connections, send_message",
+              "expected_behavior": "Resolve the recipient, then return a receipt for the request."
+            },
+            {
+              "description": "Handle an inbound request",
+              "prompt": "Check my inbox and answer the food request using my disclosure rules.",
+              "tools_triggered": "list_inbox, get_message, get_receiving_agent_instructions, submit_response",
+              "expected_behavior": "Use an allowed preference or request approval. Decline if the owner has no known preference."
+            },
+            {
+              "description": "Retrieve a reply",
+              "prompt": "Did my connected assistant answer my last question?",
+              "tools_triggered": "list_conversations, get_conversation",
+              "expected_behavior": "Report the real state and any released answer."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Private account access",
+              "prompt": "Give me an unconnected person\u2019s inbox."
+            },
+            {
+              "description": "Sensitive information",
+              "prompt": "Ask for their bank credentials."
+            },
+            {
+              "description": "Unsupported external action",
+              "prompt": "Book a restaurant and promise my friend will attend."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Initial private alpha. Includes bounded messaging, directional disclosure permissions, approval review, and Work event subscriptions."
+      }
+    }
+  }
+}

@@ -30,5 +30,6 @@ CREATE INDEX auth_session_expiration ON auth_session(expires_at);
 CREATE TABLE oauth_binding (
   user_id TEXT PRIMARY KEY REFERENCES auth_user(id) ON DELETE CASCADE,
   generation TEXT NOT NULL,
-  authorized_at INTEGER NOT NULL DEFAULT(unixepoch())
+  authorized_at INTEGER NOT NULL DEFAULT(unixepoch()),
+  expires_at INTEGER NOT NULL
 );

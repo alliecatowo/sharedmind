@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "sharedmind": {
+      "type": "streamable-http",
+      "url": "https://sharedmind.alliecatowo.workers.dev/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "dcr"
+            },
+            "baseScopes": [
+              "sharedmind:read",
+              "sharedmind:write",
+              "sharedmind:events",
+              "offline_access"
+            ]
+          }
+        }
+      }
+    }
+  }
+}
