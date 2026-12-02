@@ -74,7 +74,9 @@ pnpm vault export 1 ./recovered-export.zip
 
 Snapshot and version numbers above are examples. Commands report the numbers from your vault. Search uses terms from visible turns on the active branch. Include hidden/system turns with `--include-hidden`. Use the returned `smvault:v1/…` ref with `pnpm vault show 'REF'` to open the stored node and its original file location. Restoring a snapshot verifies its SHA-256 and requires a new destination. Reindex a retained snapshot with `pnpm vault reindex 1 --index-mib 4096`. Forget one snapshot with `pnpm vault forget 1 --confirm-snapshot 1`. This removes local records that no surviving snapshot references. Copied files and backups have independent lifetimes.
 
-### Compare imports and re-review wording
+#In the local workspace, open **Source archive → Search filters** to combine an exact phrase, date range, speaker, provider and earlier import. The date range uses the recorded UTC message date. **Archive as of import** uses the conversation versions available by that import in your selected account. Open a result to see the exact turn and its archive locations.
+
+## Compare imports and re-review wording
 
 Open a current conversation in the local viewer and select **Compare imports**. The report compares it with the most recently captured distinct version from the same source account and provider. It counts added, removed, and changed turns, and marks text, speaker, and branch changes separately. The archive’s visibility filters control which excerpts appear.
 

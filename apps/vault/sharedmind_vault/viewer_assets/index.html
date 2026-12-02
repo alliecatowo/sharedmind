@@ -77,6 +77,33 @@
                 autocomplete="off"
               /><button type="submit">Search locally</button>
             </div>
+            <details class="search-filters" id="search-filters">
+              <summary>Search filters</summary>
+              <div class="filter-fields">
+                <label>Match words<select id="search-match">
+                  <option value="all">All words</option>
+                  <option value="phrase">Exact phrase</option>
+                  <option value="any">Any word</option>
+                </select></label>
+                <label>Source provider<select id="search-provider"></select></label>
+                <label>Turn role<select id="search-role">
+                  <option value="">All roles</option>
+                  <option value="user">User</option>
+                  <option value="assistant">Assistant</option>
+                  <option value="note">Note</option>
+                  <option value="activity">Activity</option>
+                  <option value="tool">Tool</option>
+                  <option value="system">System</option>
+                  <option value="developer">Developer</option>
+                </select></label>
+                <label>Archive as of import<select id="search-snapshot"></select></label>
+                <label>Message date from (UTC)<input type="date" id="search-from" /></label>
+                <label>Message date through (UTC)<input type="date" id="search-through" /></label>
+              </div>
+              <p class="fineprint">Dates refer to the recorded message. Choose an earlier import to search the versions captured by that point.</p>
+              <button type="submit">Apply filters</button>
+              <button type="button" id="reset-search-filters" class="quiet">Clear filters</button>
+            </details>
           </form>
           <div class="scope" id="archive-scope">
             <label
@@ -88,10 +115,8 @@
             >
           </div>
           <p class="fineprint" id="archive-scope-note">
-            Search uses the latest indexed conversation version. Older versions
-            remain available through their source references. Media,
-            attachments, and unsupported content stay in the encrypted original
-            archive; they are not all searchable.
+            Search the indexed text from your imports. Use Search filters to find
+            an earlier version, a date range or a particular speaker.
           </p>
         </section>
         <div id="archive-view">

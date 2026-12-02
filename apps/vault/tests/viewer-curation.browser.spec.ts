@@ -110,6 +110,95 @@ test("semantic bank lookup identifies its method, explains abstention and opens 
   }
 });
 
+test("historical search combines import, UTC date, speaker and word filters", async ({ page }) => {
+  const { child, errors, external } = await launch(page, false, true);
+  try {
+    await page.getByText("Search filters", { exact: true }).click();
+    const field = page.getByLabel("Search conversation text");
+    const apply = page.getByRole("button", { name: "Apply filters" });
+    const rows = page.locator("#results .result");
+    await field.fill("tasting event");
+    await page.getByLabel("Match words").selectOption("phrase");
+    await page.getByLabel("Turn role").selectOption("user");
+    await page.getByLabel("Source provider").selectOption("chatgpt");
+    await page.getByLabel("Message date from (UTC)").fill("2023-04-04");
+    await page.getByLabel("Message date through (UTC)").fill("2023-04-04");
+    await apply.click();
+    await expect(rows).toHaveCount(1);
+    await rows.click();
+    await expect(page.locator("#evidence")).toContainText("New tasting event.");
+    await page.getByLabel("Archive as of import").selectOption("1");
+    await apply.click();
+    await expect(page.locator("#list-note")).toContainText("as of import #1");
+    await expect(rows).toHaveCount(0);
+    await page.getByLabel("Message date from (UTC)").fill("2023-04-02");
+    await page.getByLabel("Message date through (UTC)").fill("2023-04-02");
+    await field.fill("prefer jasmine");
+    await apply.click();
+    await expect(rows).toHaveCount(1);
+    await rows.click();
+    await expect(page.locator("#evidence .source-list")).toContainText("Snapshot 1");
+    await field.fill("tasting event");
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.locator("#list-note")).toContainText("latest versions");
+    await expect(rows).toHaveCount(1);
+    await page.getByLabel("Turn role").selectOption("assistant");
+    await apply.click();
+    await expect(rows).toHaveCount(0);
+    await expect(page.locator("#results")).toContainText("No matching indexed text");
+    await page.getByLabel("Match words").selectOption("any");
+    await field.fill("tasting saved");
+    await apply.click();
+    await expect(rows).toHaveCount(1);
+    await rows.click();
+    await expect(page.locator("#evidence")).toContainText("Saved for the day.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    child.kill("SIGINT");
+  }
+});
+
+test("a later search wins and switching accounts clears the search and import selection", async ({ page }) => {
+  const { child, errors, external } = await launch(page, false);
+  let release = () => {};
+  const blocked = new Promise<void>((resolve) => { release = resolve; });
+  try {
+    await page.getByText("Search filters", { exact: true }).click();
+    const field = page.getByLabel("Search conversation text");
+    const submit = page.getByRole("button", { name: "Apply filters" });
+    const snapshot = page.getByLabel("Archive as of import");
+    const seen = page.waitForRequest((r) => r.url().includes("/api/search?") && new URL(r.url()).searchParams.get("q") === "green");
+    await page.route("**/api/search?**", async (route) => {
+      if (new URL(route.request().url()).searchParams.get("q") === "green") await blocked;
+      await route.continue();
+    });
+    await snapshot.selectOption({index: 1});
+    await field.fill("green");
+    await submit.click();
+    await seen;
+    await field.fill("noindexedhit");
+    await submit.click();
+    await expect(page.locator("#results")).toContainText("No matching indexed text");
+    const finished = page.waitForResponse((r) => r.url().includes("/api/search?") && new URL(r.url()).searchParams.get("q") === "green");
+    release();
+    await (await finished).finished();
+    await expect(page.locator("#results")).toContainText("No matching indexed text");
+    await page.getByLabel("Account label", {exact: true}).selectOption("Other account");
+    await expect(page.locator("#results")).toContainText("Other account private source");
+    await expect(field).toHaveValue("");
+    await expect(snapshot).toHaveValue("");
+    await expect(snapshot).not.toContainText("multilingual.json");
+    expect(errors).toEqual([]);
+    expect(external).toEqual([]);
+  } finally {
+    release();
+    child.kill("SIGINT");
+  }
+});
+
 test("import comparison previews both versions and requires explicit local review before carrying wording", async ({ page }) => {
   const { child, errors, external } = await launch(page, true, true);
   try {

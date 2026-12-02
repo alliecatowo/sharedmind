@@ -32,6 +32,8 @@ def seed_reconciliation(db, root):
         item = conversation(
             "import-difference", "Synthetic reconciliation notebook", turns + suffix
         )
+        for i, node in enumerate(item["mapping"].values(), start=1):
+            node["message"]["create_time"] = f"2023-04-0{i}T23:59:59Z"
         source.write_text(json.dumps([item]))
         import_file(db, source, account)
         if not suffix:

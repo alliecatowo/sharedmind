@@ -212,6 +212,33 @@ main {
 .search-row button {
   white-space: nowrap;
 }
+#search-form {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.search-filters {
+  margin-top: 12px;
+}
+.search-filters > summary {
+  color: var(--green);
+  font-weight: 600;
+}
+.filter-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 8px 16px;
+  margin: 14px 0;
+}
+.filter-fields label {
+  min-width: 0;
+}
+.filter-fields input, .filter-fields select {
+  display: block;
+  margin-top: 4px;
+}
+.search-filters button {
+  margin-top: 10px;
+}
 .scope {
   display: flex;
   flex-wrap: wrap;
