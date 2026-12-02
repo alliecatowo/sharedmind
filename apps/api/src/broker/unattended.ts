@@ -113,13 +113,23 @@ export function recordChannelStep(env: BrokerEnv, turn: ChannelTurn, messageId: 
 }
 
 export async function channelRetry(env: BrokerEnv, turn: ChannelTurn, text: string) {
-  const row = await env.DB.prepare(`SELECT m2.id,m2.ciphertext,s.finished,m2.conversation_id
-    FROM unattended_steps s JOIN messages m2 ON m2.id=s.message_id WHERE (s.run_id,s.seq) IN
-    (SELECT r.id,p.seq+1 ${participant} AND ${currentAccessTokenCondition('?2','?3','?4')})
-    AND m2.sender_user_id=?2`).bind(turn.parentId,turn.owner,turn.oauth.generation,turn.oauth.tokenHash)
-    .first<{ id: string; ciphertext: string; finished: number; conversation_id: string }>();
+  // A later follow-up can have a shorter retention period than its parent.
+  const accessibleChild = `FROM unattended_steps s
+    JOIN messages child ON child.id=s.message_id
+    JOIN conversations cc ON cc.id=child.conversation_id
+    JOIN unattended_runs run ON run.id=s.run_id AND cc.connection_id=run.connection_id
+    WHERE (s.run_id,s.seq) IN (SELECT r.id,p.seq+1 ${participant}
+      AND ${currentAccessTokenCondition('?2','?3','?4')})
+    AND child.sender_user_id=?2 AND cc.retention_at>unixepoch()
+    AND cc.state NOT IN ('cancelled','expired')
+    AND (cc.expires_at>unixepoch() OR cc.state IN ('responded','declined'))`;
+  const bindings = [turn.parentId,turn.owner,turn.oauth.generation,turn.oauth.tokenHash];
+  const row = await env.DB.prepare(`SELECT child.id,child.ciphertext,s.finished,cc.id AS conversation_id ${accessibleChild}`)
+    .bind(...bindings).first<{ id: string; ciphertext: string; finished: number; conversation_id: string }>();
   if (!row) return null;
-  if (!!row.finished !== turn.finish || await decrypt(env.CONTENT_KEY,row.id,row.ciphertext) !== text)
-    throw new BrokerError(409, 'channel_turn_taken', 'This message already has a different reply.');
+  const matches = !!row.finished === turn.finish && await decrypt(env.CONTENT_KEY,row.id,row.ciphertext) === text;
+  const stillAccessible = await env.DB.prepare(`SELECT 1 ${accessibleChild} AND child.id=?5`).bind(...bindings,row.id).first();
+  if (!stillAccessible) return null;
+  if (!matches) throw new BrokerError(409, 'channel_turn_taken', 'This message already has a different reply.');
   return { conversationId: row.conversation_id, messageId: row.id };
 }

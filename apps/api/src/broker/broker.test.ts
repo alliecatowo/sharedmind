@@ -485,6 +485,34 @@ describe('mutually authorized unattended channels', () => {
     expect(db.prepare('SELECT count(*) AS n FROM unattended_runs').get()?.n).toBe(1);
   });
 
+  it('rolls back a reply, its outbox and its turn when an owner pauses between read and write', async () => {
+    await enable('alice'); await enable('bob');
+    const initial = await start('pause-during-reply');
+    const original = env.DB;
+    let armed = true;
+    env.DB = { ...original, batch: async statements => {
+      if (armed) {
+        armed = false;
+        db.prepare('DELETE FROM unattended_settings WHERE connection_id=? AND owner_id=?').run(connectionId,'alice');
+      }
+      return original.batch(statements);
+    }} as D1Database;
+    await expect(reply('bob',initial.messageId!,'A late message.')).rejects.toMatchObject({code:'channel_inactive'});
+    expect((await getConversation(env,'alice',initial.conversationId)).messages).toHaveLength(1);
+    expect(db.prepare('SELECT count(*) AS n FROM outbox_events').get()?.n).toBe(1);
+    expect(db.prepare('SELECT count(*) AS n FROM unattended_steps').get()?.n).toBe(1);
+  });
+
+  it('withholds a retry receipt for a follow-up past its own retention period', async () => {
+    await enable('alice'); await enable('bob');
+    const initial = await start('short-child-retention');
+    const first = await reply('bob',initial.messageId!,'The first turn.');
+    const following = await reply('alice',first.messageId,'The second turn.');
+    db.prepare('UPDATE conversations SET retention_at=unixepoch()-1 WHERE id=?').run(following.conversationId);
+    await expect(reply('alice',first.messageId,'The second turn.')).rejects.toMatchObject({code:'channel_inactive'});
+    expect(db.prepare('SELECT count(*) AS n FROM outbox_events').get()?.n).toBe(3);
+  });
+
   it('honors finishing, pause and re-enable, expiry, and a revoked token', async () => {
     await enable('alice'); await enable('bob');
     const closed = await start('finished-run');
