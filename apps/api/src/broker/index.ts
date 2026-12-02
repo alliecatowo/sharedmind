@@ -14,6 +14,7 @@ import {
 import type { BrokerEnv } from './db';
 import { disclosureScope, getOutgoingMemoryDisclosure, listOutgoingMemoryDisclosures } from './disclosure-preview';
 import { localReplyAction } from './local-reply-grants';
+import { prepareRequestRecovery, requestRecoveryAvailable } from './request-recovery';
 import {
   cancelConversation, decideApproval, getConversation, getMessage, listApprovals, listConversations, listInbox, sendRequest,
   sendSetupTest, submitResponse,
@@ -252,6 +253,13 @@ export function createBrokerRoutes() {
   app.get('/conversations/:id/plan', async (c) => c.json(await getExchangePlan(
     c.env, { userId: c.get('userId'), sessionId: c.get('sessionId') }, parse(uid, c.req.param('id')),
   )));
+  app.get('/conversations/:id/recovery', async (c) => c.json({
+    available: await requestRecoveryAvailable(c.env, c.get('userId'), parse(uid, c.req.param('id'))),
+  }));
+  app.post('/conversations/:id/recovery', async (c) => {
+    parse(z.strictObject({}), await c.req.json());
+    return c.json({ recovery: await prepareRequestRecovery(c.env, c.get('userId'), parse(uid, c.req.param('id'))) });
+  });
   app.post('/conversations/:id/plan', async (c) => c.json(await proposeExchangePlan(
     c.env, { userId: c.get('userId'), sessionId: c.get('sessionId') }, parse(uid, c.req.param('id')),
     parse(proposalInput, await c.req.json()),

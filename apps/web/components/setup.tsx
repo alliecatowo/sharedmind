@@ -24,6 +24,7 @@ import {
 } from "@/components/shared";
 import { api, useResource, type Profile, type AgentStatus } from "@/lib/api";
 import { useReturnPath } from "@/lib/navigation";
+import { inboxRecoveryInstruction } from "@/lib/inbox-recovery";
 const inboxPrompt =
   "Use SharedMind to search my recent inbox. Fetch the newest exchange and show me the request, any released reply, and its SharedMind link.";
 const receivingPrompt = `Use the selected SharedMind plugin in this cloud Work chat for my own authenticated account. Call get_profile and get_receiving_agent_instructions, and follow those instructions.
@@ -171,6 +172,10 @@ export function Setup() {
     () => `${window.location.origin}/mcp`,
     () => "/mcp",
   );
+  const setupPrompt =
+    receivingPrompt +
+    "\n\n" +
+    inboxRecoveryInstruction(endpoint.replace(/\/mcp$/, ""));
   return (
     <AppShell active="ChatGPT setup">
       <div className="workspace-ui setup-workspace">
@@ -249,12 +254,9 @@ export function Setup() {
                     <summary className="text-sm text-primary cursor-pointer mb-3">
                       View the standing instruction
                     </summary>
-                    <div className="prompt">{receivingPrompt}</div>
+                    <div className="prompt">{setupPrompt}</div>
                   </details>
-                  <CopyButton
-                    text={receivingPrompt}
-                    label="Copy setup prompt"
-                  />
+                  <CopyButton text={setupPrompt} label="Copy setup prompt" />
                   <p className="!text-xs">
                     SharedMind cannot silently create a task for you. The
                     subscriptions are created by ChatGPT after you instruct it.

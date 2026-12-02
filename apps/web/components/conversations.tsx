@@ -31,6 +31,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ExchangeAttachments } from "@/components/exchange-attachments";
 import { ExchangePlan } from "@/components/exchange-plan";
+import { RequestRecovery } from "@/components/request-recovery";
 import {
   AppShell,
   PageHeading,
@@ -223,6 +224,9 @@ export function Conversations() {
           </Button>
         ))}
       </div>
+      {threads.data?.conversations.some((thread) => thread.direction === "incoming" && thread.state === "queued") && (
+        <p className="notice mb-5">A request from before receiving setup may still be waiting. Open an incoming queued exchange to check whether you can handle it in ChatGPT.</p>
+      )}
       <Card>
         <h2 className="sr-only">Conversations</h2>
         <CardContent>
@@ -326,6 +330,9 @@ export function ConversationDetail() {
               {c.topic} · Expires {dateText(c.expiresAt)}
             </span>
           </div>
+          {c.direction === "incoming" && c.state === "queued" && c.messages?.some(message => message.kind === "request") && (
+            <RequestRecovery key={`${c.id}:${detailRefresh}`} conversationId={c.id} />
+          )}
           {c.messages?.length ? (
             c.messages.map((m) => (
               <article key={m.id} className="message">
