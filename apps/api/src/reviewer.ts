@@ -31,6 +31,8 @@ reviewerRoutes.post("/", async (c) => {
   for (const [id, secret] of [
     ["reviewer-alpha", c.env.REVIEW_CREDENTIAL_A],
     ["reviewer-beta", c.env.REVIEW_CREDENTIAL_B],
+    ["probe-alpha", c.env.PROBE_CREDENTIAL_A],
+    ["probe-beta", c.env.PROBE_CREDENTIAL_B],
   ] as const) {
     if (secret && timingSafeEqual(actual, await hash(secret))) {
       if (

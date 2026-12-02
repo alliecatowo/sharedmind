@@ -10,6 +10,8 @@ export interface Env {
   CALLBACK_TRANSPORT_TOKEN?: string;
   ORIGIN: string;
   ENVIRONMENT: "development" | "staging" | "production";
+  PROBE_CREDENTIAL_A?: string;
+  PROBE_CREDENTIAL_B?: string;
   REVIEW_CREDENTIAL_A?: string;
   REVIEW_CREDENTIAL_B?: string;
   CONTENT_KEY: string;

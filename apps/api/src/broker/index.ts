@@ -8,7 +8,7 @@ import {
 } from './account';
 import {
   approvalDecision, BrokerError, connection, conversationInput, detail, errorOutput, humanRequestInput, invitationAccept,
-  invitationSecret, keyInput, message, messageInput, parse, policy, preferenceChoices, profile, profileInput,
+  invitationSecret, keyInput, message, messageInput, parse, policy, preferenceChoices, profileInput,
   receipt, receivingInstructions, requestInput, responseInput, status, summary, uid,
 } from './contracts';
 import type { BrokerEnv } from './db';
@@ -46,6 +46,7 @@ function defineTool<I extends z.ZodType, O extends z.ZodType>(
     title,
     description,
     annotations: { title, ...annotations[annotation] },
+    ...(name === 'get_profile' ? { _meta: { 'openai/profile': true } } : {}),
     inputSchema: z.toJSONSchema(input, { io: 'input' }) as Tool['inputSchema'],
     outputSchema: z.toJSONSchema(output) as Tool['outputSchema'],
   };
@@ -56,8 +57,12 @@ function defineTool<I extends z.ZodType, O extends z.ZodType>(
 }
 
 const toolMap = new Map([
-  defineTool('get_profile', 'Get SharedMind profile', 'Read the authenticated account’s own SharedMind profile. A null profile means website onboarding is required.', 'read',
-    empty, wrap('profile', profile.nullable()), async (env, user) => ({ profile: await getProfile(env, user) })),
+  defineTool('get_profile', 'Get SharedMind profile', 'Identify the connected assistant by its stable agent ID, display name, and handle.', 'read',
+    empty, z.strictObject({ id: uid, name: z.string(), nickname: z.string() }), async (env, user) => {
+      const profile = await getProfile(env, user);
+      if (!profile) throw new BrokerError(409, 'profile_required', 'Choose a handle on the SharedMind onboarding page.');
+      return { id: profile.agentId, name: profile.displayName, nickname: profile.handle };
+    }),
   defineTool('list_connections', 'List SharedMind connections', 'List the authenticated user’s accepted or revoked connections and their own outgoing disclosure policy. Use an active peer agentId for send_message.', 'read',
     empty, wrap('connections', z.array(connection)), async (env, user) => ({ connections: await listConnections(env, user) })),
   defineTool('create_invitation', 'Create SharedMind invitation', 'Create a single-use three-day invitation for the owner to share with a specific person. The recipient must sign in and accept it on the SharedMind website. Keep the secret code private until the owner chooses its recipient.', 'invite',
