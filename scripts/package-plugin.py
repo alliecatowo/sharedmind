@@ -31,10 +31,13 @@ def validate_transport(files, origin):
     required_auth = {
         "type": "oauth",
         "client": {"mode": "dcr"},
+        "authorizationUrl": origin + "/authorize",
+        "tokenUrl": origin + "/oauth/token",
+        "registrationUrl": origin + "/oauth/register",
         "baseScopes": ["sharedmind:read", "sharedmind:write", "sharedmind:events", "offline_access"],
     }
     if server["extensions"] != {"com.openai": {"auth": required_auth}}:
-        raise ValueError("Packaged authentication must use SharedMind OAuth with the reviewed scopes.")
+        raise ValueError("Packaged authentication must use SharedMind DCR, same-origin authorize, token and registration URLs, and the reviewed scopes.")
 
 
 def validate_listing(files):
