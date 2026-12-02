@@ -164,20 +164,20 @@ test("authenticated synthetic workflow renders and approvals submit exact decisi
 });
 test("an open approval queue picks up a new private draft without navigation", async ({ page }) => {
   await fixtures(page);
-  let draft: { id: string; peerHandle: string; conversationId: string; topic: string; proposedText: string; createdAt: string; expiresAt: string } | undefined;
-  await page.route("**/api/approvals", route => route.fulfill({ json: { approvals: draft ? [draft] : [] } }));
+  const state: { draft?: { id: string; peerHandle: string; conversationId: string; topic: string; proposedText: string; createdAt: string; expiresAt: string } } = {};
+  await page.route("**/api/approvals", route => route.fulfill({ json: { approvals: state.draft ? [state.draft] : [] } }));
   await page.goto("/approvals/");
   await expect(page.getByText("Nothing waiting on your say-so.")).toBeVisible();
-  draft = { id: "example-draft", peerHandle: "synthetic_sam", conversationId: "example-exchange", topic: "hobbies",
+  state.draft = { id: "example-draft", peerHandle: "synthetic_sam", conversationId: "example-exchange", topic: "hobbies",
     proposedText: "The fictional notebook has a blue cover.", createdAt: now, expiresAt: now };
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByText(draft.proposedText)).toBeVisible();
+  await expect(page.getByText(state.draft.proposedText)).toBeVisible();
   await expect(page.getByText("Reply to @synthetic_sam")).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve this exact reply" })).toBeEnabled();
   await page.route("**/api/approvals", route => route.fulfill({ status: 403, json: { error: "Access ended." } }));
   await page.getByRole("button", { name: "Refresh approvals" }).click();
   await expect(page.getByText("Access ended.")).toBeVisible();
-  await expect(page.getByText(draft.proposedText)).toHaveCount(0);
+  await expect(page.getByText(state.draft.proposedText)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve this exact reply" })).toHaveCount(0);
 });
 for (const path of [
