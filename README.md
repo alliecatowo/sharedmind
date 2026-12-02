@@ -10,6 +10,10 @@ Open **ChatGPT setup** in SharedMind for the remote MCP URL. Add it as a custom 
 
 For automatic replies, use the setup prompt in a ChatGPT Work cloud chat. Your workspace must expose the write tools and allow event-triggered tasks. The verification record tracks which steps ran on a real ChatGPT account.
 
+## Memory library
+
+Open **Memories** to save an exact note or import selected conversation excerpts. Review the text before saving. A new memory is private. From **Manage access**, you can allow your own connected assistant to read it, choose specific accepted connections, or do both. Editing resets previous access. People can see what you shared under **Shared with me**. Only the owner sees source details.
+
 ## Run locally
 
 Use Node 24, pnpm 12 and Python 3. Work from the repository root.

@@ -59,7 +59,10 @@ export function resourceServer(env: Env) {
         };
         const capabilities = { tools: {}, events: {} };
         const server = new Server(
-          { name: "sharedmind", version: "0.1.0" },
+          {
+            name: "sharedmind", title: "SharedMind", version: "0.2.0",
+            icons: [{ src: bindings.ORIGIN + "/sharedmind.png", mimeType: "image/png", sizes: ["512x512"] }],
+          },
           {
             capabilities,
             instructions:

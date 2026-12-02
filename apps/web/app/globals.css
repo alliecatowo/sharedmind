@@ -1078,3 +1078,36 @@
 .principles p, .empty p, .status-label { font-size: 14px; }
 
 .empty .empty-title { color: var(--foreground); max-width: none; }
+
+.vault-filter, .vault-row, .vault-person, .vault-meta > div, .vault-access {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.vault-filter { margin-bottom: 1rem; }
+.vault-row {
+  width: 100%;
+  min-width: 0;
+  padding: 1rem .25rem;
+  text-align: left;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+.vault-row:hover { background: var(--muted); }
+.vault-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.vault-icon { padding: .6rem; background: var(--secondary); color: var(--primary); border-radius: .65rem; }
+.vault-icon svg { width: 1.2rem; height: 1.2rem; }
+.vault-row-copy { flex: 1; min-width: 0; }
+.vault-row-copy strong, .vault-row-copy small, .vault-meta small { display: block; overflow-wrap: anywhere; }
+.vault-row-copy small, .vault-meta, .vault-person small, .vault-access, .vault-row > svg { color: var(--muted-foreground); }
+.vault-row > svg, .vault-meta svg, .vault-access svg { width: 1rem; height: 1rem; flex-shrink: 0; }
+.vault-access { font-size: .78rem; white-space: nowrap; gap: .3rem; }
+.vault-excerpt { max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--secondary); border-inline-start: 3px solid var(--primary); padding: 1rem; border-radius: .3rem; }
+.vault-meta { display: grid; gap: .65rem; font-size: .86rem; overflow-wrap: anywhere; }
+.vault-person { padding: .6rem; border: 1px solid var(--border); border-radius: .5rem; }
+.vault-person input { width: 1rem; height: 1rem; accent-color: var(--primary); }
+@media (max-width: 520px) {
+  .vault-row { gap: .45rem; }
+  .vault-icon { padding: .4rem; }
+  .vault-filter { flex-wrap: wrap; }
+}

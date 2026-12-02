@@ -5,6 +5,7 @@ import { useSyncExternalStore, useState } from "react";
 import { useTheme } from "next-themes";
 import {
   BrainCircuit,
+  BookOpen,
   Check,
   Copy,
   Fingerprint,
@@ -97,6 +98,7 @@ export function Footer() {
         <span>A little more connected.</span>
       </div>
       <nav className="footer-links" aria-label="Footer navigation">
+        <Link href="/integrations/">AI integrations</Link>
         <Link href="/privacy/">Privacy</Link>
         <Link href="/terms/">Terms</Link>
         <Link href="/support/">Support</Link>
@@ -157,6 +159,7 @@ const nav = [
   { href: "/dashboard/", label: "Overview", icon: LayoutDashboard },
   { href: "/connections/", label: "Connections", icon: Users },
   { href: "/conversations/", label: "Conversations", icon: MessageSquare },
+  { href: "/memories/", label: "Memories", icon: BookOpen },
   { href: "/approvals/", label: "Approvals", icon: ShieldCheck },
   { href: "/setup/", label: "ChatGPT setup", icon: PlugZap },
   { href: "/permissions/", label: "Permissions", icon: LockKeyhole },
