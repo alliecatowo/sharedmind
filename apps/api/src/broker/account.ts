@@ -1,3 +1,4 @@
+import { directoryCohortSql, directoryReviewHandleOwner } from '../directory-review';
 import { drizzle } from 'drizzle-orm/d1';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -29,6 +30,10 @@ export async function getProfile(env: BrokerEnv, userId: string): Promise<Profil
 }
 
 export async function setProfile(env: BrokerEnv, userId: string, input: z.infer<typeof profileInput>) {
+  const reservedOwner = directoryReviewHandleOwner(input.handle);
+  if (reservedOwner && reservedOwner !== userId && (await getProfile(env, userId))?.handle !== input.handle) {
+    throw new BrokerError(409, 'handle_unavailable', 'Choose another handle.');
+  }
   const now = seconds();
   const update = env.DB.prepare(`
     INSERT INTO agents (user_id, id, handle, display_name, retention_days, created_at)
@@ -252,6 +257,7 @@ export async function acceptInvitation(env: BrokerEnv, userId: string, code: str
     env.DB.prepare(`
       UPDATE invitations SET accepted_by_user_id = ?1
       WHERE code_hash = ?2 AND issuer_user_id <> ?1 AND expires_at > ?3 AND accepted_by_user_id IS NULL
+      AND (issuer_user_id IN ${directoryCohortSql}) = (?1 IN ${directoryCohortSql})
       AND (
         EXISTS (SELECT 1 FROM connections WHERE state = 'active'
           AND user_a_id = min(?1, invitations.issuer_user_id) AND user_b_id = max(?1, invitations.issuer_user_id))
@@ -265,6 +271,7 @@ export async function acceptInvitation(env: BrokerEnv, userId: string, code: str
       INSERT OR IGNORE INTO connections (id, user_a_id, user_b_id, state, created_at)
       SELECT ?1, min(issuer_user_id, ?2), max(issuer_user_id, ?2), 'active', ?3 FROM invitations
       WHERE code_hash = ?4 AND accepted_by_user_id = ?2 AND connection_id IS NULL
+        AND (issuer_user_id IN ${directoryCohortSql}) = (?2 IN ${directoryCohortSql})
     `).bind(id, userId, now, codeHash),
     // Seed both directions only for the connection that this acceptance just created.
     // A repeated invitation must preserve each owner's existing disclosure choices.
@@ -286,8 +293,10 @@ export async function acceptInvitation(env: BrokerEnv, userId: string, code: str
     `).bind(crypto.randomUUID(), userId, now, codeHash),
   ]);
   if (!accepted[0]?.success) throw new BrokerError(503, 'retry', 'Please retry accepting this invitation.');
-  const linked = await env.DB.prepare('SELECT connection_id FROM invitations WHERE code_hash = ? AND accepted_by_user_id = ?')
-    .bind(codeHash, userId).first<string>('connection_id');
+  const linked = await env.DB.prepare(`
+    SELECT connection_id FROM invitations WHERE code_hash = ?1 AND accepted_by_user_id = ?2
+    AND (issuer_user_id IN ${directoryCohortSql}) = (?2 IN ${directoryCohortSql})
+  `).bind(codeHash, userId).first<string>('connection_id');
   if (!linked) throw new BrokerError(404, 'invitation_unavailable', 'This invitation is invalid, expired, or no longer available.');
   return getConnection(env, userId, linked);
 }

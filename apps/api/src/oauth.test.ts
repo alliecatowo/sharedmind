@@ -589,3 +589,231 @@ describe("OAuth token and grant revocation", () => {
     ).toBeNull();
   });
 });
+
+describe("directory reviewer authentication boundary", () => {
+  const productionOrigin = "https://sharedmind.example";
+  const portal = "https://chatgpt.com/connector/oauth/g3XLpkix3iZM";
+  const universal = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const passwordA = "A".repeat(43);
+  const passwordB = "B".repeat(43);
+  const alpha = "directory-review-synthetic-alpha";
+  const beta = "directory-review-synthetic-beta";
+  const alice = "directory-review-alder";
+  let server: Hono<{ Bindings: Env; Variables: { userId: string } }>;
+
+  beforeEach(async () => {
+    for (const migration of ["0002_broker.sql", "0003_events.sql", "0010_local_reply.sql",
+      "0013_chatgpt_sign_in.sql", "0017_directory_review.sql"]) {
+      db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), "utf8"));
+    }
+    Object.assign(env, {
+      ORIGIN: productionOrigin, ENVIRONMENT: "production", DIRECTORY_REVIEW_ENABLED: "1",
+      DIRECTORY_REVIEW_PASSWORD_A: passwordA, DIRECTORY_REVIEW_PASSWORD_B: passwordB,
+      AUTH_LIMITER: { limit: async () => ({ success: true }) },
+    });
+    const { authRoutes } = await import("./auth");
+    const { reviewerRoutes } = await import("./reviewer");
+    server = new Hono<{ Bindings: Env; Variables: { userId: string } }>();
+    server.route("/reviewer", reviewerRoutes);
+    server.route("/api/auth", authRoutes(async () => {}, async () => {}));
+    server.on(["GET", "POST"], "/authorize", authorize);
+  });
+
+  function register(uri: string, environment = env.ENVIRONMENT) {
+    const bindings = { ...env, ENVIRONMENT: environment };
+    return authorization(bindings).fetch(new Request(productionOrigin + "/oauth/register", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_name: "Directory fixture", redirect_uris: [uri],
+        token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"] }),
+    }), bindings, ctx);
+  }
+
+  function login(username = alice, password = passwordA, options: { next?: string; cookie?: string; origin?: string } = {}) {
+    return server.request(productionOrigin + "/reviewer", {
+      method: "POST", headers: { Origin: options.origin ?? productionOrigin, Cookie: options.cookie ?? "" },
+      body: new URLSearchParams({ username, credential: password, next: options.next ?? "" }),
+    }, env);
+  }
+
+  async function user(cookie: string) {
+    return (await server.request(productionOrigin + "/api/auth/session", { headers: { Cookie: cookie } }, env))
+      .json<{ user: { id: string; username: string } | null }>();
+  }
+
+  function count(table: string) {
+    return db.prepare("SELECT COUNT(*) AS count FROM " + table).get()?.count;
+  }
+
+  it("accepts only the exact production portal redirect while keeping the existing universal callback", async () => {
+    expect((await register(portal)).status).toBe(201);
+    expect((await register(portal, "staging")).status).toBe(400);
+    expect((await register(portal, "development")).status).toBe(400);
+    expect((await register(universal)).status).toBe(201);
+    expect((await register(universal, "staging")).status).toBe(201);
+    for (const wrong of [portal + "/", portal + "?query=1", portal + "#hash", portal.toLowerCase(),
+      portal.replace("chatgpt.com", "chatgpt.com.example.invalid"), portal.replace("https:", "http:")]) {
+      expect((await register(wrong)).status).toBe(400);
+    }
+  });
+
+  it("only provisions upon correct opted-in credentials and keeps existing staging login separate", async () => {
+    delete env.DIRECTORY_REVIEW_ENABLED;
+    expect((await login()).status).toBe(404);
+    env.DIRECTORY_REVIEW_ENABLED = "1";
+    expect((await login(alice, passwordB)).status).toBe(401);
+    expect((await login(alice, passwordA, { origin: "https://unrelated.example" })).status).toBe(403);
+    expect(count("auth_user")).toBe(0);
+    const a = await login(alice, passwordA, { next: "//unrelated.example/" });
+    expect(a.status).toBe(303);
+    expect(a.headers.get("Location")).toBe("/dashboard/");
+    const cookie = a.headers.get("Set-Cookie")!;
+    expect(cookie).toMatch(/^__Host-sharedmind-directory-review=/);
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    expect(await user(cookie.split(";")[0])).toMatchObject({ user: { id: alpha } });
+    expect(await user(cookie.split(";")[0].replace("-directory-review", ""))).toEqual({ user: null });
+    expect(count("directory_review_accounts")).toBe(2);
+    expect(count("connections")).toBe(1);
+    expect(count("conversations")).toBe(2);
+    expect(count("messages")).toBe(3);
+    expect(count("approvals")).toBe(1);
+    expect(count("outbox_events")).toBe(0);
+    const { getConversation, listApprovals } = await import("./broker/messaging");
+    const sent = db.prepare("SELECT id FROM conversations WHERE state='responded'").get()?.id as string;
+    const pending = db.prepare("SELECT id FROM conversations WHERE state='awaiting_approval'").get()?.id as string;
+    expect((await getConversation(env, alpha, sent)).messages[1].text).toBe("The label is Moss Atlas.");
+    expect((await getConversation(env, alpha, pending)).messages.map(message => message.kind)).toEqual(["request"]);
+    expect(await listApprovals(env, alpha)).toEqual([]);
+    expect((await listApprovals(env, beta))[0].proposedText).toBe("A paper triangle.");
+    expect(db.prepare("SELECT group_concat(ciphertext) AS combined FROM messages").get()?.combined).not.toContain("Moss Atlas");
+    const wrongBrowser = await login("directory-review-birch", passwordB, { cookie: cookie.split(";")[0] });
+    expect(wrongBrowser.status).toBe(409);
+    expect(wrongBrowser.headers.has("Set-Cookie")).toBe(false);
+    const again = await login("directory-review-birch", passwordB);
+    expect(await user(again.headers.get("Set-Cookie")!.split(";")[0])).toMatchObject({ user: { id: beta } });
+    expect(count("conversations")).toBe(2);
+    env.ENVIRONMENT = "staging";
+    env.REVIEW_CREDENTIAL_A = "previous staging fixture separate secret";
+    db.prepare("INSERT INTO auth_user(id,username) VALUES ('reviewer-alpha','staging-demo')").run();
+    const stage = await login("", env.REVIEW_CREDENTIAL_A);
+    expect(stage.status).toBe(303);
+    expect(stage.headers.get("Set-Cookie")).toMatch(/^__Host-sharedmind=/);
+  });
+
+  it("reserves the synthetic sign-in names and handles before provisioning", async () => {
+    const { setProfile } = await import("./broker/account");
+    db.prepare("INSERT INTO auth_user(id,username) VALUES ('normal-person','normal-person')").run();
+    await expect(setProfile(env, "normal-person", { handle: "directory-alder", displayName: "Regular fixture" }))
+      .rejects.toMatchObject({ code: "handle_unavailable" });
+    env.ENVIRONMENT = "staging";
+    const signup = await server.request(productionOrigin + "/api/auth/register/options", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: alice.toUpperCase() }),
+    }, env);
+    expect(signup.status).toBe(409);
+    expect(count("directory_review_accounts")).toBe(0);
+  });
+
+  it("refuses to adopt a colliding identity or to replace a normal active browser session", async () => {
+    db.prepare("INSERT INTO auth_user(id,username) VALUES (?, 'reserved-collision')").run(alpha);
+    expect((await login()).status).toBe(500);
+    expect(count("directory_review_accounts")).toBe(0);
+    expect(count("auth_user")).toBe(1);
+    db.prepare("DELETE FROM auth_user WHERE id=?").run(alpha);
+    db.prepare("INSERT INTO auth_user(id,username) VALUES ('regular-person','regular-person')").run();
+    const sessionSecret = "n".repeat(43);
+    db.prepare("INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES (?, 'regular-person', ?, unixepoch()+600)")
+      .run(crypto.randomUUID(), await hashOAuthToken(sessionSecret));
+    const cookie = "__Host-sharedmind=" + sessionSecret;
+    const denied = await login(alice, passwordA, { cookie });
+    expect(denied.status).toBe(409);
+    expect(denied.headers.has("Set-Cookie")).toBe(false);
+    expect(await user(cookie)).toMatchObject({ user: { id: "regular-person" } });
+    expect(count("directory_review_accounts")).toBe(0);
+  });
+
+  it("blocks normal/reviewer contacts both ways, including database inserts and contact user changes", async () => {
+    const { acceptInvitation, createInvitation, getConnection, setProfile } = await import("./broker/account");
+    expect((await login()).status).toBe(303);
+    for (const person of ["normal-alice", "normal-bob"]) {
+      db.prepare("INSERT INTO auth_user(id,username) VALUES (?,?)").run(person, person);
+      await setProfile(env, person, { handle: person, displayName: person });
+    }
+    const regularInvite = await createInvitation(env, "normal-alice");
+    const reviewInvite = await createInvitation(env, alpha);
+    await expect(acceptInvitation(env, alpha, regularInvite.code)).rejects.toMatchObject({ code: "invitation_unavailable" });
+    await expect(acceptInvitation(env, "normal-bob", reviewInvite.code)).rejects.toMatchObject({ code: "invitation_unavailable" });
+    const normalConnection = await acceptInvitation(env, "normal-bob", regularInvite.code);
+    const demoConnection = await acceptInvitation(env, beta, reviewInvite.code);
+    expect(normalConnection.state).toBe("active");
+    expect(demoConnection.state).toBe("active");
+    await expect(getConnection(env, alpha, normalConnection.id)).rejects.toMatchObject({ status: 404 });
+    expect(() => db.prepare("UPDATE connections SET user_a_id=? WHERE id=?").run(alpha, normalConnection.id)).toThrow("participants are immutable");
+    expect(() => db.prepare("UPDATE connections SET user_a_id=?,user_b_id=? WHERE id=?")
+      .run("normal-alice", "normal-bob", demoConnection.id)).toThrow("participants are immutable");
+    expect(() => db.prepare("INSERT INTO connections VALUES (?,?,?,'active',unixepoch(),NULL)")
+      .run(crypto.randomUUID(), alpha, "normal-bob")).toThrow("account cohort mismatch");
+    expect(() => db.prepare("UPDATE invitations SET accepted_by_user_id=? WHERE id=?")
+      .run("normal-bob", reviewInvite.id)).toThrow("account cohort mismatch");
+    expect(() => db.prepare("INSERT INTO invitations (id,issuer_user_id,code_hash,accepted_by_user_id,created_at,expires_at) VALUES (?,?,?,?,unixepoch(),unixepoch()+600)")
+      .run(crypto.randomUUID(), alpha, "test-cross-cohort", "normal-alice")).toThrow("account cohort mismatch");
+    expect(() => db.prepare("INSERT INTO auth_passkey VALUES (?,?,?,0)").run("test-passkey", alpha, "synthetic")).toThrow("reviewer sign-in is separate");
+    expect(() => db.prepare("INSERT INTO auth_chatgpt_identity VALUES (?,?,?,?)")
+      .run("test-issuer", "client", "subject", alpha)).toThrow("reviewer sign-in is separate");
+  });
+
+  it("completes the production portal OAuth flow and fences cookies, access tokens and refresh after rotation", async () => {
+    const clientDetail = await (await register(portal)).json<{ client_id: string }>();
+    const aud = productionOrigin + "/mcp";
+    const params = new URLSearchParams({
+      client_id: clientDetail.client_id, redirect_uri: portal, resource: aud,
+      response_type: "code", scope: scopes.join(" ") + " offline_access", state: "synthetic-directory-oauth",
+      code_challenge: challenge, code_challenge_method: "S256",
+    });
+    const path = "/authorize?" + params;
+    const first = await server.request(productionOrigin + path, {}, env);
+    expect(first.status).toBe(303);
+    expect(first.headers.get("Location")).toBe("/reviewer?next=" + encodeURIComponent(path));
+    const loggedIn = await login(alice, passwordA, { next: path });
+    expect(loggedIn.headers.get("Location")).toBe(path);
+    const cookie = loggedIn.headers.get("Set-Cookie")!.split(";")[0];
+    const consent = await server.request(productionOrigin + path, { headers: { Cookie: cookie } }, env);
+    const consentHtml = await consent.text();
+    expect(consent.status).toBe(200);
+    expect(consentHtml).toContain(alice);
+    const handle = /name="handle" value="([^"]+)"/.exec(consentHtml)![1];
+    const consentCookies = [cookie, ...consent.headers.getSetCookie().map(value => value.split(";")[0])].join("; ");
+    const approved = await server.request(productionOrigin + "/authorize", {
+      method: "POST", headers: { Origin: productionOrigin, Cookie: consentCookies },
+      body: new URLSearchParams({ decision: "approve", subject: alpha, handle }),
+    }, env);
+    expect(approved.status).toBe(303);
+    const redirect = new URL(approved.headers.get("Location")!);
+    expect(redirect.href.split("?")[0]).toBe(portal);
+    expect(redirect.searchParams.get("iss")).toBe(productionOrigin);
+    expect(redirect.searchParams.get("state")).toBe(params.get("state"));
+    const tokenRequest = (fields: Record<string, string>) =>
+      serveTokenEndpoint(new Request(productionOrigin + "/oauth/token", {
+        method: "POST", body: new URLSearchParams({ client_id: clientDetail.client_id, resource: aud, ...fields }),
+      }), env, ctx);
+    const exchanged = await tokenRequest({ grant_type: "authorization_code", code: redirect.searchParams.get("code")!,
+      redirect_uri: portal, code_verifier: verifier });
+    expect(exchanged.status).toBe(200);
+    const { access_token: access, refresh_token: refresh } = await exchanged.json<TokenResponse>();
+    const active = await validateMcpToken(env, aud, access);
+    expect(active?.props.userId).toBe(alpha);
+    expect(await grantIsLive(env, alpha, active!.props.generation)).toBe(true);
+    env.DIRECTORY_REVIEW_ENABLED = "0";
+    expect(await user(cookie)).toEqual({ user: null });
+    expect(await validateMcpToken(env, aud, access)).toBeNull();
+    expect(await grantIsLive(env, alpha, active!.props.generation)).toBe(false);
+    env.DIRECTORY_REVIEW_ENABLED = "1";
+    env.DIRECTORY_REVIEW_PASSWORD_A = "C".repeat(43);
+    expect(await user(cookie)).toEqual({ user: null });
+    expect(await validateMcpToken(env, aud, access)).toBeNull();
+    expect((await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh })).status).toBe(400);
+    expect((await login()).status).toBe(401);
+    expect((await login(alice, env.DIRECTORY_REVIEW_PASSWORD_A)).status).toBe(303);
+  });
+});

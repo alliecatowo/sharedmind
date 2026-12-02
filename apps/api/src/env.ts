@@ -15,6 +15,9 @@ export interface Env {
   PROBE_CREDENTIAL_B?: string;
   REVIEW_CREDENTIAL_A?: string;
   REVIEW_CREDENTIAL_B?: string;
+  DIRECTORY_REVIEW_ENABLED?: string;
+  DIRECTORY_REVIEW_PASSWORD_A?: string;
+  DIRECTORY_REVIEW_PASSWORD_B?: string;
   CONTENT_KEY: string;
   AUTH_LIMITER?: RateLimit;
   TURNSTILE_SITE_KEY?: string;

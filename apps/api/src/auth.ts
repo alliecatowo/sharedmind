@@ -10,9 +10,12 @@ import {
 } from "@simplewebauthn/server";
 import { z } from "zod";
 import type { Env } from "./env";
+import { directoryReviewEpoch, isDirectoryReviewName, isDirectoryReviewer } from "./directory-review";
 
 type C = Context<{ Bindings: Env; Variables: { userId: string } }>;
 const sessionCookie = "__Host-sharedmind";
+const directoryCookie = "__Host-sharedmind-directory-review";
+const directorySessionSeconds = 8 * 3600;
 const challengeCookie = "__Host-mind-challenge";
 const cookies = {
   path: "/",
@@ -35,15 +38,45 @@ export interface Session {
   sessionId: string;
   created: number;
 }
+const liveSession = `SELECT u.id,u.username,s.id AS sessionId,s.created_at AS created
+  FROM auth_session s JOIN auth_user u ON u.id=s.user_id
+  WHERE s.token_hash=? AND s.expires_at>unixepoch()`;
+
 export async function getSession(c: C): Promise<Session | null> {
   const secret = getCookie(c, sessionCookie);
-  if (!secret || secret.length !== 43) return null;
-  return c.env.DB.prepare(
-    "SELECT u.id,u.username,s.id AS sessionId,s.created_at AS created FROM auth_session s JOIN auth_user u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>unixepoch()",
-  )
-    .bind(await digest(secret))
-    .first<Session>();
+  if (secret?.length === 43) {
+    const normal = await c.env.DB.prepare(liveSession).bind(await digest(secret)).first<Session>();
+    if (normal && !isDirectoryReviewer(normal.id)) return normal;
+  }
+  const directorySecret = getCookie(c, directoryCookie);
+  if (!directorySecret || directorySecret.length !== 43) return null;
+  const epoch = await directoryReviewEpoch(c.env);
+  if (!epoch) return null;
+  const reviewer = await c.env.DB.prepare(`${liveSession}
+    AND EXISTS (SELECT 1 FROM directory_review_accounts r WHERE r.user_id=u.id)`)
+    .bind(await digest(epoch + "." + directorySecret)).first<Session>();
+  return reviewer && isDirectoryReviewer(reviewer.id) ? reviewer : null;
 }
+
+export async function issueDirectoryReviewSession(c: C, userId: string) {
+  const epoch = await directoryReviewEpoch(c.env);
+  if (!epoch || !isDirectoryReviewer(userId)) {
+    throw new HTTPException(401, { message: "Reviewer sign-in is unavailable." });
+  }
+  const current = await getSession(c);
+  if (current && current.id !== userId) {
+    throw new HTTPException(409, { message: "Sign out or use a separate browser profile before switching accounts." });
+  }
+  const secret = token();
+  const saved = await c.env.DB.prepare(`INSERT INTO auth_session (id,user_id,token_hash,expires_at)
+    SELECT ?1,user_id,?3,unixepoch()+?4 FROM directory_review_accounts WHERE user_id=?2`)
+    .bind(crypto.randomUUID(), userId, await digest(epoch + "." + secret), directorySessionSeconds).run();
+  if (!saved.meta.changes) {
+    throw new HTTPException(401, { message: "Reviewer sign-in is unavailable." });
+  }
+  setCookie(c, directoryCookie, secret, { ...cookies, maxAge: directorySessionSeconds });
+}
+
 async function requireSession(c: C) {
   const session = await getSession(c);
   if (!session)
@@ -55,6 +88,7 @@ async function requireSession(c: C) {
 export type ChatGptSessionIdentity = { issuer: string; clientId: string; subjectHash: string };
 
 export async function issueSession(c: C, userId: string, identity?: ChatGptSessionIdentity) {
+  if (isDirectoryReviewer(userId)) throw new HTTPException(401, { message: "Use the reviewer sign-in page." });
   const secret = token();
   const id = crypto.randomUUID();
   const credentials = [id, userId, await digest(secret), now() + 14 * 86400] as const;
@@ -154,6 +188,7 @@ export function authRoutes(
       .parse(await c.req.json());
     await verifyRegistrationCheck(c, turnstileToken ?? undefined);
     if (
+      isDirectoryReviewName(username) ||
       await c.env.DB.prepare("SELECT id FROM auth_user WHERE username=?")
         .bind(username)
         .first()
@@ -177,6 +212,9 @@ export function authRoutes(
   });
   app.post("/register/verify", async (c) => {
     const challenge = await consumeChallenge(c, "register");
+    if (isDirectoryReviewName(challenge.username)) {
+      throw new HTTPException(409, { message: "Choose another account name." });
+    }
     const { credential } = await c.req.json();
     const verified = await verifyRegistrationResponse({
       response: credential,
@@ -275,6 +313,7 @@ export function authRoutes(
         .bind(s.sessionId)
         .run();
     deleteCookie(c, sessionCookie, cookies);
+    deleteCookie(c, directoryCookie, cookies);
     return c.json({ ok: true });
   });
   app.get("/sessions", async (c) => {
@@ -299,7 +338,10 @@ export function authRoutes(
     await c.env.DB.prepare("DELETE FROM auth_session WHERE user_id=? AND id=?")
       .bind(s.id, id)
       .run();
-    if (id === s.sessionId) deleteCookie(c, sessionCookie, cookies);
+    if (id === s.sessionId) {
+      deleteCookie(c, sessionCookie, cookies);
+      deleteCookie(c, directoryCookie, cookies);
+    }
     return c.json({ ok: true });
   });
   app.post("/disconnect", async (c) => {
@@ -308,6 +350,9 @@ export function authRoutes(
   });
   app.post("/delete", async (c) => {
     const s = await requireSession(c);
+    if (isDirectoryReviewer(s.id)) {
+      throw new HTTPException(403, { message: "The prepared directory demo account cannot be deleted." });
+    }
     const { confirmation } = await c.req.json();
     if (s.created < now() - 300)
       throw new HTTPException(403, {
