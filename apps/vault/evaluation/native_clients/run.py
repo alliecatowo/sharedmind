@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from sharedmind_vault import banks, database
+from sharedmind_vault.bank_mcp import _client_registration_args
 from sharedmind_vault.ingest import import_file
 from sharedmind_vault.review import compile_and_store, decide
 
@@ -248,10 +249,7 @@ def mcp_arguments(binary, name, endpoint, record):
         "attach",
         str(endpoint),
     ]
-    configure = [str(binary), "mcp", "add", "--scope"]
-    if name == "claude":
-        return [*configure, "local", "--transport", "stdio", SERVER, "--", *attach]
-    return [*configure, "project", "--transport", "stdio", SERVER, *attach]
+    return [str(binary), *_client_registration_args(name, SERVER)[1:], *attach]
 
 
 def guest_ui(profile, root, env, binary):
