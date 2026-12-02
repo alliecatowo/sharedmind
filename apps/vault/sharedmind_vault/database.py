@@ -158,7 +158,7 @@ def open_vault(
             )
         else:
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if app != APPLICATION_ID or version not in (1, 2, SCHEMA_VERSION):
+            if app != APPLICATION_ID or not 1 <= version <= SCHEMA_VERSION:
                 raise VaultError("This file is not a supported SharedMind local vault.")
             if version < SCHEMA_VERSION:
                 if readonly and not allow_legacy:

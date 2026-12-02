@@ -22,7 +22,7 @@ from sharedmind_vault.banks import add_to_bank, create_bank, list_bank_items
 from sharedmind_vault.database import BLOCK, VaultError, export_snapshot, open_vault
 from sharedmind_vault.demo import conversation
 from sharedmind_vault.ingest import import_seekable
-from sharedmind_vault.query import search
+from sharedmind_vault.query import evidence_ref, search
 from sharedmind_vault.recovery import _copy_pages, backup_vault, verify_vault
 from sharedmind_vault.review import candidates, compile_account, decide, select_excerpt
 from sqlcipher3 import dbapi2 as sql
@@ -180,12 +180,15 @@ class RecoveryTests(unittest.TestCase):
 
     def test_verifies_and_copies_older_supported_schema_before_upgrade(self):
         first = self.root / "version-one.smvault"
+        second = self.root / "version-two.smvault"
+        v3_schema = database._SCHEMA.replace(
+            "UNIQUE(account,provider,digest,filename)",
+            "UNIQUE(account,provider,digest)",
+        )
         with closing(sql.connect(str(first))) as db:
             db.set_key(ORIGINAL.encode())
             db.executescript(
-                database._SCHEMA.replace(
-                    ", provider TEXT NOT NULL DEFAULT 'chatgpt'", ""
-                )
+                v3_schema.replace(", provider TEXT NOT NULL DEFAULT 'chatgpt'", "")
                 .replace("account,provider", "account")
                 .replace("v.account,v.provider", "v.account")
             )
@@ -196,11 +199,16 @@ class RecoveryTests(unittest.TestCase):
                 (OWNER, sha256(b"").hexdigest(), "zero-byte.json"),
             )
             db.commit()
-        with open_vault(self.source, ORIGINAL) as db:
+        with (
+            patch.object(database, "_SCHEMA", v3_schema),
+            open_vault(second, ORIGINAL, create=True) as db,
+        ):
+            self.import_zip(db, self.payload)
+            import_seekable(db, io.BytesIO(b""), "zero-byte.json", OWNER)
             db.execute("DROP TABLE review_history")
             db.execute("PRAGMA user_version=2")
 
-        for version, legacy in ((1, first), (2, self.source)):
+        for version, legacy in ((1, first), (2, second)):
             with self.subTest(version=version):
                 previous = legacy.read_bytes()
                 report = self.assert_cli_success(
@@ -228,6 +236,123 @@ class RecoveryTests(unittest.TestCase):
                         version,
                     )
                 self.assertEqual(legacy.read_bytes(), previous)
+
+    def test_verifies_v4_snapshot_identity_keeps_equal_bytes_at_distinct_names(self):
+        source = self.root / "markdown-v4.smvault"
+        schema = database._SCHEMA.replace(
+            "UNIQUE(account,provider,digest)",
+            "UNIQUE(account,provider,digest,filename)",
+        )
+        payload = b"One synthetic note."
+        with (
+            patch.object(database, "SCHEMA_VERSION", 4),
+            patch.object(database, "_SCHEMA", schema),
+        ):
+            with open_vault(source, ORIGINAL, create=True) as db:
+                for ordinal, name in enumerate(("A.md", "B.md"), 1):
+                    db.execute(
+                        "INSERT INTO snapshots(id,account,provider,digest,filename,byte_size) VALUES(?,?,'markdown',?,?,?)",
+                        (
+                            ordinal,
+                            OWNER,
+                            sha256(payload).hexdigest(),
+                            name,
+                            len(payload),
+                        ),
+                    )
+                    db.execute(
+                        "INSERT INTO source_blocks VALUES(?,0,?)", (ordinal, payload)
+                    )
+                report = verify_vault(db, deep=True)
+                self.assertTrue(report["ok"])
+                self.assertEqual(report["counts"]["original_files"], 2)
+            with open_vault(source, ORIGINAL, readonly=True) as db:
+                copied = backup_vault(db, self.backup, REPLACEMENT)
+                self.assertEqual(copied, report)
+        v3_schema = schema.replace(
+            "UNIQUE(account,provider,digest,filename)",
+            "UNIQUE(account,provider,digest)",
+        )
+        with (
+            patch.object(database, "_SCHEMA", v3_schema),
+            patch.object(database, "SCHEMA_VERSION", 4),
+            open_vault(self.root / "partial-v4.smvault", ORIGINAL, create=True) as db,
+        ):
+            # Model an incomplete identity migration with the earlier uniqueness key.
+            self.assertEqual(verify_vault(db)["issues"], {"snapshot_identity_index": 1})
+
+    def test_grounded_batch_ledger_verifies_scoped_refs_and_totals(self):
+        payload = self.make_zip("routine", "Je bois du thé blanc chaque matin.", 0)
+        with open_vault(self.source, ORIGINAL) as db:
+            self.import_zip(db, payload)
+            row = db.execute("""SELECT v.id,n.id AS turn,n.node,n.body,v.digest FROM versions v
+                JOIN nodes n ON n.version=v.id WHERE v.id=2""").fetchone()
+            source = {
+                "start": 0,
+                "end": len(row["body"]),
+                "role": "user",
+                "message_id": row["node"],
+                "ref": evidence_ref(OWNER, row["digest"], row["node"]),
+                "message_sha256": sha256(row["body"].encode()).hexdigest(),
+                "quote_sha256": sha256(row["body"].encode()).hexdigest(),
+            }
+            candidate = (
+                "evidence_"
+                + sha256(
+                    database.encode(["apple-excerpt-v1", source]).encode()
+                ).hexdigest()
+            )
+            progress = {
+                "after": row["turn"],
+                "counts": {"proposed": 1},
+                "complete": True,
+            }
+            batch = {
+                "turns": [
+                    {"ref": source["ref"], "candidate": candidate, "reason": "proposed"}
+                ],
+                "macos": "26.1",
+                "model": "Apple SystemLanguageModel.default",
+            }
+            db.executemany(
+                "INSERT INTO compilations(version,rules,outcome) VALUES(2,?,?)",
+                [
+                    ("apple-excerpt-v1", database.encode(progress)),
+                    (
+                        f"apple-excerpt-v1/batch/{row['turn']:020d}",
+                        database.encode(batch),
+                    ),
+                    (
+                        "future-format-v1",
+                        database.encode({"candidates": ["opaque metadata"]}),
+                    ),
+                ],
+            )
+            db.execute(
+                "INSERT INTO proposals(id,version,rules,kind,quote,source) VALUES (?,2,'apple-excerpt-v1','routine',?,?)",
+                (candidate, row["body"], database.encode(source)),
+            )
+            report = verify_vault(db, deep=True)
+            self.assertTrue(report["ok"], report)
+            self.assertEqual(report["counts"]["proposal_spans"], 3)
+            self.assertEqual(report["counts"]["suggestion_batches"], 1)
+            self.assertEqual(report["counts"]["suggestion_turns"], 1)
+            db.execute(
+                "UPDATE compilations SET outcome=json_set(outcome,'$.turns[0].ref',?) WHERE rules LIKE 'apple-excerpt-v1/batch/%'",
+                (evidence_ref("other", row["digest"], row["node"]),),
+            )
+            db.execute(
+                "UPDATE compilations SET outcome=json_set(outcome,'$.counts.proposed',2) WHERE rules='apple-excerpt-v1'"
+            )
+            issues = verify_vault(db, deep=True)["issues"]
+            self.assertEqual(
+                issues,
+                {
+                    "suggestion_batch": 1,
+                    "suggestion_progress": 1,
+                    "suggestion_turn_ref": 1,
+                },
+            )
 
     def test_refuses_existing_names_symlinks_and_publication_race(self):
         self.backup.write_bytes(b"existing file")

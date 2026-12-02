@@ -8,14 +8,18 @@ import time
 from collections import Counter
 from hashlib import sha256
 from pathlib import Path
+from urllib.parse import unquote
 
 from sqlcipher3 import dbapi2 as sql
 
-from .compiler import OWNER_EXCERPT_VERSION
+from .compiler import OWNER_EXCERPT_VERSION, RULES_VERSION
 from .database import BLOCK, VaultError, encode, open_vault
 from .query import evidence_ref
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
+_MODEL_EXCERPT = "apple-excerpt-v1"
+_BATCH_PREFIX = _MODEL_EXCERPT + "/batch/"
+_BATCH_CURSOR = re.compile(r"[0-9]{20}")
 _REQUIRED_SCHEMA = {
     "table": (
         "snapshots",
@@ -152,14 +156,24 @@ def _source_matches(db, row, candidate):
             and source["ref"] == evidence_ref(row["account"], row["digest"], node)
             and source["message_sha256"] == _hash_text(body)
             and source["quote_sha256"] == _hash_text(quote)
-            and (
-                source["role"] == turn["speaker"]
-                if row["rules"] == OWNER_EXCERPT_VERSION
-                else source["conversation_id"] == f"{row['account']}/{row['digest']}"
-            )
+            and _source_context_matches(row, source, turn["speaker"])
         )
     except (TypeError, KeyError, ValueError, OverflowError):
         return False
+
+
+def _source_context_matches(row, source, speaker):
+    conversation = f"{row['account']}/{row['digest']}"
+    if row["rules"] == RULES_VERSION:
+        return source.get("conversation_id") == conversation
+    if row["rules"] == _MODEL_EXCERPT:
+        return source.get("role") == speaker == "user"
+    if row["rules"] == OWNER_EXCERPT_VERSION:
+        return "role" in source and source["role"] == speaker
+    return (
+        source.get("role", speaker) == speaker
+        and source.get("conversation_id", conversation) == conversation
+    )
 
 
 def _verify_evidence(db, counts, issues):
@@ -173,9 +187,13 @@ def _verify_evidence(db, counts, issues):
         ):
             issues["proposal_source_span"] += 1
 
-    for row in db.execute("""SELECT c.version,c.rules,v.account,v.digest,j.type,j.value
+    for row in db.execute(
+        """SELECT c.version,c.rules,v.account,v.digest,j.type,j.value
         FROM compilations c JOIN versions v ON v.id=c.version,
-            json_each(CASE WHEN json_valid(c.outcome) THEN c.outcome END,'$.candidates') j"""):
+            json_each(CASE WHEN json_valid(c.outcome) THEN c.outcome END,'$.candidates') j
+        WHERE c.rules=?""",
+        (RULES_VERSION,),
+    ):
         counts["compiled_spans"] += 1
         candidate = _json_object(row["value"]) if row["type"] == "object" else {}
         if not _source_matches(db, row, candidate):
@@ -198,9 +216,13 @@ def _verify_evidence(db, counts, issues):
         ):
             issues["compiled_proposal_ledger"] += 1
 
-    for row in db.execute("""SELECT c.version,v.account,v.digest,j.type,j.value
+    for row in db.execute(
+        """SELECT c.version,v.account,v.digest,j.type,j.value
         FROM compilations c JOIN versions v ON v.id=c.version,
-            json_each(CASE WHEN json_valid(c.outcome) THEN c.outcome END,'$.coverage') j"""):
+            json_each(CASE WHEN json_valid(c.outcome) THEN c.outcome END,'$.coverage') j
+        WHERE c.rules=?""",
+        (RULES_VERSION,),
+    ):
         counts["compiled_turns"] += 1
         if row["type"] != "object":
             issues["compiled_turn_sha256"] += 1
@@ -221,6 +243,114 @@ def _verify_evidence(db, counts, issues):
             or item.get("message_sha256") != _hash_text(turn["body"])
         ):
             issues["compiled_turn_sha256"] += 1
+
+
+def _suggestion_turn_id(db, version, report, item):
+    ref = item.get("ref")
+    if not isinstance(ref, str):
+        return None
+    node = unquote(ref.rsplit("/", 1)[-1])
+    if ref != evidence_ref(report["account"], report["digest"], node):
+        return None
+    turn = db.execute(
+        "SELECT id FROM nodes WHERE version=? AND node=?", (version, node)
+    ).fetchone()
+    if turn is None:
+        return None
+    candidate = item.get("candidate")
+    if candidate is not None:
+        if not isinstance(candidate, str) or item.get("reason") not in (
+            "proposed",
+            "already_proposed",
+        ):
+            return None
+        proposal = db.execute(
+            "SELECT rules,source FROM proposals WHERE version=? AND id=?",
+            (version, candidate),
+        ).fetchone()
+        if proposal is None or _json_object(proposal["source"]).get("ref") != ref:
+            return None
+        if item["reason"] == "proposed" and proposal["rules"] != _MODEL_EXCERPT:
+            return None
+    elif item.get("reason") in ("proposed", "already_proposed"):
+        return None
+    return turn["id"]
+
+
+def _verify_suggestions(db, counts, issues):
+    issues["suggestion_batch_without_progress"] = db.execute(
+        """SELECT COUNT(*) FROM compilations batch
+        WHERE batch.rules GLOB ? AND NOT EXISTS (SELECT 1 FROM compilations progress
+            WHERE progress.version=batch.version AND progress.rules=?)""",
+        (_BATCH_PREFIX + "*", _MODEL_EXCERPT),
+    ).fetchone()[0]
+    for report in db.execute(
+        """SELECT c.version,c.outcome,v.account,v.digest
+        FROM compilations c JOIN versions v ON v.id=c.version WHERE c.rules=?""",
+        (_MODEL_EXCERPT,),
+    ):
+        version = report["version"]
+        progress = _json_object(report["outcome"])
+        expected = progress.get("counts")
+        after = progress.get("after")
+        if (
+            not isinstance(expected, dict)
+            or not expected
+            or any(type(value) is not int or value <= 0 for value in expected.values())
+            or type(after) is not int
+            or not 0 < after <= 2**63 - 1
+            or type(progress.get("complete")) is not bool
+        ):
+            issues["suggestion_progress"] += 1
+            continue
+        tally = Counter()
+        previous = 0
+        for batch in db.execute(
+            """SELECT rules,outcome FROM compilations
+            WHERE version=? AND rules GLOB ? ORDER BY rules""",
+            (version, _BATCH_PREFIX + "*"),
+        ):
+            counts["suggestion_batches"] += 1
+            suffix = batch["rules"].removeprefix(_BATCH_PREFIX)
+            turns = _json_object(batch["outcome"]).get("turns")
+            if (
+                not _BATCH_CURSOR.fullmatch(suffix)
+                or not isinstance(turns, list)
+                or not 1 <= len(turns) <= 30
+            ):
+                issues["suggestion_batch"] += 1
+                continue
+            for item in turns:
+                counts["suggestion_turns"] += 1
+                reason = item.get("reason") if isinstance(item, dict) else None
+                node_id = (
+                    _suggestion_turn_id(db, version, report, item)
+                    if isinstance(reason, str)
+                    else None
+                )
+                if (
+                    not isinstance(reason, str)
+                    or reason not in expected
+                    or node_id is None
+                    or previous >= node_id
+                ):
+                    issues["suggestion_turn_ref"] += 1
+                    continue
+                tally[reason] += 1
+                previous = node_id
+            if previous != int(suffix):
+                issues["suggestion_batch"] += 1
+        visited, total = db.execute(
+            "SELECT COUNT(*) FILTER(WHERE id<=?), COUNT(*) FROM nodes WHERE version=?",
+            (after, version),
+        ).fetchone()
+        if (
+            previous != after
+            or tally != expected
+            or tally.total() != visited
+            or progress["complete"] != (visited == total)
+        ):
+            issues["suggestion_progress"] += 1
 
 
 def _verify_banks(db, deep, counts, issues):
@@ -287,19 +417,43 @@ def _verify_ledger(db, deep, counts, issues, version, has_banks):
     issues["compilation_metadata"] = db.execute(
         """SELECT COUNT(*) FROM compilations WHERE
         CASE WHEN NOT json_valid(outcome) THEN 1
+             WHEN json_type(outcome)!='object' THEN 1
              WHEN rules=? THEN json_extract(outcome,'$.method') IS NOT 'owner_selection'
-             ELSE json_extract(outcome,'$.rules_version') IS NOT rules
+             WHEN rules=? THEN json_extract(outcome,'$.rules_version') IS NOT rules
                 OR json_type(outcome,'$.coverage') IS NOT 'array'
                 OR json_type(outcome,'$.candidates') IS NOT 'array'
                 OR json_array_length(outcome,'$.coverage') IS NOT json_extract(outcome,'$.counts.messages')
-                OR json_array_length(outcome,'$.candidates') IS NOT json_extract(outcome,'$.counts.candidates') END""",
-        (OWNER_EXCERPT_VERSION,),
+                OR json_array_length(outcome,'$.candidates') IS NOT json_extract(outcome,'$.counts.candidates')
+             ELSE 0 END""",
+        (OWNER_EXCERPT_VERSION, RULES_VERSION),
     ).fetchone()[0]
     _verify_originals(db, deep, counts, issues)
     if deep:
         _verify_evidence(db, counts, issues)
+        _verify_suggestions(db, counts, issues)
     if has_banks:
         _verify_banks(db, deep, counts, issues)
+
+
+def _snapshot_identity_index(db, version):
+    expected = (
+        ("account", "digest") if version == 1 else ("account", "provider", "digest")
+    )
+    if version >= 4:
+        expected += ("filename",)
+    indexes = db.execute(
+        "SELECT name FROM pragma_index_list('snapshots') WHERE [unique]=1 AND partial=0"
+    )
+    return any(
+        tuple(
+            row[0]
+            for row in db.execute(
+                "SELECT name FROM pragma_index_info(?) ORDER BY seqno", (index[0],)
+            )
+        )
+        == expected
+        for index in indexes
+    )
 
 
 def verify_vault(db, *, deep=False):
@@ -313,6 +467,8 @@ def verify_vault(db, *, deep=False):
                 "compiled_spans": 0,
                 "compiled_turns": 0,
                 "bank_entries_hashed": 0,
+                "suggestion_batches": 0,
+                "suggestion_turns": 0,
             }
         )
     issues = Counter()
@@ -350,6 +506,9 @@ def verify_vault(db, *, deep=False):
         )
         issues["foreign_keys"] = sum(1 for _ in db.execute("PRAGMA foreign_key_check"))
         if not issues["required_schema"]:
+            issues["snapshot_identity_index"] = int(
+                not _snapshot_identity_index(db, version)
+            )
             _verify_ledger(db, deep, counts, issues, version, has_banks)
     except (sql.Error, ValueError, TypeError, OverflowError):
         # Error text can contain schema fragments. Keep it out of the report.
