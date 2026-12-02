@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 from sqlcipher3 import dbapi2 as sql
 
+from .code_transcripts import MAX_INDEX_BYTES as MAX_CODE_INDEX_BYTES
 from .database import BLOCK, SnapshotReader, VaultError, open_vault, write_transaction
 from .ingest import import_seekable
 from .markdown_source import MAX_NOTE_BYTES
@@ -90,12 +91,11 @@ class Upload:
 
 
 def _filename(name, provider=None) -> str:
+    extensions = {"markdown": (".md", ".zip"), "claude-code": (".jsonl",)}
     if (
         not isinstance(name, str)
         or not 1 <= len(name) <= 255
-        or not name.casefold().endswith(
-            (".md", ".zip") if provider == "markdown" else (".json", ".zip")
-        )
+        or not name.casefold().endswith(extensions.get(provider, (".json", ".zip")))
         or "/" in name
         or "\\" in name
         or name in (".", "..")
@@ -106,7 +106,7 @@ def _filename(name, provider=None) -> str:
     ):
         raise RequestProblem(
             400,
-            "Select the chosen source's ZIP, JSON, or Markdown file with a regular filename.",
+            "Select a supported file with a regular filename for the chosen source.",
         )
     return name
 
@@ -382,6 +382,7 @@ class ImportHandler(_Handler):
                         "maxBytes": MAX_BYTES,
                         "maxFiles": MAX_FILES,
                         "markdownMaxNoteBytes": MAX_NOTE_BYTES,
+                        "claudeCodeMaxIndexBytes": MAX_CODE_INDEX_BYTES,
                     },
                 )
             elif path.startswith("/api/status/"):

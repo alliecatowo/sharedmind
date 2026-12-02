@@ -13,7 +13,7 @@ from sqlcipher3 import dbapi2 as sql
 
 BLOCK = 1024 * 1024
 APPLICATION_ID = 0x534D5641
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 _REVIEW_HISTORY = """
 CREATE TABLE review_history (
@@ -46,6 +46,35 @@ SELECT account,provider,conversation,version FROM (
   PARTITION BY v.account,v.provider,v.conversation ORDER BY a.snapshot DESC,a.member DESC,a.ordinal DESC
  ) AS recency FROM appearances a JOIN versions v ON v.id=a.version
 ) WHERE recency=1;
+"""
+_COMPILER_PASS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS compiler_passes (
+  id TEXT PRIMARY KEY, account TEXT NOT NULL, plan_sha256 TEXT NOT NULL,
+  method TEXT NOT NULL, scope TEXT NOT NULL CHECK(scope IN ('selected','account')),
+  state TEXT NOT NULL DEFAULT 'ready' CHECK(state IN ('ready','complete','cancelled')),
+  revision INTEGER NOT NULL DEFAULT 0 CHECK(revision>=0),
+  planned INTEGER NOT NULL CHECK(planned BETWEEN 1 AND 120),
+  conversations INTEGER NOT NULL CHECK(conversations BETWEEN 1 AND 20),
+  failures INTEGER NOT NULL DEFAULT 0 CHECK(failures>=0),
+  last_issue TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS compiler_one_active_pass ON compiler_passes(account) WHERE state='ready';
+CREATE INDEX IF NOT EXISTS compiler_passes_by_account ON compiler_passes(account,updated_at,id);
+CREATE TABLE IF NOT EXISTS compiler_pass_turns (
+  pass TEXT NOT NULL REFERENCES compiler_passes ON DELETE CASCADE,
+  position INTEGER NOT NULL CHECK(position BETWEEN 0 AND 119),
+  node INTEGER REFERENCES nodes ON DELETE SET NULL,
+  reason TEXT, candidate TEXT REFERENCES proposals ON DELETE SET NULL,
+  macos TEXT, PRIMARY KEY(pass,position), UNIQUE(pass,node)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS compiler_pass_turns_by_node ON compiler_pass_turns(node,reason);
+CREATE INDEX IF NOT EXISTS compiler_proposals_by_turn ON proposals(version,json_extract(source,'$.message_id'))
+  WHERE json_valid(source);
+CREATE TRIGGER IF NOT EXISTS compiler_pass_forget_account AFTER DELETE ON snapshots
+  WHEN NOT EXISTS (SELECT 1 FROM snapshots WHERE account=OLD.account)
+BEGIN
+  DELETE FROM compiler_passes WHERE account=OLD.account;
+END;
 """
 
 _SCHEMA = (
@@ -159,6 +188,7 @@ def open_vault(
                 + _SCHEMA
                 + BANK_SCHEMA
                 + _REVIEW_HISTORY
+                + (_COMPILER_PASS_SCHEMA if SCHEMA_VERSION >= 5 else "")
                 + f"\nPRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
             )
         else:
@@ -175,6 +205,7 @@ def open_vault(
                         _upgrade_provider_tables(db)
                     _upgrade_review_history(db)
                     _upgrade_markdown_identity(db)
+                    _upgrade_compiler_passes(db)
         initialized = True
         yield db
     finally:
@@ -189,11 +220,10 @@ def write_transaction(db):
     db.execute("BEGIN IMMEDIATE")
     try:
         yield
+        db.commit()
     except BaseException:
         db.rollback()
         raise
-    else:
-        db.commit()
 
 
 def _upgrade_provider_tables(db):
@@ -324,6 +354,21 @@ def _upgrade_markdown_identity(db):
     finally:
         db.execute("PRAGMA legacy_alter_table=OFF")
         db.execute("PRAGMA foreign_keys=ON")
+
+
+def _upgrade_compiler_passes(db):
+    from sqlite3 import complete_statement
+
+    with write_transaction(db):
+        if db.execute("PRAGMA user_version").fetchone()[0] >= 5:
+            return
+        statement = ""
+        for line in _COMPILER_PASS_SCHEMA.splitlines(keepends=True):
+            statement += line
+            if complete_statement(statement):
+                db.execute(statement)
+                statement = ""
+        db.execute("PRAGMA user_version=5")
 
 
 class SnapshotReader(io.RawIOBase):

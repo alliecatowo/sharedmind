@@ -2,22 +2,68 @@
 
 import argparse
 import json
+import sys
 import tempfile
 from pathlib import Path
 
 from sharedmind_vault import banks, review
 from sharedmind_vault.database import open_vault
+from sharedmind_vault.demo import conversation
 from sharedmind_vault.ingest import import_file
-from sharedmind_vault.query import list_conversations
+from sharedmind_vault.query import evidence_ref, list_conversations
 from sharedmind_vault.viewer import serve
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--review", action="store_true")
+parser.add_argument("--reconciliation", action="store_true")
 args = parser.parse_args()
+
+
+def seed_reconciliation(db, root):
+    account = "Review account"
+    source = root / "reconciliation.json"
+    quote = "For tea, I prefer jasmine."
+    turns = [
+        ("user", "Tea context."),
+        ("user", quote),
+        ("assistant", "Saved for the day."),
+    ]
+    for suffix in ([], [("user", "New tasting event.")]):
+        item = conversation(
+            "import-difference", "Synthetic reconciliation notebook", turns + suffix
+        )
+        for i, node in enumerate(item["mapping"].values(), start=1):
+            node["message"]["create_time"] = f"2023-04-0{i}T23:59:59Z"
+        source.write_text(json.dumps([item]))
+        import_file(db, source, account)
+        if not suffix:
+            digest = db.execute("SELECT digest FROM versions WHERE id=1").fetchone()[0]
+            selection = review.select_excerpt(
+                db, account, evidence_ref(account, digest, "node-2"), 0, len(quote)
+            )
+            review.decide(
+                db,
+                account,
+                selection["id"],
+                "kept",
+                "Tea preference",
+                "Jasmine tea is my preference.",
+            )
+
 
 with tempfile.TemporaryDirectory(prefix="sharedmind-review-test-") as directory:
     root = Path(directory)
     path = root / "synthetic.smvault"
+    if args.reconciliation:
+        with open_vault(path, "synthetic review fixture only", create=True) as db:
+            seed_reconciliation(db, root)
+        serve(
+            path,
+            "synthetic review fixture only",
+            open_browser=False,
+            review=args.review,
+        )
+        sys.exit(0)
     with open_vault(path, "synthetic review fixture only", create=True) as db:
         for account, count in (("Review account", 126), ("Other account", 1)):
             mapping = {}

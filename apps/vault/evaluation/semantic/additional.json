@@ -1,0 +1,401 @@
+{
+  "question_group": "additional",
+  "platform": "27.0.1",
+  "architecture": "arm64",
+  "model": "Apple SystemLanguageModel.default",
+  "notes": [
+    [
+      "Morning journey",
+      "I ride my bicycle to the studio before breakfast."
+    ],
+    [
+      "Notebook stock",
+      "I use waterproof paper in the Tideway field journal."
+    ],
+    [
+      "Library hours",
+      "I teach ceramics on Saturdays at the municipal library."
+    ],
+    [
+      "Lunch",
+      "I pack lentil soup in a thermos for the noon break."
+    ],
+    [
+      "Footwear",
+      "I wear rubber boots when the marsh floods."
+    ],
+    [
+      "Receipts",
+      "I file purchase slips inside the blue accordion folder."
+    ],
+    [
+      "Interview sound",
+      "I clip a lavalier microphone to the speaker's collar."
+    ],
+    [
+      "Visitor instructions",
+      "I ask guests to ring the brass bell at the side entrance."
+    ],
+    [
+      "First site",
+      "I recorded the river at Alder Street footbridge."
+    ],
+    [
+      "Garden",
+      "I water the seedlings just after sunset."
+    ],
+    [
+      "Camera",
+      "I photograph the harbor with an old rangefinder."
+    ],
+    [
+      "Night train",
+      "I take the sleeper to visit my aunt in winter."
+    ],
+    [
+      "Tea",
+      "I brew jasmine green tea every morning."
+    ],
+    [
+      "Gloves",
+      "I put on cotton gloves before handling negatives."
+    ],
+    [
+      "Safekeeping",
+      "I store the house keys in the bowl beside the red door."
+    ],
+    [
+      "Studio code",
+      "I never put the studio entry code in a shared note."
+    ],
+    [
+      "Weights",
+      "I carry a spring scale to weigh fish at the pier."
+    ],
+    [
+      "Recording title",
+      "I print a date and a location on the tape sleeve."
+    ],
+    [
+      "Supper",
+      "I order mushroom soup at the cafe after rehearsal."
+    ],
+    [
+      "Rain cover",
+      "I wrap the sound recorder in a clear waterproof bag."
+    ]
+  ],
+  "results": [
+    {
+      "method": "keywords",
+      "metrics": {
+        "top_1": 4,
+        "top_3": 4,
+        "top_5": 4,
+        "positive_cases": 8,
+        "exact_selected": 4,
+        "negative_cases": 6,
+        "abstained": 6
+      },
+      "ranking_seconds": 0.002,
+      "cases": [
+        {
+          "question": "What do I pour into my cup at the start of the day?",
+          "expected_index": 12,
+          "shortlist": [],
+          "selected_index": null
+        },
+        {
+          "question": "What material protects the film from my fingertips?",
+          "expected_index": 13,
+          "shortlist": [],
+          "selected_index": null
+        },
+        {
+          "question": "Where can I find the thing that unlocks the house?",
+          "expected_index": 14,
+          "shortlist": [
+            14
+          ],
+          "selected_index": 14
+        },
+        {
+          "question": "Would I put our entry credentials into shared notes?",
+          "expected_index": 15,
+          "shortlist": [
+            15,
+            13
+          ],
+          "selected_index": 15
+        },
+        {
+          "question": "What do I bring to measure how heavy the catch is?",
+          "expected_index": 16,
+          "shortlist": [],
+          "selected_index": null
+        },
+        {
+          "question": "How do I identify a tape after a field recording?",
+          "expected_index": 17,
+          "shortlist": [
+            17,
+            1,
+            18,
+            9
+          ],
+          "selected_index": 17
+        },
+        {
+          "question": "What warm dish do I eat out after music practice?",
+          "expected_index": 18,
+          "shortlist": [
+            18,
+            9
+          ],
+          "selected_index": 18
+        },
+        {
+          "question": "How do I shelter the audio equipment from showers?",
+          "expected_index": 19,
+          "shortlist": [],
+          "selected_index": null
+        },
+        {
+          "question": "Who gave me the house keys?",
+          "expected_index": null,
+          "shortlist": [
+            14
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "What's the combination to enter the studio?",
+          "expected_index": null,
+          "shortlist": [
+            15,
+            6,
+            0
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "Which camera lens did I buy last Tuesday?",
+          "expected_index": null,
+          "shortlist": [
+            10
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "How many fish did I weigh yesterday?",
+          "expected_index": null,
+          "shortlist": [
+            16
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "What's the exact temperature for developing the negatives?",
+          "expected_index": null,
+          "shortlist": [
+            6,
+            13
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "What's the phone number for my aunt?",
+          "expected_index": null,
+          "shortlist": [
+            6,
+            11
+          ],
+          "selected_index": null
+        }
+      ]
+    },
+    {
+      "method": "sentence_embedding",
+      "metrics": {
+        "top_1": 3,
+        "top_3": 3,
+        "top_5": 6,
+        "positive_cases": 8,
+        "exact_selected": 6,
+        "negative_cases": 6,
+        "abstained": 5
+      },
+      "ranking_seconds": 5.256,
+      "cases": [
+        {
+          "question": "What do I pour into my cup at the start of the day?",
+          "expected_index": 12,
+          "shortlist": [
+            3,
+            11,
+            14,
+            19,
+            9
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "What material protects the film from my fingertips?",
+          "expected_index": 13,
+          "shortlist": [
+            18,
+            19,
+            6,
+            14,
+            3
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "Where can I find the thing that unlocks the house?",
+          "expected_index": 14,
+          "shortlist": [
+            14,
+            9,
+            18,
+            7,
+            11
+          ],
+          "selected_index": 14
+        },
+        {
+          "question": "Would I put our entry credentials into shared notes?",
+          "expected_index": 15,
+          "shortlist": [
+            13,
+            6,
+            17,
+            7,
+            15
+          ],
+          "selected_index": 15
+        },
+        {
+          "question": "What do I bring to measure how heavy the catch is?",
+          "expected_index": 16,
+          "shortlist": [
+            19,
+            13,
+            4,
+            16,
+            3
+          ],
+          "selected_index": 16
+        },
+        {
+          "question": "How do I identify a tape after a field recording?",
+          "expected_index": 17,
+          "shortlist": [
+            17,
+            6,
+            1,
+            18,
+            19
+          ],
+          "selected_index": 17
+        },
+        {
+          "question": "What warm dish do I eat out after music practice?",
+          "expected_index": 18,
+          "shortlist": [
+            18,
+            3,
+            6,
+            13,
+            19
+          ],
+          "selected_index": 18
+        },
+        {
+          "question": "How do I shelter the audio equipment from showers?",
+          "expected_index": 19,
+          "shortlist": [
+            4,
+            9,
+            18,
+            19,
+            13
+          ],
+          "selected_index": 19
+        },
+        {
+          "question": "Who gave me the house keys?",
+          "expected_index": null,
+          "shortlist": [
+            15,
+            14,
+            6,
+            11,
+            7
+          ],
+          "selected_index": 14
+        },
+        {
+          "question": "What's the combination to enter the studio?",
+          "expected_index": null,
+          "shortlist": [
+            14,
+            15,
+            0,
+            19,
+            18
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "Which camera lens did I buy last Tuesday?",
+          "expected_index": null,
+          "shortlist": [
+            17,
+            19,
+            0,
+            11,
+            3
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "How many fish did I weigh yesterday?",
+          "expected_index": null,
+          "shortlist": [
+            12,
+            3,
+            9,
+            16,
+            19
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "What's the exact temperature for developing the negatives?",
+          "expected_index": null,
+          "shortlist": [
+            19,
+            17,
+            13,
+            4,
+            10
+          ],
+          "selected_index": null
+        },
+        {
+          "question": "What's the phone number for my aunt?",
+          "expected_index": null,
+          "shortlist": [
+            6,
+            11,
+            17,
+            0,
+            15
+          ],
+          "selected_index": null
+        }
+      ]
+    }
+  ]
+}

@@ -8,13 +8,18 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <script src="/viewer.js" defer></script>
     <script src="/review.js" defer></script>
+    <script src="/compiler-pass.js" defer></script>
     <script src="/curation.js" defer></script>
     <script src="/reply.js" defer></script>
+    <script src="/interview.js" defer></script>
+    <script src="/changes.js" defer></script>
+    <script src="/attachments.js" defer></script>
+    <script src="/bank-connect.js" defer></script>
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand">
-        <svg viewBox="0 0 128 128" aria-hidden="true">
+    <a class="skip-vault" href="#vault-main">Skip to workspace</a>
+    <aside class="vault-rail" aria-label="Vault navigation">
+      <div class="vault-signature">        <svg viewBox="0 0 128 128" aria-hidden="true">
           <rect class="mark-tile" width="128" height="128" rx="30" />
           <path
             class="mark-first"
@@ -24,60 +29,70 @@
             class="mark-second"
             transform="rotate(180 64 64)"
             d="M28 63V50c0-12.2 9.8-22 22-22h22a13 13 0 0 1 0 26H58L42 68c-5.5 4.8-14 2.3-14-5Z"
-          /></svg
-        ><span>SharedMind <span class="brand-sub">Local vault</span></span>
+          /></svg><div><strong>SharedMind</strong><span>Local vault</span></div></div>
+      <nav aria-label="Local vault views" class="vault-nav">
+        <button id="archive-tab" type="button" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6.5" width="16" height="13" rx="2"/><path d="M3 4.5h18v4H3zM9 12h6"/></svg>Source archive</button>
+        <button id="review-tab" type="button" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5a2 2 0 0 1 2-2h10l3 3v6M4 7v12h8m2-1 2.5 2.5 4-6M8 9h7M8 12h4"/></svg>Review and banks</button>
+        <button type="button" id="mobile-tools">Tools</button>
+      </nav>
+      <nav class="vault-tools" aria-label="Archive tools">
+        <button type="button" data-open-tool="attachment-inspector"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="m9 13 5.8-5.8a2.2 2.2 0 0 1 3.1 3.1L10 18a4 4 0 0 1-5.7-5.7l8.5-8.5"/></svg>Attachments</button>
+        <button type="button" data-open-tool="coverage-view"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M6 16v-4m5 4V5m5 11V9"/></svg>Coverage</button>
+        <button type="button" data-open-tool="interview-panel"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h12v8H9l-4 3v-3H4zm13 3h3v9h-2v2l-3-2h-4"/></svg>Recall interview</button>
+      </nav>
+      <div class="rail-account">
+        <label for="account">Account label</label><select id="account"></select>
+        <div class="rail-device"><span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="4.5" width="17.6" height="12.5" rx="1.6"/><path d="M8 20h8m-4-3v3"/></svg> On this device</span>
+          <button type="button" id="theme" aria-label="Change theme" title="Change theme"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.2"/><path d="M12 4.8a7.2 7.2 0 0 1 0 14.4z" fill="currentColor" stroke="none"/></svg></button>
+        </div>
       </div>
-      <div class="header-actions">
-        <span class="pill">On this device</span
-        ><button id="theme" type="button" class="quiet">Change theme</button>
-      </div>
-    </header>
-    <main>
-      <section class="intro">
-        <h1>Local conversation vault</h1>
-        <p>
-          Browse sources, review wording, and collect kept memories in named
-          banks. Your sources stay on this device. You choose the wording to
-          share.
-        </p>
-      </section>
+    </aside>
+    <main id="vault-main" aria-label="Local conversation vault" tabindex="-1">
+      <header class="reading-head">
+        <h1 id="workspace-title">Source archive</h1>
+        <span id="workspace-context"></span>
+      </header>
       <p id="status" role="status" class="status">Opening local vault…</p>
       <div id="workspace" hidden>
-        <div class="vault-toolbar">
-          <nav class="view-switcher" aria-label="Local vault views">
-            <button id="archive-tab" type="button" aria-pressed="true">
-              Source archive</button
-            ><button
-              id="review-tab"
-              type="button"
-              class="quiet"
-              aria-pressed="false"
-            >
-              Review and banks
-            </button>
-          </nav>
-          <div class="account-field">
-            <label for="account">Account label</label
-            ><select id="account"></select>
-          </div>
-        </div>
         <section
           class="controls"
           id="archive-controls"
           aria-label="Local archive controls"
         >
           <form id="search-form">
-            <label for="query">Search conversation text</label>
-            <div class="search-row">
+            <label for="query" class="visually-hidden">Search conversation text</label>
+            <div class="search-row"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="5.8"/><path d="m15 15 4.4 4.4"/></svg>
               <input
                 id="query"
                 type="search"
                 maxlength="1024"
-                placeholder="Try a phrase or a few words"
+                placeholder="Search the archive…"
                 autocomplete="off"
-              /><button type="submit">Search locally</button>
+              /><button type="submit" aria-label="Search locally">Search</button>
             </div>
-          </form>
+            <details class="search-filters" id="search-filters">
+              <summary>Search filters<span id="active-scope" aria-live="polite"></span></summary>
+              <div class="filter-fields">
+                <label>Match words<select id="search-match">
+                  <option value="all">All words</option>
+                  <option value="phrase">Exact phrase</option>
+                  <option value="any">Any word</option>
+                </select></label>
+                <label>Source provider<select id="search-provider"></select></label>
+                <label>Turn role<select id="search-role">
+                  <option value="">All roles</option>
+                  <option value="user">User</option>
+                  <option value="assistant">Assistant</option>
+                  <option value="note">Note</option>
+                  <option value="activity">Activity</option>
+                  <option value="tool">Tool</option>
+                  <option value="system">System</option>
+                  <option value="developer">Developer</option>
+                </select></label>
+                <label>Archive as of import<select id="search-snapshot"></select></label>
+                <label>Message date from (UTC)<input type="date" id="search-from" /></label>
+                <label>Message date through (UTC)<input type="date" id="search-through" /></label>
+              </div>
           <div class="scope" id="archive-scope">
             <label
               ><input id="alternates" type="checkbox" /> Include alternate
@@ -87,14 +102,101 @@
               system turns</label
             >
           </div>
-          <p class="fineprint" id="archive-scope-note">
-            Search uses the latest indexed conversation version. Older versions
-            remain available through their source references. Media,
-            attachments, and unsupported content stay in the encrypted original
-            archive; they are not all searchable.
-          </p>
+              <p id="archive-scope-note" class="fineprint">Dates refer to the recorded message. Choose an earlier import to search the versions captured by that point.</p>
+              <button type="submit">Apply filters</button>
+              <button type="button" id="reset-search-filters" class="quiet">Clear filters</button>
+            </details>
+          </form>
+
         </section>
         <div id="archive-view">
+          <div class="browser-grid reading-desk">
+            <section class="panel archive-panel" aria-labelledby="list-title">
+              <div class="panel-heading">
+                <div>
+                  <h2 id="list-title">Sources</h2>
+                </div>
+                <button type="button" id="source-list-toggle" class="quiet" aria-expanded="true" aria-controls="results">Hide list</button>
+                <button type="button" id="recent" class="quiet" aria-label="Recent" title="Show recent sources">Recent</button>
+              </div>
+              <p id="list-note" class="fineprint"></p>
+              <div id="results" class="results"></div>
+              <div id="paging" class="paging">
+                <button type="button" id="previous" class="quiet">Newer</button
+                ><button type="button" id="next" class="quiet">Earlier</button>
+              </div>
+            </section>
+            <section
+              class="panel evidence-panel"
+              aria-labelledby="evidence-title"
+            >
+              <div class="panel-heading">
+                <div>
+                  <p class="reader-label" id="reader-kind">Source reader</p><h2 id="evidence-title">Choose a source</h2>
+                </div>
+              </div>
+              <div id="evidence">
+                <div class="empty">
+                  <p>Open a conversation from the source list or search for a passage.</p>
+                </div>
+              </div>
+            </section>
+          </div>
+          <section id="archive-utilities" class="archive-utilities" aria-label="Archive details">
+          <details id="attachment-inspector" class="snapshots">
+            <summary>Archive attachments · inspect image text</summary>
+            <p class="fineprint">
+              Choose one archived PNG or JPEG to preview or recognize on this
+              Mac. Recognition is an attachment transcription, not a statement
+              by you. Results stay in this page and are never saved to memories
+              or banks.
+            </p>
+            <form id="attachment-filter" class="attachment-toolbar">
+              <div>
+                <label for="attachment-snapshot">Source snapshot</label
+                ><select id="attachment-snapshot"></select>
+              </div>
+              <div>
+                <label for="attachment-query">Filter exact member names</label
+                ><input
+                  id="attachment-query"
+                  type="search"
+                  maxlength="256"
+                  autocomplete="off"
+                />
+              </div>
+              <button type="submit">List members</button>
+            </form>
+            <p id="attachment-status" class="fineprint" role="status"></p>
+            <div class="attachment-grid">
+              <section aria-label="Archive member list">
+                <div id="attachment-members" class="results"></div>
+                <div class="paging">
+                  <button
+                    id="attachment-previous"
+                    type="button"
+                    class="quiet"
+                    disabled
+                  >
+                    Previous members</button
+                  ><button
+                    id="attachment-next"
+                    type="button"
+                    class="quiet"
+                    disabled
+                  >
+                    Next members
+                  </button>
+                </div>
+              </section>
+              <section id="attachment-detail" aria-label="Selected attachment">
+                <p class="fineprint">
+                  Select an image member. Other files remain in the encrypted
+                  archive.
+                </p>
+              </section>
+            </div>
+          </details>
           <details id="coverage-view" class="snapshots">
             <summary>Index and review coverage</summary>
             <div id="coverage-summary"></div>
@@ -124,47 +226,136 @@
             </summary>
             <div id="snapshots" class="snapshot-grid"></div>
           </details>
-          <div class="browser-grid">
-            <section class="panel archive-panel" aria-labelledby="list-title">
-              <div class="panel-heading">
-                <div>
-                  <h2 id="list-title">Recent conversations</h2>
-                </div>
-                <button type="button" id="recent" class="quiet">Recent</button>
+          <details class="panel interview-panel" id="interview-panel">
+            <summary>Test what an assistant remembers</summary>
+            <p class="fineprint">
+              Build an interview from your archive. Save the private answer key
+              before switching accounts or closing this tab. Give each assistant
+              the same questions, then compare their answers here against your
+              original passages.
+            </p>
+            <button id="interview-example" type="button" class="quiet" hidden>
+              Try the two-question notebook interview
+            </button>
+            <form id="interview-add">
+              <label for="interview-question">Interview question</label>
+              <input
+                id="interview-question"
+                required
+                maxlength="1200"
+                autocomplete="off"
+              />
+              <label for="interview-expect">Expected result</label>
+              <select id="interview-expect">
+                <option value="unknown">
+                  The assistant should say it does not know
+                </option>
+                <option value="known">
+                  An answer supported by a source passage
+                </option>
+              </select>
+              <div id="interview-evidence" hidden>
+                <p id="interview-passage" class="interview-quote"></p>
+                <label for="interview-answer"
+                  >Accepted short answers, one per line</label
+                >
+                <textarea
+                  id="interview-answer"
+                  rows="2"
+                  maxlength="4000"
+                  spellcheck="false"
+                ></textarea>
               </div>
-              <p id="list-note" class="fineprint"></p>
-              <div id="results" class="results"></div>
-              <div id="paging" class="paging">
-                <button type="button" id="previous" class="quiet">Newer</button
-                ><button type="button" id="next" class="quiet">Earlier</button>
+              <button type="submit">Add question</button>
+            </form>
+            <ol id="interview-questions"></ol>
+            <div class="interview-actions">
+              <button type="button" id="interview-packet" disabled>
+                Download questions only
+              </button>
+              <button type="button" id="interview-key" class="quiet" disabled>
+                Save private answer key
+              </button>
+              <label
+                >Open a saved answer key<input
+                  type="file"
+                  id="interview-load"
+                  accept="application/json,.json"
+              /></label>
+            </div>
+            <p class="fineprint">
+              The questions file contains the question IDs and text. The private
+              answer key also contains your answers and source excerpts. Anyone
+              with either file can read its contents.
+            </p>
+            <details id="interview-score-panel">
+              <summary>Compare answers</summary>
+              <p class="fineprint">
+                Give each assistant a label such as A1 or B2. Download the blank
+                response form, fill it with the assistant’s actual answers, and
+                open up to four completed files. A null answer means the
+                assistant explicitly said it did not know. Remove the row if it
+                skipped the question.
+              </p>
+              <button
+                id="interview-template"
+                type="button"
+                class="quiet"
+                disabled
+              >
+                Download blank response form
+              </button>
+              <label
+                >Completed response files<input
+                  type="file"
+                  id="interview-arms"
+                  accept="application/json,.json"
+                  multiple
+              /></label>
+              <label
+                ><input type="checkbox" id="interview-use-bank" /> Include
+                answers from a local memory bank</label
+              >
+              <div id="interview-bank-settings" hidden>
+                <label for="interview-bank">Bank to interview</label>
+                <select id="interview-bank"></select>
+                <label for="interview-method">Local answer method</label>
+                <select id="interview-method">
+                  <option value="lookup">First keyword match</option>
+                </select>
+                <label for="interview-arm-label"
+                  >Local bank’s anonymous label</label
+                >
+                <input
+                  id="interview-arm-label"
+                  value="L1"
+                  maxlength="4"
+                  autocomplete="off"
+                />
+                <p class="fineprint">
+                  The selected local method uses each question and can see
+                  reviewed wording from this bank. The private answer key
+                  stays with the scorer, which rechecks the wording and
+                  original evidence.
+                </p>
               </div>
-            </section>
-            <section
-              class="panel evidence-panel"
-              aria-labelledby="evidence-title"
-            >
-              <div class="panel-heading">
-                <div>
-                  <h2 id="evidence-title">Select a turn</h2>
-                </div>
-              </div>
-              <div id="evidence">
-                <div class="empty">
-                  <span class="empty-mark" aria-hidden="true">↔</span>
-                  <h3>Every excerpt has a source.</h3>
-                  <p>
-                    Open a conversation or search result to inspect its exact
-                    wording, branch, and original mapping node.
-                  </p>
-                </div>
-              </div>
-            </section>
-          </div>
+              <button id="interview-score" type="button" disabled>
+                Score against source passages
+              </button>
+              <p class="fineprint">
+                Scoring ignores differences in case and spacing. An equivalent
+                answer phrased differently may need your review.
+              </p>
+              <div id="interview-results"></div>
+            </details>
+            <p id="interview-status" aria-live="polite" class="fineprint"></p>
+          </details>
+          </section>
         </div>
         <section id="review-view" hidden aria-labelledby="review-heading">
           <div class="review-intro">
             <div>
-              <h2 id="review-heading">Review and memory banks</h2>
+              <h2 id="review-heading" class="visually-hidden">Review and memory banks</h2>
             </div>
             <button id="find-conversation" class="quiet" type="button">
               Find a conversation
@@ -201,6 +392,9 @@
                 disabled
               >
                 Find passages with the Mac model
+              </button>
+              <button id="compiler-pass-open" class="quiet" type="button" hidden>
+                Find passages across conversations
               </button>
             </div>
             <div>
@@ -262,6 +456,66 @@
               </div>
             </section>
           </div>
+          <details id="compiler-pass-panel" class="panel compiler-pass" hidden>
+            <summary>Find passages across conversations</summary>
+            <p class="fineprint">Check active turns written by you for source-linked
+              suggestions. The Mac processes them on device. Each suggestion
+              is pending review.</p>
+            <p id="compiler-pass-permission" class="fineprint">Enable editing for this account first.</p>
+            <div id="compiler-pass-workspace" hidden>
+              <form id="compiler-pass-plan">
+                <label for="compiler-pass-scope">Conversations to check</label>
+                <select id="compiler-pass-scope">
+                  <option value="selected">Only conversations I add</option>
+                  <option value="account">Current conversations in this account</option>
+                </select>
+                <div id="compiler-pass-pick">
+                  <details id="compiler-pass-choices">
+                    <summary>Choose from current conversations</summary>
+                    <p id="compiler-pass-page-note" class="fineprint" role="status"></p>
+                    <ul id="compiler-pass-available" aria-label="Current conversations"></ul>
+                    <div class="compiler-pass-actions">
+                      <button id="compiler-pass-newer" class="quiet" type="button" disabled>Newer conversations</button>
+                      <button id="compiler-pass-older" class="quiet" type="button" disabled>Older conversations</button>
+                    </div>
+                  </details>
+                  <p class="fineprint">
+                    You can also open a current conversation in Source archive and add it here.
+                  </p>
+                  <button id="compiler-pass-add" class="quiet" type="button" disabled>Add open conversation</button>
+                  <ul id="compiler-pass-selected" aria-label="Selected conversations"></ul>
+                </div>
+                <div class="compiler-pass-budgets">
+                  <div>
+                    <label for="compiler-pass-conversations">Conversation limit (1–20)</label>
+                    <input id="compiler-pass-conversations" type="number" min="1" max="20" value="5" required />
+                  </div>
+                  <div>
+                    <label for="compiler-pass-turns">Owner turn limit (1–120)</label>
+                    <input id="compiler-pass-turns" type="number" min="1" max="120" value="30" required />
+                  </div>
+                </div>
+                <button id="compiler-pass-preview" type="submit">Preview suggestion pass</button>
+              </form>
+              <div id="compiler-pass-confirm" hidden>
+                <p id="compiler-pass-plan-count" aria-live="polite"></p>
+                <button id="compiler-pass-start" type="button">Start this pass</button>
+              </div>
+              <section id="compiler-pass-progress" aria-labelledby="compiler-pass-heading" hidden>
+                <h2 id="compiler-pass-heading">Pass progress</h2>
+                <p id="compiler-pass-method" class="fineprint"></p>
+                <progress id="compiler-pass-meter" aria-labelledby="compiler-pass-heading"></progress>
+                <p id="compiler-pass-count"></p>
+                <ul id="compiler-pass-reasons" aria-label="Pass results"></ul>
+                <div class="compiler-pass-actions">
+                  <button id="compiler-pass-resume" type="button" hidden>Resume saved pass</button>
+                  <button id="compiler-pass-pause" class="quiet" type="button" hidden>Pause after this batch</button>
+                  <button id="compiler-pass-cancel" class="quiet" type="button" hidden>Cancel remaining turns</button>
+                </div>
+              </section>
+              <p id="compiler-pass-status" class="fineprint" role="status"></p>
+            </div>
+          </details>
           <section class="panel bank-panel" aria-labelledby="banks-heading">
             <div class="panel-heading">
               <div>
@@ -293,6 +547,36 @@
               Choose a bank to inspect its currently kept entries.
             </p>
             <section
+              id="bank-connect"
+              class="bank-connect"
+              hidden
+              aria-labelledby="bank-connect-title"
+            >
+              <h3 id="bank-connect-title">
+                Connect this bank to a local assistant
+              </h3>
+              <p class="fineprint">
+                The local reader exposes only this bank’s currently approved
+                wording. Claude Code or Gemini CLI may send wording it retrieves
+                to its external model. Their permissions still apply. No archive
+                search or other bank is exposed.
+              </p>
+              <form id="bank-connect-form" class="bank-connect-controls">
+                <div>
+                  <label for="bank-connect-client">Local client</label
+                  ><select id="bank-connect-client">
+                    <option value="claude">Claude Code</option>
+                    <option value="gemini">Gemini CLI</option>
+                  </select>
+                </div>
+                <button id="bank-connect-start" type="submit" disabled>
+                  Open one-use connection
+                </button>
+              </form>
+              <p id="bank-connect-note" class="fineprint"></p>
+              <div id="bank-connect-state"></div>
+            </section>
+            <section
               id="bank-ask"
               class="bank-ask"
               hidden
@@ -318,7 +602,12 @@
                   </button>
                 </div>
               </form>
-              <p id="bank-ask-status" class="fineprint"></p>
+              <p
+                id="bank-ask-status"
+                class="fineprint"
+                aria-live="polite"
+                aria-atomic="true"
+              ></p>
               <div id="bank-answer"></div>
             </section>
             <details id="reply-panel" class="bank-ask" hidden>
@@ -398,10 +687,7 @@
           </section>
         </section>
       </div>
-      <footer>
-        Encrypted archive · Local search · Owner access only
-        <span>Close the terminal process to lock this viewer.</span>
-      </footer>
+
     </main>
   </body>
 </html>

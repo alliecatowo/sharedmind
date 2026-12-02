@@ -12,6 +12,14 @@ Observed December 1, 2026. [SharedMind staging](https://sharedmind-staging.allie
 
 [Connect and test a plugin](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [ChatGPT custom MCP permissions](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
 
+## Catalog refresh check, December 2 UTC
+
+At 05:06 UTC, the already-running Codex session exposed 17 SharedMind Staging tools. The registry included `get_my_memories` and `get_shared_memories` but omitted `get_exchange_memories`. A real native `get_profile` call succeeded and identified the dedicated Alder synthetic reviewer. This verifies the existing connection's identity and a read invocation; it does not verify a call to the missing tool.
+
+Plugin Management offered no catalog-refresh action. The supported computer-use inventory reported no browser providers. Selecting the running native ChatGPT app was explicitly denied by the computer-use tool for safety reasons. That boundary was respected: no internal app files or private APIs were inspected, no connection or permissions were changed, and no new exchange, event or request was created.
+
+The rendered app's current tool count, its refresh result, and discovery in a fresh ordinary Chat therefore remain unverified in this attempt. The running Codex registry is a separate observation from a fresh ChatGPT catalog import. Its missing tool does not establish that staging failed to advertise the descriptor, that a UI refresh failed, or that a fresh native invocation would fail. Completing this check requires a supported signed-in ChatGPT browser surface or an owner-observed refresh of the existing private staging connection; no new connection or permission expansion is required for the intended read-only check.
+
 ## Personal Pro compatibility checks
 
 The Work trials used ChatGPT on the web, which runs Work in a managed cloud environment. Ordinary web Chat with the private plugin attached also reported `get_profile` and `get_agent_status` unavailable against the original catalog. The Personal directory separately confirmed the app installation. [Work execution modes](https://learn.chatgpt.com/docs/use-chatgpt#choose-cloud-or-local-work)

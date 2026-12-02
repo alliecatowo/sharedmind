@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from hashlib import sha256
 from pathlib import Path
 
+from .code_transcripts import PROVIDER as CODE_PROVIDER
 from .compiler import (
     OWNER_EXCERPT_VERSION,
     REVIEW_RULES,
@@ -28,6 +29,7 @@ def compile_version(db, account, version):
             active_branch=bool(r["active"]),
             visible=bool(r["visible"]),
             sequence=i,
+            archive_only=data["provider"] == CODE_PROVIDER,
         )
         for i, r in enumerate(data["nodes"])
     )
@@ -170,6 +172,10 @@ def select_excerpt(db, account, ref, start, end, *, quote_sha256=None):
         raise VaultError("Select 1–4,000 Unicode characters from one source turn.")
     with write_transaction(db):
         evidence = read_evidence(db, ref, account_scope=account)
+        if evidence["provider"] == CODE_PROVIDER:
+            raise VaultError(
+                "Claude Code session transcripts are available for source browsing only."
+            )
         current = db.execute(
             "SELECT 1 FROM latest_versions WHERE version=? AND account=?",
             (evidence["version"], account),
@@ -203,29 +209,27 @@ def select_excerpt(db, account, ref, start, end, *, quote_sha256=None):
             "message_sha256": sha256(body.encode()).hexdigest(),
             "quote_sha256": fingerprint,
         }
-        candidate = (
-            "evidence_"
-            + sha256(encode([OWNER_EXCERPT_VERSION, source]).encode()).hexdigest()
-        )
-        db.execute(
-            "INSERT INTO compilations(version,rules,outcome) VALUES(?,?,?) ON CONFLICT(version,rules) DO NOTHING",
-            (
-                evidence["version"],
-                OWNER_EXCERPT_VERSION,
-                encode({"method": "owner_selection"}),
-            ),
-        )
-        added = db.execute(
-            """INSERT INTO proposals(id,version,rules,kind,quote,source)
-            VALUES(?,?,?,'owner_excerpt',?,?) ON CONFLICT(id) DO NOTHING RETURNING id""",
-            (
-                candidate,
-                evidence["version"],
-                OWNER_EXCERPT_VERSION,
-                quote,
-                encode(source),
-            ),
-        ).fetchone()
+        return _store_owner_excerpt(db, evidence["version"], source, quote)
+
+
+def _owner_excerpt_id(source):
+    return (
+        "evidence_"
+        + sha256(encode([OWNER_EXCERPT_VERSION, source]).encode()).hexdigest()
+    )
+
+
+def _store_owner_excerpt(db, version, source, quote):
+    candidate = _owner_excerpt_id(source)
+    db.execute(
+        "INSERT INTO compilations(version,rules,outcome) VALUES(?,?,?) ON CONFLICT(version,rules) DO NOTHING",
+        (version, OWNER_EXCERPT_VERSION, encode({"method": "owner_selection"})),
+    )
+    added = db.execute(
+        """INSERT INTO proposals(id,version,rules,kind,quote,source)
+        VALUES(?,?,?,'owner_excerpt',?,?) ON CONFLICT(id) DO NOTHING RETURNING id""",
+        (candidate, version, OWNER_EXCERPT_VERSION, quote, encode(source)),
+    ).fetchone()
     return {"id": candidate, "added": added is not None, "source": source}
 
 
