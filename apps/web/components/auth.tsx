@@ -10,8 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Header, ErrorBox, errorText } from "@/components/shared";
-import { api, type Profile } from "@/lib/api";
+import { api, useResource, type Profile } from "@/lib/api";
 import { useReturnPath, withReturnPath } from "@/lib/navigation";
+import { chatGptSignInError, startChatGptSignIn, useChatGptSignInResult, type ChatGptSignInStatus } from "@/lib/chatgpt-sign-in";
 type Turnstile = {
   render: (
     el: HTMLElement,
@@ -28,8 +29,12 @@ type Turnstile = {
 export function AuthPage({ register = false }: { register?: boolean }) {
   const next = useReturnPath();
   const [username, setUsername] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"passkey" | "chatgpt" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const chatGpt = useResource<ChatGptSignInStatus>("/auth/chatgpt/status");
+  const chatGptAvailable = chatGpt.data?.available === true;
+  const signInResult = useChatGptSignInResult();
+  const authError = error ?? (busy ? null : chatGptSignInError(signInResult));
   const [key, setKey] = useState<string | null | undefined>(undefined);
   const [token, setToken] = useState<string | null>(null);
   const captcha = useRef<HTMLDivElement>(null);
@@ -85,9 +90,16 @@ export function AuthPage({ register = false }: { register?: boolean }) {
   }, [key]);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    const useChatGpt = (e.nativeEvent as SubmitEvent).submitter?.hasAttribute("data-oai-siwc-button");
+    setBusy(useChatGpt ? "chatgpt" : "passkey");
     setError(null);
     try {
+      if (useChatGpt) {
+        await startChatGptSignIn(register
+          ? { mode: "register", username, turnstileToken: token, next }
+          : { mode: "login", next });
+        return;
+      }
       if (register) {
         const options = await api<
           Parameters<typeof startRegistration>[0]["optionsJSON"]
@@ -118,7 +130,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
         setToken(null);
       }
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
   return (
@@ -139,7 +151,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
           <dl className="auth-facts">
             <div>
               <dt>Sign-in</dt>
-              <dd>A passkey on your device or password manager</dd>
+              <dd>{chatGptAvailable ? "A passkey or your ChatGPT account" : "A passkey on your device or password manager"}</dd>
             </div>
             <div>
               <dt>New notes</dt>
@@ -158,12 +170,16 @@ export function AuthPage({ register = false }: { register?: boolean }) {
             <Fingerprint />
           </div>
           <h2>
-            {register ? "Create your account" : "Sign in with your passkey"}
+            {register ? "Create your account" : chatGptAvailable ? "Sign in to SharedMind" : "Sign in with your passkey"}
           </h2>
           <p>
             {register
-              ? "Choose a username. When you continue, your device or password manager will offer to create and save your first SharedMind passkey."
-              : "Sign in securely with the passkey you created for SharedMind."}
+              ? chatGptAvailable
+                ? "Choose a SharedMind username and a sign-in method."
+                : "Choose a username. When you continue, your device or password manager will offer to create and save your first SharedMind passkey."
+              : chatGptAvailable
+                ? "Use the sign-in method you set up for SharedMind."
+                : "Sign in securely with the passkey you created for SharedMind."}
           </p>
           <form onSubmit={submit} className="form-stack">
             {register && (
@@ -187,30 +203,47 @@ export function AuthPage({ register = false }: { register?: boolean }) {
               </div>
             )}
             {register && key && <div ref={captcha} />}
-            {error && <ErrorBox message={error} />}
+            {authError && <ErrorBox message={authError} />}
             <Button
               type="submit"
               size="lg"
               disabled={
-                busy ||
+                Boolean(busy) ||
                 (register && (key === undefined || Boolean(key && !token)))
               }
             >
-              {busy ? (
+              {busy === "passkey" ? (
                 <LoaderCircle className="animate-spin" />
               ) : (
                 <Fingerprint />
               )}
-              {busy
+              {busy === "passkey"
                 ? "Waiting for your passkey…"
                 : register
                   ? "Create account with passkey"
                   : "Sign in with passkey"}
             </Button>
+            {chatGptAvailable && (
+              <>
+                <Button
+                  type="submit"
+                  data-oai-siwc-button=""
+                  variant="outline"
+                  size="lg"
+                  disabled={Boolean(busy) || (register && (key === undefined || Boolean(key && !token)))}
+                >
+                  {busy === "chatgpt" ? "Opening ChatGPT…" : "Continue with ChatGPT"}
+                </Button>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  SharedMind uses an account identifier for sign-in. See the{" "}
+                  <Link className="underline" href="/privacy/">Privacy Policy</Link>.
+                </p>
+              </>
+            )}
             <p className="text-xs text-muted-foreground leading-relaxed">
               {register ? (
                 <>
-                  Your device or password manager saves your new passkey. By creating an account, you agree to the{" "}
+                  {chatGptAvailable ? "By creating an account, you agree to the " : "Your device or password manager saves your new passkey. By creating an account, you agree to the "}
                   <Link className="underline" href="/terms/">
                     Terms
                   </Link>{" "}
@@ -218,7 +251,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
                   <Link className="underline" href="/privacy/">
                     Privacy Policy
                   </Link>
-                  . Your device may use a fingerprint, face, or screen lock.
+                  . {!chatGptAvailable && "Your device may use a fingerprint, face, or screen lock."}
                 </>
               ) : (
                 "Use your device, password manager, or security key when prompted."

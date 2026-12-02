@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
+import { chatGptSignInError, startChatGptSignIn, useChatGptSignInResult, type ChatGptSignInStatus } from "@/lib/chatgpt-sign-in";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -131,6 +132,70 @@ export function Permissions() {
     </AppShell>
   );
 }
+function ChatGptSignInSettings() {
+  const status = useResource<ChatGptSignInStatus>("/auth/chatgpt/status");
+  const result = useChatGptSignInResult();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!status.data?.available) return null;
+  const message = error ?? chatGptSignInError(result);
+
+  async function update() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (confirming) {
+        await api("/auth/chatgpt/unlink", {});
+        await status.reload();
+        setConfirming(false);
+        toast.success("ChatGPT sign-in removed.");
+      } else {
+        await startChatGptSignIn({ mode: "link" });
+      }
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>ChatGPT website sign-in</CardTitle>
+        <CardDescription>
+          {status.data.linked ? "You can use ChatGPT to sign in to this SharedMind account."
+            : "Add ChatGPT as another way to sign in to this SharedMind account."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {message && <ErrorBox message={message} />}
+        {result === "linked" && status.data.linked && <p role="status">ChatGPT sign-in linked.</p>}
+        {status.data.hasPasskey ? (
+          <>
+            {confirming && <p>Remove ChatGPT sign-in and end the SharedMind browser sessions opened with it?</p>}
+            <p className="text-sm text-muted-foreground">Use a recent passkey sign-in to make this change. <Link className="underline" href="/privacy/">Privacy Policy</Link></p>
+            <div className="flex flex-wrap gap-2">
+              {status.data.linked && !confirming ? (
+                <Button variant="outline" onClick={() => setConfirming(true)}>Remove ChatGPT sign-in</Button>
+              ) : (
+                <Button variant={confirming ? "destructive" : "outline"} disabled={busy} onClick={update}
+                  data-oai-siwc-button={confirming ? undefined : ""}>
+                  {confirming ? "Confirm removal" : "Link ChatGPT sign-in"}
+                </Button>
+              )}
+              {confirming && <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>}
+            </div>
+          </>
+        ) : status.data.linked && (
+          <p className="text-sm text-muted-foreground">This is your account’s sign-in method. To close the account and remove its sign-in, use Delete account below.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function Settings() {
   const router = useRouter();
   const profile = useResource<{ profile: Profile | null }>("/profile");
@@ -169,8 +234,7 @@ export function Settings() {
             <CardHeader>
               <CardTitle>Profile & retention</CardTitle>
               <CardDescription>
-                Your sign-in username and passkey are separate from this public
-                profile.
+                Your account username and sign-in method are separate from this public profile.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -294,6 +358,7 @@ export function Settings() {
           </Card>
         </div>
         <div className="space-y-6">
+          <ChatGptSignInSettings />
           <Card>
             <CardHeader>
               <CardTitle>ChatGPT authorization</CardTitle>
