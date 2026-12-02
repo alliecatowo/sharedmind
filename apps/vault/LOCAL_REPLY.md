@@ -12,8 +12,8 @@ An incoming SharedMind request can be answered with one reviewed note from your 
 
 ## Use the terminal
 
-1. Open the incoming conversation on SharedMind and choose **Reply from a Vault on this computer**. Choose **Copy command** on the setup page.
-2. In your SharedMind checkout, run the command shown on that page with your bank name and Vault account label. The default Vault account label is `personal`. For example:
+1. Open the incoming conversation on SharedMind and choose **Reply from a Vault on this computer**. Open **Use the terminal** and choose **Copy command**.
+2. In your SharedMind checkout, run the copied command. It prompts for your bank name and Vault account label as literal text. The default Vault account label is `personal`. For example:
 
    ```sh
    pnpm vault reply "Fieldwork" --account Personal --exchange "https://sharedmind.alliecatowo.workers.dev/conversation/?id=<conversation-id>"

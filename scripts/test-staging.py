@@ -413,7 +413,14 @@ def check_protocol(a, b, existing_exchange):
         assert [(m["id"], m["text"]) for m in notes[0]] == [(m["id"], m["text"]) for m in notes[1]]
         for host in (a, b):
             host.tool("get_exchange_memories", request)
+        for host in (a, b):
+            headers, error = host.request("/local-reply?exchange=" + previous["id"], expected=(404,))
+            assert headers.get("X-SharedMind-Version") == host.mcp_version
+            assert error["error"]["code"] == "not_found"
+            _, error = host.request("/local-reply/exchange", expected=(401,))
+            assert error["error"]["code"] == "local_grant_required"
         assert a.mcp_version == b.mcp_version
+        print("Verified that the deployed local-reply routes reject a finished exchange and require their own grant.", flush=True)
         print("Verified the existing released exchange from both owners and its scoped attachment listing on Worker " + a.mcp_version, flush=True)
         return
     fixture = json.loads(
