@@ -7,6 +7,7 @@ import {
   BrokerError, defaultPolicy, type policy, type profileInput, type connection, type profile, type invitationSecret,
   type invitation, type status,
 } from './contracts';
+import { reviewBindings, reviewWriteCondition, type PermissionReview } from './permission-review';
 import { agents, type conversationStates } from './schema';
 import { fingerprint, invitationHash, randomInvitationCode } from './crypto';
 import { audit, date, openStates, optionalDate, requireRecord, seconds, type BrokerEnv } from './db';
@@ -150,17 +151,19 @@ export async function listConnections(env: BrokerEnv, userId: string) {
   return rows.results.map(connectionOutput);
 }
 
-export async function updatePolicy(env: BrokerEnv, userId: string, id: string, value: Policy) {
+export async function updatePolicy(env: BrokerEnv, userId: string, id: string, value: Policy, review?: PermissionReview) {
   const now = seconds();
   const change = env.DB.prepare(`
     INSERT INTO connection_policies (connection_id, owner_user_id, food, hobbies, entertainment, other, updated_at)
     SELECT id, ?2, ?3, ?4, ?5, ?6, ?7 FROM connections
     WHERE id = ?1 AND state = 'active' AND ?2 IN (user_a_id, user_b_id)
+      ${review ? 'AND ' + reviewWriteCondition('?2', '?1', 8) : ''}
     ON CONFLICT (connection_id, owner_user_id) DO UPDATE SET
       food = excluded.food, hobbies = excluded.hobbies, entertainment = excluded.entertainment,
       other = excluded.other, updated_at = excluded.updated_at
-  `).bind(id, userId, value.food, value.hobbies, value.entertainment, value.other, now);
+  `).bind(id, userId, value.food, value.hobbies, value.entertainment, value.other, now, ...(review ? reviewBindings(review) : []));
   const [write] = await env.DB.batch([change, audit(env, userId, 'policy.updated', id, now)]);
+  if (review && !write.meta.changes) throw new BrokerError(409, 'review_expired', 'Review the current settings again.');
   const row = await getConnection(env, userId, id);
   if (!write.meta.changes || row.state !== 'active') {
     throw new BrokerError(409, 'connection_revoked', 'This connection has been revoked.');

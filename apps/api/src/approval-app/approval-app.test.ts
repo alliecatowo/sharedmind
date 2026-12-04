@@ -7,6 +7,7 @@ import { getConversation, listApprovals, sendRequest, submitResponse } from '../
 import { saveOutgoingDraft } from '../broker/outgoing-messages';
 import { sqliteBinding } from '../sqlite-test-binding';
 import { resourceServer } from '../mcp';
+import { permissionAppResource } from '../permission-app';
 import type { Env } from '../env';
 import { approvalAppResource, approvalAppTools, callApprovalApp, readApprovalAppResource } from '.';
 
@@ -103,7 +104,7 @@ describe('MCP approval card', () => {
       name: 'synthetic-app-host', version: '1.0.0',
     }, capabilities: {} });
     expect(init).toMatchObject({ capabilities: { resources: {}, tools: {} } });
-    expect(await rpc('resources/list')).toEqual({ resources: [approvalAppResource] });
+    expect(await rpc('resources/list')).toEqual({ resources: [approvalAppResource, permissionAppResource] });
     expect(await rpc('resources/read', { uri: approvalAppResource.uri })).toMatchObject({
       contents: [{ mimeType: 'text/html;profile=mcp-app' }],
     });

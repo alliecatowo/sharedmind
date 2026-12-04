@@ -3,6 +3,7 @@ import { currentAccessTokenCondition } from '../token-ledger';
 import { BrokerError, uid, userText } from './contracts';
 import { decrypt } from './crypto';
 import { audit, optionalDate, requireRecord, seconds, type BrokerEnv } from './db';
+import { reviewBindings, reviewWriteCondition, type PermissionReview } from './permission-review';
 import type { AssistantReadProof } from './memory-access';
 
 export const channelSettingsInput = z.discriminatedUnion('enabled', [
@@ -36,19 +37,24 @@ export async function getChannelSettings(env: BrokerEnv, owner: string, connecti
     maxTurns: row.max_turns ?? 4, expiresAt: optionalDate(row.expires_at) };
 }
 
-export async function setChannelSettings(env: BrokerEnv, owner: string, session: string|undefined, id: string, input: Settings) {
-  if (!session) throw new BrokerError(401, 'authentication_required', 'Sign in to manage unattended messaging.');
-  const scope = `SELECT k.id FROM connections k JOIN auth_session s ON s.id=?3 AND s.user_id=?1 AND s.expires_at>unixepoch()
-    WHERE k.id=?2 AND k.state='active' AND ?1 IN (k.user_a_id,k.user_b_id)`;
+export async function setChannelSettings(env: BrokerEnv, owner: string, authority: string | PermissionReview | undefined, id: string, input: Settings) {
+  if (!authority) throw new BrokerError(401, 'authentication_required', 'Sign in to manage unattended messaging.');
+  const website = typeof authority === 'string';
+  const condition = website
+    ? 'EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?3 AND s.user_id=?1 AND s.expires_at>unixepoch())'
+    : reviewWriteCondition('?1', '?2', 3);
+  const scope = `SELECT k.id FROM connections k WHERE k.id=?2 AND k.state='active'
+    AND ?1 IN (k.user_a_id,k.user_b_id) AND ${condition}`;
+  const bindings = [owner, id, ...(website ? [authority] : reviewBindings(authority))];
   const write = input.enabled
     ? env.DB.prepare(`INSERT INTO unattended_settings (connection_id,owner_id,revision,max_turns,expires_at)
-        SELECT k.id,?1,?4,?5,unixepoch()+?6 FROM (${scope}) k WHERE true
+        SELECT k.id,?1,?${bindings.length + 1},?${bindings.length + 2},unixepoch()+?${bindings.length + 3} FROM (${scope}) k WHERE true
         ON CONFLICT(connection_id,owner_id) DO UPDATE SET revision=excluded.revision,max_turns=excluded.max_turns,expires_at=excluded.expires_at`)
-      .bind(owner, id, session, crypto.randomUUID(), input.maxTurns, input.durationHours === null ? null : input.durationHours * 3600)
-    : env.DB.prepare(`DELETE FROM unattended_settings WHERE owner_id=?1 AND connection_id IN (${scope})`).bind(owner,id,session);
-  const [access] = await env.DB.batch([env.DB.prepare(scope).bind(owner,id,session), write,
+      .bind(...bindings, crypto.randomUUID(), input.maxTurns, input.durationHours === null ? null : input.durationHours * 3600)
+    : env.DB.prepare(`DELETE FROM unattended_settings WHERE owner_id=?1 AND connection_id IN (${scope})`).bind(...bindings);
+  const [access] = await env.DB.batch([env.DB.prepare(scope).bind(...bindings), write,
     audit(env, owner, input.enabled ? 'unattended.enabled' : 'unattended.paused', id, seconds())]);
-  if (!access.results.length) throw new BrokerError(403, 'channel_unavailable', 'This session or connection is no longer active.');
+  if (!access.results.length) throw new BrokerError(403, 'channel_unavailable', 'Review your current connection settings again.');
   return getChannelSettings(env, owner, id);
 }
 

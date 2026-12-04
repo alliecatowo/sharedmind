@@ -1,7 +1,6 @@
-import { timingSafeEqual } from 'node:crypto';
 import { McpError, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { base64Url, fingerprint } from '../broker/crypto';
+import { appProof, proofInput, type AppSubject } from '../mcp-app/proof';
 import { seconds } from '../broker/db';
 import { approveReplyDraft, listReplyDraftReviews } from '../broker/messaging';
 import { confirmOutgoingDraft, listOutgoingDraftReviews } from '../broker/outgoing-messages';
@@ -22,13 +21,7 @@ const proofSchema = z.strictObject({
   expiresAt: z.number().int().positive(),
 });
 type Proof = z.infer<typeof proofSchema>;
-type Subject = {
-  userId: string;
-  clientId: string;
-  generation: string;
-  tokenHash: string;
-  expiresAt?: number;
-};
+const proofs = appProof('SharedMind MCP app approval proof v1', proofSchema);
 type ReviewEnv = Pick<Env, 'DB' | 'CONTENT_KEY' | 'ORIGIN' | 'QUEUE'>;
 type Adapter = {
   list: (env: ReviewEnv, userId: string, oauth: AppReviewAuthority) => Promise<DraftReview[]>;
@@ -50,7 +43,6 @@ const adapters: Record<Proof['kind'], Adapter> = {
 
 const openInput = z.strictObject({});
 const openOutput = z.strictObject({ status: z.enum(['ready', 'empty', 'website']), reviewUrl: z.url(), outgoingReviewUrl: z.url() });
-const approvalInput = z.strictObject({ proof: z.string().max(1024).regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/) });
 const approvalOutput = z.strictObject({ status: z.literal('sent') });
 function descriptor(schema: z.ZodType) {
   return z.toJSONSchema(schema) as Tool['inputSchema'];
@@ -76,7 +68,7 @@ export const approvalAppTools: Tool[] = [
     title: 'Send reviewed SharedMind message',
     description: 'Send displayed wording to the shown SharedMind recipient after the owner explicitly chooses Send on the review card. A current app-private review proof is required.',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    inputSchema: descriptor(approvalInput),
+    inputSchema: descriptor(proofInput),
     outputSchema: descriptor(approvalOutput),
     _meta: {
       ui: { resourceUri: RESOURCE_URI, visibility: ['app'] },
@@ -111,26 +103,7 @@ export function readApprovalAppResource(uri: string, origin: string) {
   };
 }
 
-function sign(secret: string, subject: Subject, body: string) {
-  return fingerprint(secret, [
-    'SharedMind MCP app approval proof v1', subject.userId, subject.clientId, subject.generation, subject.tokenHash, body,
-  ]);
-}
-
-async function makeProof(secret: string, subject: Subject, proof: Proof) {
-  const body = base64Url(new TextEncoder().encode(JSON.stringify(proof)));
-  return body + '.' + await sign(secret, subject, body);
-}
-
-async function checkProof(secret: string, subject: Subject, token: string) {
-  const [body, mac] = token.split('.');
-  const expected = await sign(secret, subject, body);
-  if (!timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
-  const decoded = proofSchema.safeParse(JSON.parse(Buffer.from(body, 'base64url').toString('utf8')));
-  return decoded.success && decoded.data.expiresAt > seconds() ? decoded.data : null;
-}
-
-function currentAccess(env: ReviewEnv, subject: Subject) {
+function currentAccess(env: ReviewEnv, subject: AppSubject) {
   return env.DB.prepare(`SELECT 1 WHERE ${currentAccessTokenCondition('?1', '?2', '?3')}`)
     .bind(subject.userId, subject.generation, subject.tokenHash).first();
 }
@@ -140,7 +113,7 @@ function failure(text: string): CallToolResult {
 }
 
 export async function callApprovalApp(
-  env: ReviewEnv, subject: Subject, name: string, args: unknown, canWrite: boolean,
+  env: ReviewEnv, subject: AppSubject, name: string, args: unknown, canWrite: boolean,
 ): Promise<CallToolResult> {
   const reviewUrl = new URL('/approvals/', env.ORIGIN).href;
   const outgoingReviewUrl = new URL('/compose/', env.ORIGIN).href;
@@ -161,7 +134,7 @@ export async function callApprovalApp(
       const expiry = Math.min(draft.expiresAt, expiresAt);
       return {
         id: draft.id, kind: draft.kind, peer: draft.peer, text: draft.text, expiresAt: expiry,
-        proof: await makeProof(env.CONTENT_KEY, subject, {
+        proof: await proofs.create(env.CONTENT_KEY, subject, {
           kind: draft.kind, id: draft.id, revision: draft.revision, expiresAt: expiry,
         }),
       };
@@ -178,9 +151,9 @@ export async function callApprovalApp(
   }
   if (name !== DECIDE_TOOL) throw new McpError(-32602, 'Unknown tool');
   if (!subject.clientId || !canWrite) return failure('Open a new SharedMind review card to send this draft.');
-  const input = approvalInput.safeParse(args);
+  const input = proofInput.safeParse(args);
   if (!input.success) return failure('A current private review proof is required.');
-  const proof = await checkProof(env.CONTENT_KEY, subject, input.data.proof);
+  const proof = await proofs.verify(env.CONTENT_KEY, subject, input.data.proof);
   const adapter = proof && adapters[proof.kind];
   if (!proof || !adapter) return failure('Open a new SharedMind review card to send this draft.');
   try {

@@ -12,6 +12,7 @@ import { OAuthResourceServer } from "@cloudflare/workers-oauth-provider";
 import { listBrokerTools, executeBrokerTool } from "./broker";
 import { scopes, validateMcpToken, type AuthenticatedPrincipal } from "./oauth";
 import type { Env } from "./env";
+import { callPermissionApp, permissionAppResource, permissionAppTools, readPermissionAppResource } from "./permission-app";
 import { approvalAppResource, approvalAppTools, callApprovalApp, readApprovalAppResource } from "./approval-app";
 import {
   EventListRequestSchema,
@@ -53,7 +54,7 @@ export function resourceServer(env: Env) {
             status: 405,
             headers: { Allow: "POST" },
           });
-        const tools = [...listBrokerTools(), ...approvalAppTools];
+        const tools = [...listBrokerTools(), ...approvalAppTools, ...permissionAppTools];
         const resourceMetadata =
           bindings.ORIGIN + "/.well-known/oauth-protected-resource/mcp";
         const principal = {
@@ -77,10 +78,10 @@ export function resourceServer(env: Env) {
           tools: tools.map(publishedTool),
         }));
         server.setRequestHandler(ListResourcesRequestSchema, async () => ({
-          resources: [approvalAppResource],
+          resources: [approvalAppResource, permissionAppResource],
         }));
         server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) =>
-          readApprovalAppResource(params.uri, bindings.ORIGIN),
+          params.uri === permissionAppResource.uri ? readPermissionAppResource(bindings.ORIGIN) : readApprovalAppResource(params.uri, bindings.ORIGIN),
         );
         server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const tool = tools.find((t) => t.name === request.params.name);
@@ -101,8 +102,9 @@ export function resourceServer(env: Env) {
                 ],
               },
             };
-          if (approvalAppTools.includes(tool)) {
-            return callApprovalApp(bindings, {
+          const appHandler = approvalAppTools.includes(tool) ? callApprovalApp : permissionAppTools.includes(tool) ? callPermissionApp : null;
+          if (appHandler) {
+            return appHandler(bindings, {
               userId: principal.userId,
               generation: principal.grantId,
               tokenHash: principal.tokenHash,
