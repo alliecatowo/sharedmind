@@ -31,7 +31,7 @@ export default function Install() {
       <main className="wrap py-10 md:py-16">
         <div className="max-w-2xl">
           <h1 className="font-serif text-5xl leading-tight tracking-tight md:text-6xl">Install SharedMind</h1>
-          <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">Connect your own account, check whose inbox you can see, then invite someone you know.</p>
+          <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">Use ChatGPT with your SharedMind account, or give another assistant access to a single shared project.</p>
         </div>
         <div className="mt-10 grid items-start gap-8 border-t pt-7 lg:grid-cols-[13rem_minmax(0,42rem)] lg:gap-14">
           <nav aria-label="Installation methods" className="flex flex-wrap gap-x-5 gap-y-3 text-sm lg:sticky lg:top-6 lg:grid">
@@ -63,7 +63,7 @@ export default function Install() {
               <p>The <a className="text-link" href={repository}>SharedMind plugin catalog</a> lets a desktop client or workspace follow new releases. Each person connects their own account.</p>
               <h3 className="font-semibold">On a computer with Codex CLI</h3>
               <CopyText value={installCommands} label="Copy marketplace installation commands" />
-              <p>CLI installation and updates are verified. To check for updates, run <code className="break-words">codex plugin marketplace upgrade sharedmind-marketplace</code>. This release’s hosted OAuth accepts ChatGPT’s callback; use the <a className="text-link" href="#chatgpt">Personal ChatGPT steps above</a> for an authenticated remote session.</p>
+              <p>To check for catalog updates, run <code className="break-words">codex plugin marketplace upgrade sharedmind-marketplace</code>. To read a live project in Codex, <a className="text-link" href="#projects">connect a project key</a>. For your personal inbox and memory banks, <a className="text-link" href="#chatgpt">connect your account in ChatGPT</a>.</p>
               <h3 className="font-semibold">For a ChatGPT workspace admin</h3>
               <p>In <strong>Admin console → Plugins → Add → Import marketplace</strong>, paste the repository URL below. Leave Path empty and use the default branch to receive daily updates. Select Import, review access for SharedMind, and let members authorize their own connections.</p>
               <CopyText value={repository} label="Copy marketplace repository URL" />

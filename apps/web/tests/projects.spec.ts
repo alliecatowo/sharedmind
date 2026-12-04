@@ -415,3 +415,49 @@ test("a permission downgrade closes the personal picker and removes its action",
   await expect(page.getByText(/Viewer access/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Add from my memories" })).toHaveCount(0);
 });
+
+test("a project reader key is shown once and can be revoked from the workspace", async ({ page }) => {
+  await fixture(page, "conflict");
+  const key = "fictional-test-reader-key";
+  const endpoint = "https://example.test/project-mcp";
+  const expiry = "2026-12-11T09:30:00Z";
+  let active = false;
+  await page.route("**/api/projects/harbor/readers", async (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ client: "codex", days: 7 });
+      active = true;
+      return route.fulfill({ status: 201, json: { id: "sample", secret: key, endpoint, expiresAt: expiry } });
+    }
+    return route.fulfill({ json: { readers: active ? [{
+      id: "sample", client: "codex", sponsorHandle: "ada", expiresAt: expiry,
+      lastReadRevision: 4, lastReadAt: date,
+    }] : [] } });
+  });
+  await page.route("**/api/projects/harbor/readers/sample", async (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    active = false;
+    await route.fulfill({ json: { ok: true } });
+  });
+
+  await page.goto("/projects/?id=harbor");
+  const disclosure = page.getByText("Connect another agent", { exact: true });
+  await disclosure.click();
+  await expect(page.getByText("No active keys.")).toBeVisible();
+  await page.getByRole("button", { name: "Create read-only key" }).click();
+  await expect(page.getByText("Save your key now")).toBeVisible();
+  await expect(page.getByText(key)).toHaveCount(0);
+  await page.getByRole("button", { name: "Show key" }).click();
+  await expect(page.getByText(key, { exact: true })).toBeVisible();
+  await disclosure.click();
+  await disclosure.click();
+  await expect(page.getByText("Save your key now")).toHaveCount(0);
+  await expect(page.getByText(key)).toHaveCount(0);
+  await expect(page.getByText(/Last fetched revision 4/)).toBeVisible();
+  await page.getByRole("button", { name: "Revoke", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(active).toBe(true);
+  await page.getByRole("button", { name: "Revoke", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm revocation" }).click();
+  await expect(page.getByText("No active keys.")).toBeVisible();
+  expect(active).toBe(false);
+});
