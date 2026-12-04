@@ -121,7 +121,7 @@ test("public navigation and passkey form fit a 320px screen without outside asse
   await expect(page.getByLabel("Account username")).toBeVisible();
   await expect(
     page.getByRole("button", {
-      name: "Create an account",
+      name: "Create account with passkey",
       exact: true,
     }),
   ).toBeEnabled();

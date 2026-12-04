@@ -414,11 +414,17 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
         )
         assert "events" in init["capabilities"]
         catalog = host.rpc("tools/list")["tools"]
-        assert len(catalog) == 22
+        names = {tool["name"] for tool in catalog}
+        assert len(names) == len(catalog), "Duplicate MCP tool registration"
         proposal = next(t for t in catalog if t["name"] == "propose_response")
         assert not proposal["annotations"]["openWorldHint"] and not proposal["annotations"]["destructiveHint"]
         assert set(proposal["inputSchema"]["properties"]) == {"conversationId", "idempotencyKey", "answer"}
-        assert {"search", "fetch", "post_channel_turn", "review_pending_messages", "get_my_memories", "get_shared_memories", "get_exchange_memories"}.issubset({tool["name"] for tool in catalog})
+        required = {"search", "fetch", "post_channel_turn", "review_pending_messages", "get_my_memories",
+                    "get_shared_memories", "get_exchange_memories", "get_memory_board", "list_memory_banks",
+                    "create_memory_bank", "file_memory", "set_default_memory_bank", "save_memory", "pin_memory",
+                    "review_connection_permissions", "apply_connection_permission", "write_personal_reply",
+                    "send_personal_reply", "create_message_topic", "list_message_topics"}
+        assert required <= names, f"Missing MCP tools: {sorted(required - names)}"
         for tool in catalog:
             check_schema_patterns(tool["inputSchema"])
             check_schema_patterns(tool["outputSchema"])
@@ -429,7 +435,7 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
             assert policy[0]["scopes"] == [scope]
         assert len(host.rpc("events/list")["events"]) == 2
     print(
-        "Two independent probe sessions completed OAuth with S256. They discovered 22 tools and two events.",
+        f"Two independent probe sessions completed OAuth with S256. They discovered {len(catalog)} tools and two events.",
         flush=True,
     )
     if existing_exchange and check_memory_access:
