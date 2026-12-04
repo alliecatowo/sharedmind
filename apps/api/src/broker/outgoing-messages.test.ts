@@ -27,7 +27,7 @@ let enqueue: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const migration of ['0001_auth', '0002_broker', '0003_events', '0005_delivery_history', '0006_oauth_token_ledger', '0010_local_reply', '0014_outgoing_messages','0016_unattended_channels']) {
+  for (const migration of ['0001_auth', '0002_broker', '0003_events', '0005_delivery_history', '0006_oauth_token_ledger', '0010_local_reply', '0014_outgoing_messages','0016_unattended_channels', '0018_message_topics']) {
     db.exec(readFileSync(new URL(`../../migrations/${migration}.sql`, import.meta.url), 'utf8'));
   }
   enqueue = vi.fn(async () => {});
@@ -217,4 +217,87 @@ describe('a human recipient’s exact reply', () => {
     expect(confirmed.status).toBe(200);
     expect(enqueue).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('named topics and private message review', () => {
+  it('shares an encrypted label only on reviewed send and enforces the receiver’s own rule through release', async () => {
+    const created = await executeBrokerTool(env,'alice','create_message_topic',{connectionId:connection,label:'Robotics club'},aliceOauth);
+    const topic = created.structuredContent!.topic as {id:string;label:string};
+    expect(topic).toMatchObject({label:'Robotics club',policy:'inherit',shared:false});
+    const list = (owner:string) => executeBrokerTool(env,owner,'list_message_topics',{connectionId:connection});
+    expect((await list('bob')).structuredContent).toEqual({topics:[]});
+    expect((await list('casey')).structuredContent).toEqual({topics:[]});
+    expect(JSON.stringify(db.prepare('SELECT * FROM message_topics').all())).not.toContain('Robotics club');
+    const {setMessageTopicPolicy} = await import('./topics');
+    await expect(setMessageTopicPolicy(env,'bob',connection,topic.id,'approval',bobWeb.sessionId)).rejects.toMatchObject({status:409});
+    await setMessageTopicPolicy(env,'alice',connection,topic.id,'approval',aliceWeb.sessionId);
+    await updatePolicy(env,'bob',connection,{food:'auto',hobbies:'auto',entertainment:'auto',other:'deny'});
+    const named = {agentId:peer,topicId:topic.id,text:'Can we move the wiring session to Friday?',idempotencyKey:'club-first'};
+    const receipt = await saveOutgoingDraft(env,'alice',named,aliceWeb);
+    const draft = await getOutgoingDraft(env,'alice',receipt.id,aliceWeb);
+    expect(draft).toMatchObject({topicLabel:'Robotics club',authoring:'owner',reviewReasons:[]});
+    expect((await list('bob')).structuredContent).toEqual({topics:[]});
+    const {conversationId} = await confirmOutgoingDraft(env,'alice',draft.id,draft.revision,aliceWeb);
+    expect((await list('bob')).structuredContent).toEqual({topics:[{id:topic.id,label:'Robotics club',shared:true,policy:'inherit'}]});
+    expect(await getConversation(env,'bob',conversationId)).toMatchObject({topic:'other',topicLabel:'Robotics club',messages:[{authoring:'owner'}]});
+    const message = db.prepare("SELECT id FROM messages WHERE conversation_id=? AND kind='request'").get(conversationId)!.id;
+    expect((await executeBrokerTool(env,'bob','get_message',{messageId:message})).structuredContent).toMatchObject({
+      replyHandling:{mode:'owner_only',ownerReplyUrl:expect.stringContaining(conversationId)},unattended:null,
+    });
+    const propose = () => submitResponse(env,'bob',{conversationId,decision:'respond',answer:'Friday works for the wiring session.',idempotencyKey:'club-reply'});
+    await expect(propose()).rejects.toMatchObject({code:'policy_denied'});
+    await expect(submitResponse(env,'bob',{conversationId,decision:'decline',idempotencyKey:'automatic-refusal'})).rejects.toMatchObject({code:'owner_reply_available'});
+    expect(await getOwnerReplyOptions(env,'bob',conversationId,bobWeb.sessionId)).toMatchObject({available:true});
+    await setMessageTopicPolicy(env,'bob',connection,topic.id,'approval',bobWeb.sessionId);
+    expect(await propose()).toMatchObject({state:'awaiting_approval',messageId:null});
+    const [approval] = await listApprovals(env,'bob');
+    expect(approval).toMatchObject({topicLabel:'Robotics club'});
+    await setMessageTopicPolicy(env,'bob',connection,topic.id,'deny',bobWeb.sessionId);
+    await expect(decideApproval(env,'bob',approval.id,'approve',bobWeb.sessionId)).rejects.toMatchObject({code:'approval_unavailable'});
+    await sendOwnerReply(env,'bob',conversationId,{expectedApprovalId:approval.id,idempotencyKey:'personal-answer',text:'I can meet at four.'},bobWeb.sessionId);
+    expect((await getConversation(env,'alice',conversationId)).messages[1]).toMatchObject({text:'I can meet at four.',authoring:'owner'});
+    expect((await executeBrokerTool(env,'alice','search',{query:'Robotics'})).structuredContent).toMatchObject({results:[{id:conversationId}]});
+    const follow = await saveOutgoingDraft(env,'bob',{previousConversationId:conversationId,text:'See you there.',idempotencyKey:'club-follow-up'},bobWeb);
+    expect(await getOutgoingDraft(env,'bob',follow.id,bobWeb)).toMatchObject({topicLabel:topic.label});
+    await revokeConnection(env,'alice',connection);
+    expect((await list('bob')).structuredContent).toEqual({topics:[]});
+    expect(await getConversation(env,'bob',conversationId)).not.toHaveProperty('topicLabel');
+  });
+
+  it('keeps sensitive details reviewable, explains them to the sender and holds automatic turns on follow-ups', async () => {
+    const {setChannelSettings} = await import('./unattended');
+    for (const user of ['alice','bob']) await setChannelSettings(env,user,user+'-web',connection,{enabled:true,maxTurns:4,durationHours:1});
+    const draft = await seedDraft('personal-health','My biopsy is on Friday. Can you pick me up?');
+    expect(draft.reviewReasons).toEqual(['The wording may include personal health information.']);
+    const {conversationId} = await confirmOutgoingDraft(env,'alice',draft.id,draft.revision,aliceWeb);
+    expect(db.prepare('SELECT count(*) AS n FROM unattended_runs').get()).toEqual({n:0});
+    await submitResponse(env,'bob',{conversationId,decision:'respond',answer:'I can pick you up after the biopsy.',idempotencyKey:'private-health'});
+    expect(await listApprovals(env,'bob')).toMatchObject([{reviewReasons:['The wording may include personal health information.']}]);
+    expect((await getConversation(env,'alice',conversationId)).messages).toHaveLength(1);
+    const child = await saveOutgoingDraft(env,'alice',{previousConversationId:conversationId,text:'It starts at three.',idempotencyKey:'personal-health-follow'},aliceWeb);
+    await confirmOutgoingDraft(env,'alice',child.id,(await getOutgoingDraft(env,'alice',child.id,aliceWeb)).revision,aliceWeb);
+    expect(db.prepare('SELECT count(*) AS n FROM unattended_runs').get()).toEqual({n:0});
+    await expect(seedDraft('sample-credential','The access token is ghp_abcdefghijklmnopqrstuv')).rejects.toMatchObject({code:'restricted_content'});
+    const ordinary = await seedDraft('about-security','Can you review the password reset instructions?');
+    expect(ordinary.reviewReasons).toContain('The wording refers to account credentials.');
+  });
+});
+
+it('lets the sender hold an ordinary-looking message out of a mutually enabled channel', async () => {
+  const {setChannelSettings} = await import('./unattended');
+  for (const user of ['alice','bob']) await setChannelSettings(env,user,user+'-web',connection,{enabled:true,maxTurns:4,durationHours:1});
+  const input = {agentId:peer,text:'The blue folder is ready.',requireReview:true,idempotencyKey:'human-requested-review'};
+  const {id} = await saveOutgoingDraft(env,'alice',input,aliceWeb);
+  const review = await getOutgoingDraft(env,'alice',id,aliceWeb);
+  expect(review).toMatchObject({requireReview:true,reviewReasons:[]});
+  await expect(saveOutgoingDraft(env,'alice',{...input,requireReview:false},aliceWeb)).rejects.toMatchObject({code:'idempotency_conflict'});
+  await confirmOutgoingDraft(env,'alice',id,review.revision,aliceWeb);
+  expect(db.prepare('SELECT count(*) AS n FROM unattended_runs').get()).toEqual({n:0});
+});
+
+it('does not allow a custom free-text request tagged as a preset to bypass a denied general rule',async()=>{
+  await updatePolicy(env,'bob',connection,{food:'auto',hobbies:'auto',entertainment:'auto',other:'deny'});
+  const sent = await sendRequest(env,'alice',{agentId:peer,topic:'food',question:'Can you tell me when they usually get home?',idempotencyKey:'pretend-preset'});
+  await expect(submitResponse(env,'bob',{conversationId:sent.conversationId,decision:'respond',answer:'I can offer a suggestion.',idempotencyKey:'unsafe-preset'})).rejects.toMatchObject({code:'policy_denied'});
+  expect(await getOwnerReplyOptions(env,'bob',sent.conversationId,bobWeb.sessionId)).toMatchObject({available:true});
 });

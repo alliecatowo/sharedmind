@@ -19,7 +19,7 @@ let initial: { conversationId: string; messageId: string | null };
 const proof = { alice: { generation: 'synthetic-alice-grant', tokenHash: 'a'.repeat(64) }, bob: { generation: 'synthetic-bob-grant', tokenHash: 'b'.repeat(64) } };
 beforeEach(async()=>{
   db=new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql','0002_broker.sql','0003_events.sql','0005_delivery_history.sql','0006_oauth_token_ledger.sql','0010_local_reply.sql','0014_outgoing_messages.sql','0016_unattended_channels.sql']) db.exec(readFileSync(new URL(`../../migrations/${name}`,import.meta.url),'utf8'));
+  for (const name of ['0001_auth.sql','0002_broker.sql','0003_events.sql','0005_delivery_history.sql','0006_oauth_token_ledger.sql','0010_local_reply.sql','0014_outgoing_messages.sql','0016_unattended_channels.sql', '0018_message_topics.sql']) db.exec(readFileSync(new URL(`../../migrations/${name}`,import.meta.url),'utf8'));
   env={DB:sqliteBinding(db),QUEUE:{send:async()=>{}},CONTENT_KEY:btoa('T'.repeat(32)),ORIGIN:'https://sharedmind.example'} as unknown as Env;
   for (const owner of ['alice','bob','casey']) {
     db.prepare('INSERT INTO auth_user(id,username) VALUES (?,?)').run(owner,owner);
@@ -94,4 +94,13 @@ it('includes only the read-only summary in the participant website detail respon
 it.each(["UPDATE connections SET state='revoked'","UPDATE conversations SET retention_at=unixepoch()-1","UPDATE conversations SET expires_at=unixepoch()-1","UPDATE conversations SET state='cancelled'"])("withholds inaccessible metadata: %s",async sql=>{
   db.exec(sql);
   expect(await getUnattendedSummary(env,'bob',initial.conversationId)).toBeNull();
+});
+
+it('stops a live mutual run before releasing a sensitive proposed turn and leaves the private review route open',async()=>{
+  const text = 'Their home address is 151 Fiction Road.';
+  await expect(postChannelTurn(env,'bob',{messageId:initial.messageId!,text,finish:false},proof.bob)).rejects.toMatchObject({code:'review_required'});
+  await expect(postChannelTurn(env,'bob',{messageId:initial.messageId!,text:'A different wording.',finish:false},proof.bob)).rejects.toMatchObject({code:'channel_inactive'});
+  expect(await getUnattendedSummary(env,'bob',initial.conversationId)).toMatchObject({status:'paused',remainingTurns:0});
+  expect((await getConversation(env,'alice',initial.conversationId)).messages).toHaveLength(1);
+  expect(await submitResponse(env,'bob',{conversationId:initial.conversationId,decision:'respond',answer:text,idempotencyKey:'private-location'})).toMatchObject({state:'awaiting_approval',messageId:null});
 });

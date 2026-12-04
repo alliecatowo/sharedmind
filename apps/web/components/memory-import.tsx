@@ -3,6 +3,8 @@
 import { useId, useRef, useState } from "react";
 import { BookOpen, FileUp, Download, LockKeyhole, Check, LoaderCircle } from "lucide-react";
 import { api } from "@/lib/api";
+import type { MemoryBank } from "@/lib/memories";
+import { BankChoice } from "@/components/bank-choice";
 import fieldNotebook from "../public/fictional-field-notebook.json";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,7 +44,7 @@ const formats: [ImportFormat, string][] = [
 ];
 
 type Destination =
-  | { mode?: "library"; onSaved: () => void }
+  | { mode?: "library"; onSaved: () => void; banks?: MemoryBank[] }
   | { mode: "download"; triggerVariant?: "default" | "outline" };
 
 export function MemoryImport(destination: Destination) {
@@ -50,6 +52,7 @@ export function MemoryImport(destination: Destination) {
   const prefix = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
+  const [bankId, setBankId] = useState("default");
   const [format, setFormat] = useState<ImportFormat>("chatgpt");
   const [confirmedGemini, setConfirmedGemini] = useState(false);
   const [items, setItems] = useState<Review[]>([]);
@@ -171,6 +174,7 @@ export function MemoryImport(destination: Destination) {
           text: item.text.trim(),
           source: item.source,
           idempotencyKey: item.key,
+          ...(bankId === "default" ? {} : { bankId: bankId === "unfiled" ? null : bankId }),
         });
         if (response.deduplicated) duplicates++;
         else saved++;
@@ -450,6 +454,12 @@ export function MemoryImport(destination: Destination) {
                 {selected.length} selected · up to {IMPORT_MAX_SELECTED} per{" "}
                 {localOnly ? "download" : "save"}
               </p>
+              {destination.mode !== "download" && !!destination.banks?.length && <fieldset disabled={busy}>
+                <BankChoice banks={destination.banks} value={bankId} label="Bank for new excerpts" withDefault onChange={id => {
+                  setBankId(id); setReviewed(false);
+                  setItems(previous => previous.map(item => item.saved ? item : { ...item, key: crypto.randomUUID() }));
+                }} />
+              </fieldset>}
               <label className="flex items-start gap-3 text-sm">
                 <input
                   type="checkbox"

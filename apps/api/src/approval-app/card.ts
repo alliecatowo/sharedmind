@@ -1,3 +1,5 @@
+import { cardBridge } from '../mcp-app/card-bridge';
+
 // Kept as one self-contained resource so the sandbox requests no assets.
 export function approvalCard(decideTool: string, websiteOrigin: string) {
   return `<!doctype html>
@@ -33,8 +35,6 @@ a{color:inherit;text-underline-offset:3px}
 </main>
 <script>
 (() => {
-  const protocol = "2026-01-26";
-  const parent = window.parent;
   const decideTool = ${JSON.stringify(decideTool)};
   const websiteOrigin = ${JSON.stringify(websiteOrigin)};
   const list = document.getElementById("items");
@@ -43,24 +43,7 @@ a{color:inherit;text-underline-offset:3px}
   const outgoing = document.getElementById("outgoing");
   const dismissed = new Set();
   const pending = new Map();
-  const requests = new Map();
-  let origin;
-  let bridge = false;
-  let nextId = 2;
   let hydrated = false;
-  function post(payload) { parent.postMessage({ jsonrpc: "2.0", ...payload }, origin && origin !== "null" ? origin : "*"); }
-  function theme(value) {
-    if (value === "dark" || value === "light") document.documentElement.dataset.theme = value;
-  }
-  function request(method, params) {
-    if (!bridge) return Promise.reject(new Error("Bridge unavailable"));
-    const id = nextId++;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { requests.delete(id); reject(new Error("Timed out")); }, 12000);
-      requests.set(id, { resolve, reject, timer });
-      post({ id, method, params });
-    });
-  }
   function dataFrom(result) {
     return result?._meta?.["sharedmind/review"] ?? result?.["sharedmind/review"];
   }
@@ -73,12 +56,6 @@ a{color:inherit;text-underline-offset:3px}
         link.hidden = false;
       }
     } catch { /* keep fallback hidden for invalid details */ }
-  }
-  function call(proof) {
-    const args = { proof };
-    if (bridge) return request("tools/call", { name: decideTool, arguments: args });
-    if (typeof window.openai?.callTool === "function") return window.openai.callTool(decideTool, args);
-    return Promise.reject(new Error("Bridge unavailable"));
   }
   function render(result, summary = result?.structuredContent) {
     const data = dataFrom(result);
@@ -127,7 +104,7 @@ a{color:inherit;text-underline-offset:3px}
         pending.set(item.id, true);
         status.textContent = "Sending the reviewed message…";
         try {
-          const value = await call(item.proof);
+          const value = await callTool(decideTool, { proof: item.proof });
           if (value?.isError || value?.structuredContent?.status !== "sent") throw new Error("Send unconfirmed");
           status.textContent = "Message sent to @" + item.peer.handle + ".";
         } catch {
@@ -147,52 +124,37 @@ a{color:inherit;text-underline-offset:3px}
         status.focus();
       });
       actions.append(send, keep);
-      article.append(title, audience, preview, actions);
+      article.append(title, audience);
+      if (typeof item.topicLabel === "string") {
+        const topic = document.createElement("p");
+        topic.textContent = "Shared topic · " + item.topicLabel;
+        article.append(topic);
+      }
+      const origin = document.createElement("p");
+      origin.textContent = item.kind === "reply" || item.authoring === "assistant_draft" ? "Assistant draft for your approval" :
+        item.authoring === "owner" ? "Written on your account" : "Private draft";
+      article.append(origin,preview);
+      for (const reason of Array.isArray(item.reviewReasons) ? item.reviewReasons : []) {
+        if (typeof reason !== "string") continue;
+        const note = document.createElement("p");
+        note.textContent = reason;
+        article.append(note);
+      }
+      if (item.kind === "outgoing") {
+        const scope = document.createElement("p");
+        scope.textContent = item.topicLabel || item.requireReview || item.reviewReasons?.length ?
+          "Replies to this message require human review." : "Ordinary automatic replies require both people to opt in.";
+        article.append(scope);
+      }
+      article.append(actions);
       list.append(article);
       visible++;
     }
     status.textContent = visible ? "" : "No current drafts on this card.";
   }
-  function legacy() {
-    theme(window.openai?.theme);
-    const metadata = window.openai?.toolResponseMetadata;
-    const result = metadata?.mcp_tool_result ?? metadata?.call_tool_result ?? { _meta: metadata };
-    if (!bridge) render(result, window.openai?.toolOutput);
-  }
+  function onTeardown() { list.replaceChildren(); }
   status.setAttribute("tabindex", "-1");
-  if (parent !== window) {
-    window.addEventListener("message", (event) => {
-      if (event.source !== parent || event.data?.jsonrpc !== "2.0" || (origin !== undefined && event.origin !== origin)) return;
-      const message = event.data;
-      if (message.id === 1 && !bridge && message.result?.protocolVersion === protocol && message.result?.hostCapabilities?.serverTools) {
-        origin = event.origin;
-        bridge = true;
-        theme(message.result.hostContext?.theme);
-        post({ method: "ui/notifications/initialized" });
-      } else if (bridge && message.method === "ui/notifications/tool-result") {
-        render(message.params);
-      } else if (bridge && message.method === "ui/notifications/host-context-changed") {
-        theme(message.params?.theme);
-      } else if (bridge && message.method === "ui/resource-teardown") {
-        list.replaceChildren();
-        if (message.id !== undefined) post({ id: message.id, result: {} });
-      } else if (bridge && requests.has(message.id)) {
-        const receiver = requests.get(message.id);
-        requests.delete(message.id);
-        clearTimeout(receiver.timer);
-        if (message.error) receiver.reject(new Error("Call failed"));
-        else receiver.resolve(message.result);
-      }
-    });
-    post({ id: 1, method: "ui/initialize", params: {
-      protocolVersion: protocol, appInfo: { name: "SharedMind review", version: "1.0.0" }, appCapabilities: {},
-    } });
-    window.addEventListener("openai:set_globals", legacy, { passive: true });
-    legacy();
-    new ResizeObserver(() => {
-      if (bridge) post({ method: "ui/notifications/size-changed", params: { height: document.body.scrollHeight } });
-    }).observe(document.body);
-  }
+  ${cardBridge}
   for (const link of [website, outgoing]) link.addEventListener("click", (event) => {
     if (event.isTrusted && typeof window.openai?.openExternal === "function") {
       event.preventDefault();

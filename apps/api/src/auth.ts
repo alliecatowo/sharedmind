@@ -102,7 +102,7 @@ export async function issueSession(c: C, userId: string, identity?: ChatGptSessi
       c.env.DB.prepare(`INSERT INTO auth_chatgpt_session(session_id,issuer,client_id,subject_hash)
         SELECT ?,?,?,? WHERE changes()=1`).bind(id, ...proof),
     ]);
-    if (!saved?.meta.changes) throw new HTTPException(401, { message: "This ChatGPT sign-in was removed." });
+    if (!saved?.meta.changes) throw new HTTPException(401, { message: "This sign-in method was removed." });
   } else {
     await c.env.DB.prepare("INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)")
       .bind(...credentials).run();

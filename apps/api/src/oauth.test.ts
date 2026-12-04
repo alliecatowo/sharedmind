@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
@@ -30,6 +30,7 @@ const {
   serveTokenEndpoint,
   validateMcpToken,
 } = await import("./oauth");
+const { resourceServer } = await import("./mcp");
 const { consistentGrantStore } = await import("./oauth-grant-store");
 hooks.deregister();
 
@@ -147,6 +148,7 @@ async function approve(
   owner: ClientInfo,
   generation = userId + "-generation",
   bindings = env,
+  grantedScopes: string[] = scopes,
 ): Promise<PreparedAuthorization> {
   db.prepare(
     "INSERT OR IGNORE INTO auth_user (id, username) VALUES (?, ?)",
@@ -158,7 +160,7 @@ async function approve(
     .getOAuthApi(bindings)
     .completeAuthorization({
       userId,
-      scope: scopes,
+      scope: grantedScopes,
       props: { userId, generation },
       metadata: { generation },
       request: {
@@ -166,7 +168,7 @@ async function approve(
         redirectUri,
         resource,
         responseType: "code",
-        scope: scopes,
+        scope: grantedScopes,
         state: "",
         codeChallenge: challenge,
         codeChallengeMethod: "S256",
@@ -603,7 +605,7 @@ describe("directory reviewer authentication boundary", () => {
 
   beforeEach(async () => {
     for (const migration of ["0002_broker.sql", "0003_events.sql", "0010_local_reply.sql",
-      "0013_chatgpt_sign_in.sql", "0016_unattended_channels.sql", "0017_directory_review.sql"]) {
+      "0013_chatgpt_sign_in.sql", "0014_outgoing_messages.sql", "0016_unattended_channels.sql", "0018_message_topics.sql", "0017_directory_review.sql"]) {
       db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), "utf8"));
     }
     Object.assign(env, {
@@ -876,5 +878,102 @@ describe("directory reviewer authentication boundary", () => {
     expect((await tokenRequest({ grant_type: "refresh_token", refresh_token: refresh })).status).toBe(400);
     expect((await login()).status).toBe(401);
     expect((await login(alice, env.DIRECTORY_REVIEW_PASSWORD_A)).status).toBe(303);
+  });
+});
+
+describe("OAuth-backed MCP connection permissions", () => {
+  it("serves a permission card and applies its reviewed decision for the exact token", async () => {
+    const migrations = new URL("../migrations/",import.meta.url);
+    const existing = ["0001_auth.sql","0006_oauth_token_ledger.sql","0007_oauth_grant_state.sql"];
+    for (const migration of readdirSync(migrations).filter(file => file.endsWith(".sql") && !existing.includes(file)).sort()) {
+      db.exec(readFileSync(new URL(migration,migrations),"utf8"));
+    }
+    const app = await client();
+    const token = (await exchange(await approve("alice", app))).access_token;
+    const connectionId = crypto.randomUUID();
+    for (const user of ["alice","juniper"]) {
+      db.prepare("INSERT OR IGNORE INTO auth_user (id,username) VALUES (?,?)").run(user,user);
+      db.prepare("INSERT INTO agents (user_id,id,handle,display_name,created_at) VALUES (?,?,?,?,unixepoch())").run(user,crypto.randomUUID(),user,user);
+    }
+    db.prepare("INSERT INTO connections(id,user_a_id,user_b_id,state,created_at) VALUES (?,'alice','juniper','active',unixepoch())").run(connectionId);
+    function rpc(method: string, params: object, bearer = token) {
+      return resourceServer(env).fetch(new Request(resource, {
+        method: "POST", headers: { Authorization:"Bearer " + bearer,"Content-Type":"application/json",Accept:"application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc:"2.0",id:1,method,params }),
+      }), env, ctx);
+    }
+    const open = { name:"review_connection_permissions", arguments:{ connectionId, change:{ kind:"general", mode:"approval" } } };
+    expect((await rpc("tools/call",open,"invalid-token")).status).toBe(401);
+    const { result: catalog } = await (await rpc("tools/list",{})).json<{ result: {tools: unknown[]} }>();
+    expect(catalog.tools).toContainEqual(expect.objectContaining({
+      name:"apply_connection_permission", securitySchemes:[{type:"oauth2",scopes:["sharedmind:write"]}],
+      _meta:expect.objectContaining({ui:expect.objectContaining({visibility:["app"]})}),
+    }));
+    const {result: prepared} = await (await rpc("tools/call",open)).json<{
+      result:{content:unknown; structuredContent:unknown; _meta:{"sharedmind/permissions":{proof:string;proposed:string}}}
+    }>();
+    const {proof,proposed} = prepared._meta["sharedmind/permissions"];
+    expect(proposed).toContain("Review each reply");
+    expect(JSON.stringify([prepared.content,prepared.structuredContent])).not.toContain(proof);
+    expect(db.prepare("SELECT other FROM connection_policies WHERE connection_id=?").get(connectionId)).toBeUndefined();
+    // A fresh save offers a private card only to the initiating host. Reading by ID still requires a grant.
+    const saveNote = {name:"save_memory",arguments:{title:"Project rehearsal",text:"I play the viola.",idempotencyKey:"card-transport-key"}};
+    const {result: saved} = await (await rpc("tools/call",saveNote)).json<{
+      result:{content:unknown; structuredContent:{id:string;deduplicated:boolean}; _meta:{"sharedmind/memory-access":{
+        text:string;readers:Array<{recipient:{id:string}|null;proof:string}>
+      }}}
+    }>();
+    expect(saved.structuredContent.deduplicated).toBe(false);
+    const access = saved._meta["sharedmind/memory-access"];
+    expect(access.text).toBe(saveNote.arguments.text);
+    const allow = access.readers.find(row => row.recipient === null)!.proof;
+    expect(JSON.stringify([saved.content,saved.structuredContent])).not.toMatch(/viola|proof|juniper/);
+    const inspect = {name:"review_memory_access",arguments:{memoryId:saved.structuredContent.id}};
+    expect(await (await rpc("tools/call",inspect)).json()).toMatchObject({result:{isError:true}});
+    expect(await (await rpc("tools/call",{name:"apply_memory_access",arguments:{proof:allow}})).json()).toMatchObject({result:{structuredContent:{status:"applied"}}});
+    expect(await (await rpc("tools/call",inspect)).json()).toMatchObject({result:{structuredContent:{status:"ready"}}});
+    const {result: retry} = await (await rpc("tools/call",saveNote)).json<{result:{_meta?:unknown;structuredContent:{deduplicated:boolean}}}>();
+    expect(retry.structuredContent.deduplicated).toBe(true);
+    expect(retry._meta).toBeUndefined();
+    const apply = { name:"apply_connection_permission",arguments:{proof} };
+    const reader = await exchange(await approve("alice",await client(),"alice-generation",env,["sharedmind:read"]));
+    expect(await (await rpc("tools/call",open,reader.access_token)).json()).toMatchObject({result:{_meta:{"sharedmind/permissions":{editable:false,proof:null}}}});
+    expect(await (await rpc("tools/call",apply,reader.access_token)).json()).toMatchObject({result:{isError:true,_meta:{"mcp/www_authenticate":[expect.stringContaining("sharedmind:write")]}}});
+    expect(await (await rpc("tools/call",apply)).json()).toMatchObject({result:{structuredContent:{status:"applied",connectionId}}});
+    expect(db.prepare("SELECT other FROM connection_policies WHERE connection_id=? AND owner_user_id='alice'").get(connectionId)).toMatchObject({other:"approval"});
+    expect(await (await rpc("tools/call",apply)).json()).toMatchObject({result:{isError:true}});
+    expect(db.prepare("SELECT COUNT(*) AS n FROM broker_audit WHERE action='policy.updated'").get()?.n).toBe(1);
+    // Alice chooses owner-only replies; the real MCP path can still deliver her own exact words.
+    const { sendRequest,getConversation } = await import("./broker/messaging");
+    const { getProfile,updatePolicy,getConnection } = await import("./broker/account");
+    const current = await getConnection(env,"alice",connectionId);
+    await updatePolicy(env,"alice",connectionId,{...current.policy,other:"deny"});
+    env.QUEUE = { send:async()=>{} } as unknown as Env["QUEUE"];
+    const incoming = await sendRequest(env,"juniper",{agentId:(await getProfile(env,"alice"))!.agentId,topic:"other",
+      question:"Can you bring the notebook?",idempotencyKey:"personal-reply-test"});
+    async function replyAction(name: string,args: object) {
+      const response=await rpc("tools/call",{name,arguments:args});
+      const {result}=await response.json<{result:{isError?:boolean;structuredContent:{status:string};_meta?:{"sharedmind/personal-reply":{proof:string;text:string;reasons:string[]}}}}>();
+      return result;
+    }
+    const preset = await sendRequest(env,"juniper",{agentId:(await getProfile(env,"alice"))!.agentId,topic:"food",
+      idempotencyKey:"personal-reply-legacy-preset"});
+    expect((await replyAction("write_personal_reply",{conversationId:preset.conversationId})).structuredContent.status).toBe("ready");
+    const editor = await replyAction("write_personal_reply",{conversationId:incoming.conversationId});
+    expect(editor.structuredContent.status).toBe("ready");
+    const editorProof = editor._meta!["sharedmind/personal-reply"].proof;
+    const text = "Yes, I can bring my notebook.";
+    expect((await replyAction("send_personal_reply",{action:"send",proof:editorProof,text})).isError).toBe(true);
+    const preview = await replyAction("send_personal_reply",{action:"review",proof:editorProof,text});
+    expect(preview.structuredContent).toEqual({status:"review"});
+    const reviewed = preview._meta!["sharedmind/personal-reply"];
+    expect(reviewed.text).toBe(text);
+    expect((await getConversation(env,"juniper",incoming.conversationId)).messages).toHaveLength(1);
+    expect((await replyAction("send_personal_reply",{action:"send",proof:reviewed.proof,text:"Different wording"})).isError).toBe(true);
+    expect((await replyAction("send_personal_reply",{action:"send",proof:reviewed.proof,text})).structuredContent).toEqual({status:"sent"});
+    expect((await getConversation(env,"juniper",incoming.conversationId)).messages.map(m=>m.text)).toEqual(["Can you bring the notebook?",text]);
+    expect((await getConnection(env,"alice",connectionId)).policy.other).toBe("deny");
+    expect((await revoke(app.clientId,token,"access_token")).ok).toBe(true);
+    expect((await rpc("tools/call",open)).status).toBe(401);
   });
 });

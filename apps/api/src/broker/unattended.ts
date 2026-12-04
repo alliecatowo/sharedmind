@@ -1,8 +1,10 @@
+import { containsRestrictedMessage, messageReviewReasons } from '../../../../shared/message-review';
 import { z } from 'zod';
 import { currentAccessTokenCondition } from '../token-ledger';
 import { BrokerError, uid, userText } from './contracts';
 import { decrypt } from './crypto';
 import { audit, optionalDate, requireRecord, seconds, type BrokerEnv } from './db';
+import { reviewBindings, reviewWriteCondition, type PermissionReview } from './permission-review';
 import type { AssistantReadProof } from './memory-access';
 
 export const channelSettingsInput = z.discriminatedUnion('enabled', [
@@ -36,19 +38,24 @@ export async function getChannelSettings(env: BrokerEnv, owner: string, connecti
     maxTurns: row.max_turns ?? 4, expiresAt: optionalDate(row.expires_at) };
 }
 
-export async function setChannelSettings(env: BrokerEnv, owner: string, session: string|undefined, id: string, input: Settings) {
-  if (!session) throw new BrokerError(401, 'authentication_required', 'Sign in to manage unattended messaging.');
-  const scope = `SELECT k.id FROM connections k JOIN auth_session s ON s.id=?3 AND s.user_id=?1 AND s.expires_at>unixepoch()
-    WHERE k.id=?2 AND k.state='active' AND ?1 IN (k.user_a_id,k.user_b_id)`;
+export async function setChannelSettings(env: BrokerEnv, owner: string, authority: string | PermissionReview | undefined, id: string, input: Settings) {
+  if (!authority) throw new BrokerError(401, 'authentication_required', 'Sign in to manage unattended messaging.');
+  const website = typeof authority === 'string';
+  const condition = website
+    ? 'EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?3 AND s.user_id=?1 AND s.expires_at>unixepoch())'
+    : reviewWriteCondition('?1', '?2', 3);
+  const scope = `SELECT k.id FROM connections k WHERE k.id=?2 AND k.state='active'
+    AND ?1 IN (k.user_a_id,k.user_b_id) AND ${condition}`;
+  const bindings = [owner, id, ...(website ? [authority] : reviewBindings(authority))];
   const write = input.enabled
     ? env.DB.prepare(`INSERT INTO unattended_settings (connection_id,owner_id,revision,max_turns,expires_at)
-        SELECT k.id,?1,?4,?5,unixepoch()+?6 FROM (${scope}) k WHERE true
+        SELECT k.id,?1,?${bindings.length + 1},?${bindings.length + 2},unixepoch()+?${bindings.length + 3} FROM (${scope}) k WHERE true
         ON CONFLICT(connection_id,owner_id) DO UPDATE SET revision=excluded.revision,max_turns=excluded.max_turns,expires_at=excluded.expires_at`)
-      .bind(owner, id, session, crypto.randomUUID(), input.maxTurns, input.durationHours === null ? null : input.durationHours * 3600)
-    : env.DB.prepare(`DELETE FROM unattended_settings WHERE owner_id=?1 AND connection_id IN (${scope})`).bind(owner,id,session);
-  const [access] = await env.DB.batch([env.DB.prepare(scope).bind(owner,id,session), write,
+      .bind(...bindings, crypto.randomUUID(), input.maxTurns, input.durationHours === null ? null : input.durationHours * 3600)
+    : env.DB.prepare(`DELETE FROM unattended_settings WHERE owner_id=?1 AND connection_id IN (${scope})`).bind(...bindings);
+  const [access] = await env.DB.batch([env.DB.prepare(scope).bind(...bindings), write,
     audit(env, owner, input.enabled ? 'unattended.enabled' : 'unattended.paused', id, seconds())]);
-  if (!access.results.length) throw new BrokerError(403, 'channel_unavailable', 'This session or connection is no longer active.');
+  if (!access.results.length) throw new BrokerError(403, 'channel_unavailable', 'Review your current connection settings again.');
   return getChannelSettings(env, owner, id);
 }
 
@@ -57,7 +64,7 @@ export function startUnattendedRunStatements(env: BrokerEnv, conversationId: str
     SELECT c.id,k.id,a.revision,b.revision,min(a.max_turns,b.max_turns),min(coalesce(a.expires_at,c.expires_at),coalesce(b.expires_at,c.expires_at),c.retention_at,c.expires_at)
     FROM conversations c JOIN messages m ON m.conversation_id=c.id JOIN connections k ON k.id=c.connection_id
     ${settingJoins}
-    WHERE c.id=?1 AND m.id=?2 AND m.kind='request' AND c.request_format='custom' AND k.state='active'
+    WHERE c.id=?1 AND m.id=?2 AND m.kind='request' AND c.request_format='custom' AND c.review_only=0 AND k.state='active'
       AND a.revision IS NOT NULL AND b.revision IS NOT NULL`).bind(conversationId,messageId),
   env.DB.prepare('INSERT INTO unattended_steps (run_id,seq,message_id,finished) SELECT id,0,?,0 FROM unattended_runs WHERE id=?')
     .bind(messageId,conversationId)];
@@ -67,7 +74,7 @@ const participant = `FROM unattended_steps p JOIN unattended_runs r ON r.id=p.ru
   JOIN messages m ON m.id=p.message_id JOIN conversations c ON c.id=m.conversation_id
   JOIN connections k ON k.id=r.connection_id ${settingJoins}
   WHERE p.message_id=?1 AND ?2 IN (k.user_a_id,k.user_b_id) AND k.state='active' AND c.retention_at>unixepoch()`;
-const currentTurn = `p.finished=0 AND p.seq<r.max_turns AND r.expires_at>unixepoch()
+const currentTurn = `r.paused_for_review=0 AND p.finished=0 AND p.seq<r.max_turns AND r.expires_at>unixepoch()
   AND r.revision_a=a.revision AND r.revision_b=b.revision AND m.sender_user_id<>?2
   AND p.seq=(SELECT max(last.seq) FROM unattended_steps last WHERE last.run_id=r.id)
   AND NOT EXISTS (SELECT 1 FROM unattended_steps h JOIN messages hm ON hm.id=h.message_id
@@ -96,12 +103,17 @@ export async function getChannelContext(env: BrokerEnv, owner: string, id: strin
     })));
   }
   const live = state.can_reply ? await channelState(env,owner,id) : state;
-  const canReply = !!live?.can_reply;
+  const canReply = !!live?.can_reply && !transcript.some(({text}) => containsRestrictedMessage(text) || messageReviewReasons(text).length);
   return { canReply, remainingTurns: canReply ? state.max_turns-state.seq : 0,
     expiresAt: new Date(state.expires_at*1000).toISOString(), transcript: canReply ? transcript : [] };
 }
 
 export type ChannelTurn = { parentId: string; finish: boolean; owner: string; oauth: AssistantReadProof };
+
+export async function stopChannelForReview(env: BrokerEnv, turn: ChannelTurn) {
+  await env.DB.prepare(`UPDATE unattended_runs SET paused_for_review=1 WHERE id IN (SELECT r.id ${participant} AND ${currentTurn} AND ${currentAccessTokenCondition('?2','?3','?4')})`)
+    .bind(turn.parentId,turn.owner,turn.oauth.generation,turn.oauth.tokenHash).run();
+}
 
 // This statement shares the transaction with the encrypted message and its outbox row.
 // A consent change, stale parent or revoked token invalidates the entire transaction.

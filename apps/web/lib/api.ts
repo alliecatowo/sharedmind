@@ -139,6 +139,7 @@ export type Conversation = {
   state: string;
   direction: string;
   topic: string;
+  topicLabel?: string;
   peer: { agentId: string; handle: string; displayName: string };
   createdAt: string;
   updatedAt: string;
@@ -146,6 +147,7 @@ export type Conversation = {
   messages?: {
     id: string;
     kind: string;
+    authoring?: "owner"|"assistant_draft"|"automatic"|"reviewed";
     text: string;
     senderUserId: string;
     createdAt: string;
@@ -156,7 +158,9 @@ export type Approval = {
   id: string;
   conversationId: string;
   topic: string;
+  topicLabel?: string;
   proposedText: string;
+  reviewReasons?: string[];
   createdAt: string;
   expiresAt: string;
 };

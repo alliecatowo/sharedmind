@@ -34,7 +34,7 @@ let connectionId: string;
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0010_local_reply.sql', '0006_oauth_token_ledger.sql', '0014_outgoing_messages.sql', '0016_unattended_channels.sql']) {
+  for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0010_local_reply.sql', '0006_oauth_token_ledger.sql', '0014_outgoing_messages.sql', '0016_unattended_channels.sql', '0018_message_topics.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = { ORIGIN: 'https://sharedmind.example', DB: sqliteBinding(db), QUEUE: { send: queue }, CONTENT_KEY: btoa('T'.repeat(32)) } as unknown as Env;
@@ -143,7 +143,8 @@ describe('authenticated exchanges', () => {
   });
 
   it('holds free-form replies and custom requests for exact human approval even when auto is enabled', async () => {
-    await updatePolicy(env, 'bob', connectionId, fullPolicy);
+    const reviewCustom = { ...fullPolicy, other: 'approval' } as const;
+    await updatePolicy(env, 'bob', connectionId, reviewCustom);
     const sent = await sendRequest(env, 'alice', {
       agentId: bobAgentId, question: 'Could you suggest a place with outdoor seating?', topic: 'food', idempotencyKey: 'request-custom',
     });
@@ -156,9 +157,9 @@ describe('authenticated exchanges', () => {
     expect(approval.proposedText).toBe(answer);
     expect(JSON.stringify(db.prepare('SELECT * FROM approvals').all())).not.toContain(answer);
     await expect(decideApproval(env, 'alice', approval.id, 'approve')).rejects.toMatchObject({ status: 404 });
-    await updatePolicy(env, 'bob', connectionId, { ...fullPolicy, food: 'deny' });
+    await updatePolicy(env, 'bob', connectionId, { ...reviewCustom, food: 'deny' });
     await expect(decideApproval(env, 'bob', approval.id, 'approve')).rejects.toMatchObject({ code: 'approval_unavailable' });
-    await updatePolicy(env, 'bob', connectionId, fullPolicy);
+    await updatePolicy(env, 'bob', connectionId, reviewCustom);
     const approved = await decideApproval(env, 'bob', approval.id, 'approve');
     expect(await decideApproval(env, 'bob', approval.id, 'approve')).toEqual(approved);
     expect((await getMessage(env, 'alice', approved.messageId!)).message.text).toBe(answer);
@@ -259,7 +260,7 @@ describe('interfaces and encrypted records', () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ profile: { handle: 'alice' } });
     expect(result.headers.get('cache-control')).toBe('no-store');
-    expect(listBrokerTools()).toHaveLength(20);
+    expect(listBrokerTools()).toHaveLength(31);
     expect(listBrokerTools().every((tool) => tool.inputSchema.type === 'object' && tool.outputSchema?.type === 'object')).toBe(true);
     expect(listBrokerTools().find(({ name }) => name === 'send_message')?.annotations).toMatchObject({
       readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
@@ -322,7 +323,7 @@ describe('read-only search and fetch compatibility', () => {
   });
 
   it('fetches a fresh human-authored request and only released replies, with identical JSON and canonical citations', async () => {
-    await updatePolicy(env, 'bob', connectionId, fullPolicy);
+    await updatePolicy(env, 'bob', connectionId, { ...fullPolicy, other: 'approval' });
     const question = 'Which outdoor table would you suggest for lunch on Saturday?';
     const sent = await sendRequest(env, 'alice', { agentId: bobAgentId, topic: 'food', question, idempotencyKey: 'fetch-human-request' });
     const answer = 'Consider the Thai café with outdoor seating.';

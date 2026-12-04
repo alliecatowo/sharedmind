@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Env } from "./env";
 import { getSession, authRoutes } from "./auth";
-import { createChatGptSignInRoutes } from "./chatgpt-sign-in";
+import { createWebsiteSignInRoutes } from "./chatgpt-sign-in";
 import {
   authorize,
   authorization,
@@ -188,7 +188,8 @@ app.route("/reviewer", reviewerRoutes);
 app.route("/local-reply", createLocalReplyRoutes());
 app.get("/reviewer/", (c) => c.redirect("/reviewer"));
 app.route("/api/auth", authRoutes(disconnect, deleteBrokerAccount));
-app.route("/api/auth/chatgpt", createChatGptSignInRoutes());
+app.route("/api/auth/chatgpt", createWebsiteSignInRoutes());
+app.route("/api/auth/github", createWebsiteSignInRoutes("github"));
 app.post("/api/support", async (c) => {
   const input = z
     .object({

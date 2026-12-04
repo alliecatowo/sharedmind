@@ -1,5 +1,7 @@
 "use client";
 
+import { containsRestrictedMessage, messageReviewReasons } from "../../../shared/message-review";
+import { ComposeTopic } from "@/components/message-topics";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
@@ -21,6 +23,10 @@ type Draft = {
   expiresAt: string;
   recipient: Peer;
   text: string | null;
+  authoring?: "owner"|"assistant_draft"|null;
+  topicLabel?: string;
+  requireReview?: boolean;
+  reviewReasons?: string[];
   revision: string;
   conversationId: string | null;
   previousConversationId: string | null;
@@ -29,16 +35,20 @@ const exchangeUrl = (id: string) => `/conversation/?id=${encodeURIComponent(id)}
 const reviewPath = (id: string) => `/compose/?draft=${encodeURIComponent(id)}`;
 const doNotSubscribe = () => () => {};
 
-export function WriteMessageDialog({ previous }: { previous?: { id: string; peer: Peer } }) {
+export function WriteMessageDialog({ previous }: { previous?: { id: string; peer: Peer; connectionId: string|null; topicLabel?: string } }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [agentId, setAgentId] = useState("");
+  const [topicId, setTopicId] = useState("");
+  const [requireReview,setRequireReview] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestKey = useRef<string | null>(null);
   const connections = useResource<{ connections: Connection[] }>(open && !previous ? "/connections" : null);
   const eligible = connections.data?.connections.filter(connection => connection.state === "active") ?? [];
+
+  const connectionId = previous?.connectionId ?? eligible.find(peer=>peer.agentId===agentId)?.id;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -62,6 +72,8 @@ export function WriteMessageDialog({ previous }: { previous?: { id: string; peer
               agentId: previous?.peer.agentId ?? agentId,
               ...(previous ? { previousConversationId: previous.id } : {}),
               text,
+              ...(topicId ? {topicId} : {}),
+              ...(requireReview ? {requireReview} : {}),
               idempotencyKey: (requestKey.current ??= crypto.randomUUID()),
             });
             router.push(reviewPath(draft.id));
@@ -74,7 +86,7 @@ export function WriteMessageDialog({ previous }: { previous?: { id: string; peer
           {previous ? <p>To {previous.peer.displayName} · @{previous.peer.handle}</p> : (
             <div className="field">
               <Label htmlFor="message-recipient">Recipient</Label>
-              <Select value={agentId} onValueChange={value => { requestKey.current = null; setAgentId(value); }}>
+              <Select value={agentId} onValueChange={value => { requestKey.current = null; setAgentId(value); setTopicId(""); }}>
                 <SelectTrigger id="message-recipient"><SelectValue placeholder="Choose an accepted connection" /></SelectTrigger>
                 <SelectContent>
                   {eligible.map(peer => <SelectItem key={peer.id} value={peer.agentId}>{peer.displayName} · @{peer.handle}</SelectItem>)}
@@ -83,11 +95,17 @@ export function WriteMessageDialog({ previous }: { previous?: { id: string; peer
               {!connections.loading && !eligible.length && !connections.error && <Link href="/connections/">Connect someone to send a message.</Link>}
             </div>
           )}
+          {previous?.topicLabel ? <p>Topic · {previous.topicLabel}</p> : connectionId && <ComposeTopic key={connectionId} connectionId={connectionId} value={topicId}
+            onChange={value=>{requestKey.current=null;setTopicId(value);}} />}
           <div className="field">
             <Label htmlFor="outgoing-message">Message</Label>
             <Textarea id="outgoing-message" value={text} maxLength={1200} required className="min-h-28"
               onChange={event => { requestKey.current = null; setText(event.target.value); }} />
           </div>
+          {!topicId && !previous?.topicLabel && <Label className="flex items-center gap-2" htmlFor="reviewed-replies">
+            <input type="checkbox" id="reviewed-replies" checked={requireReview} onChange={event=>{requestKey.current=null;setRequireReview(event.target.checked);}} />
+            Require human review for replies to this message
+          </Label>}
           {(error || connections.error) && <ErrorBox message={error ?? connections.error!} />}
           <Button type="submit" disabled={busy || !(previous || agentId) || !text.trim()}>
             {busy ? "Preparing review…" : "Review message"}
@@ -155,6 +173,11 @@ export function ComposeMessageReview() {
             {draft.previousConversationId && <Link className="text-link" href={exchangeUrl(draft.previousConversationId)}>Read the original exchange</Link>}
             {draft.state === "pending" && draft.text !== null && (
               <>
+                {draft.topicLabel && <p>Shared topic · {draft.topicLabel}</p>}
+                {draft.authoring && <p className="text-sm">{draft.authoring === "assistant_draft" ? "Assistant draft for your approval" : "Written on your account"}</p>}
+                {draft.reviewReasons?.map(reason => <p key={reason} className="notice">{reason}</p>)}
+                {(draft.topicLabel || draft.requireReview || !!draft.reviewReasons?.length) && <p className="text-sm">This message requires reviewed replies. Sending it will not start an unattended exchange.</p>}
+                {!draft.topicLabel && !draft.requireReview && !draft.reviewReasons?.length && <p className="text-sm text-muted-foreground">Both people can opt in to automatic replies for ordinary messages. Pattern checks can miss private details.</p>}
                 <div className="prompt whitespace-pre-wrap break-words" aria-label="Exact outgoing message">{draft.text}</div>
                 {error && <ErrorBox message={error} />}
                 <div className="flex flex-wrap gap-3">
@@ -193,6 +216,7 @@ export function WriteOwnerReply({ conversation, onSent }: { conversation: Conver
         {options.data.expectedApprovalId && <p className="notice">Sending your reply will replace the pending assistant draft for this exchange.</p>}
         {reviewed ? (
           <div className="space-y-4">
+            {messageReviewReasons(reviewed.text).map(reason=><p className="notice" key={reason}>{reason}</p>)}
             <div className="prompt whitespace-pre-wrap break-words" aria-label="Exact reply">{reviewed.text}</div>
             {error && <ErrorBox message={error} />}
             <div className="flex flex-wrap gap-2">
@@ -223,7 +247,8 @@ export function WriteOwnerReply({ conversation, onSent }: { conversation: Conver
               <Textarea id="owner-reply" value={text} maxLength={1200} required className="min-h-28"
                 onChange={event => setText(event.target.value)} />
             </div>
-            <Button type="submit" disabled={!text.trim()}>Review reply</Button>
+            {containsRestrictedMessage(text) && <p className="notice">Remove the recognizable credential, identifier, or request for credentials before sending.</p>}
+            <Button type="submit" disabled={!text.trim() || containsRestrictedMessage(text)}>Review reply</Button>
           </form>
         )}
       </DialogContent>
@@ -235,7 +260,7 @@ export function FollowUps({ conversation }: { conversation: Conversation }) {
   const followUps = useResource<{ conversations: Conversation[] }>(`/conversations/${encodeURIComponent(conversation.id)}/follow-ups`, 10_000);
   return (
     <div className="flex flex-wrap items-center gap-3 my-5">
-      <WriteMessageDialog previous={{ id: conversation.id, peer: conversation.peer }} />
+      <WriteMessageDialog previous={{ id: conversation.id, peer: conversation.peer, connectionId: conversation.connectionId, topicLabel:conversation.topicLabel }} />
       {conversation.previousConversationId && <Link className="text-link" href={exchangeUrl(conversation.previousConversationId)}>Previous exchange</Link>}
       {followUps.data?.conversations?.map(child => <Link key={child.id} className="text-link" href={exchangeUrl(child.id)}>Follow-up on {dateText(child.createdAt)}</Link>)}
     </div>

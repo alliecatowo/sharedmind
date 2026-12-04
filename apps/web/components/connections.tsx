@@ -1,5 +1,6 @@
 "use client";
 
+import { NamedTopicPermissions } from "@/components/message-topics";
 import { UnattendedChannel } from "./unattended-channel";
 import Link from "next/link";
 import { ConnectionDisclosures } from "@/components/connection-disclosures";
@@ -324,42 +325,43 @@ export function PolicyEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
+  const rule = (key: keyof Policy,label:string) => (
+    <div key={key} className="policy-row">
+      <Label htmlFor={`policy-${key}`} className="text-sm">
+        {label}
+      </Label>
+      <Select
+        value={policy[key as keyof Policy]}
+        onValueChange={(v) => setPolicy({ ...policy, [key]: v })}
+      >
+        <SelectTrigger id={`policy-${key}`} className="w-[156px]">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {key !== "other" && (
+            <SelectItem value="auto">Allow narrowly</SelectItem>
+          )}
+          <SelectItem value="approval">Ask me first</SelectItem>
+          <SelectItem value="deny">Don’t share</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  );
   return (
     <div className="space-y-5 workspace-policy">
       <div>
         <Button type="button" variant="outline" onClick={() => setPolicy({
           food: "approval", hobbies: "approval", entertainment: "approval", other: "approval",
         })}>
-          Review every reply
+          Review general and preset replies
         </Button>
-        <p className="my-2 text-sm text-muted-foreground">Choose which replies from your assistant need your approval before they reach @{connection.handle}.</p>
-        {Object.entries({
-          other: "General messages",
-          food: "Food preferences",
-          hobbies: "Hobbies & interests",
-          entertainment: "Entertainment",
-        }).map(([key, label]) => (
-          <div key={key} className="policy-row">
-            <Label htmlFor={`policy-${key}`} className="text-sm">
-              {label}
-            </Label>
-            <Select
-              value={policy[key as keyof Policy]}
-              onValueChange={(v) => setPolicy({ ...policy, [key]: v })}
-            >
-              <SelectTrigger id={`policy-${key}`} className="w-[156px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {key !== "other" && (
-                  <SelectItem value="auto">Allow narrowly</SelectItem>
-                )}
-                <SelectItem value="approval">Ask me first</SelectItem>
-                <SelectItem value="deny">Don’t share</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        ))}
+        <p className="my-2 text-sm text-muted-foreground">Choose how your assistant may reply to @{connection.handle}. You can always write your own reply on an active exchange.</p>
+        {rule("other","General messages")}
+        <details className="my-3">
+          <summary className="text-sm cursor-pointer">Preset preference questions</summary>
+          <p className="text-xs mt-2">Allow narrowly sends one listed preference for the matching preset question.</p>
+          {rule("food","Food preferences")}{rule("hobbies","Hobbies & interests")}{rule("entertainment","Entertainment")}
+        </details>
       </div>
       <p className="text-xs leading-relaxed text-muted-foreground">
         These permissions apply when your assistant draws on your personal context. You can also let both assistants discuss a shared conversation using the unattended setting below.
@@ -382,6 +384,7 @@ export function PolicyEditor({
       >
         Save permissions
       </Button>
+      <NamedTopicPermissions connectionId={connection.id} />
       <UnattendedChannel connection={connection} />
       <div className="border-t pt-5">
         <p className="text-xs text-muted-foreground mb-3 leading-relaxed">

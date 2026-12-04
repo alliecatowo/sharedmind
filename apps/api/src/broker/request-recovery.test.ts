@@ -21,7 +21,7 @@ const queue = vi.fn();
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql','0002_broker.sql','0003_events.sql','0005_delivery_history.sql','0010_local_reply.sql', '0016_unattended_channels.sql']) {
+  for (const name of ['0001_auth.sql','0002_broker.sql','0003_events.sql','0005_delivery_history.sql','0010_local_reply.sql', '0014_outgoing_messages.sql','0016_unattended_channels.sql', '0018_message_topics.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = { DB: sqliteBinding(db), ORIGIN: 'https://sharedmind.example', CONTENT_KEY: btoa('T'.repeat(32)), QUEUE: { send: queue } } as unknown as Env;
@@ -102,7 +102,7 @@ it('fences relationship or grant changes during the asynchronous lookup',async()
 
 it('keeps the existing one-response, exact-approval and revocation fences after handoff',async()=>{
   await prepareRequestRecovery(env,'bob',conversationId);
-  await updatePolicy(env,'bob',connectionId,{food:'auto',hobbies:'approval',entertainment:'approval',other:'deny'});
+  await updatePolicy(env,'bob',connectionId,{food:'auto',hobbies:'approval',entertainment:'approval',other:'approval'});
   const reply={conversationId,decision:'respond' as const,answer:'Synthetic draft for exact owner review.',idempotencyKey:`catchup_${conversationId}`};
   const first=await submitResponse(env,'bob',reply);
   expect(first.state).toBe('awaiting_approval');

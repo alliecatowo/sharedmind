@@ -9,6 +9,7 @@ import {
   FileInput,
   FilePenLine,
   FolderLock,
+  Folders,
   LockKeyhole,
   Plus,
   Search,
@@ -22,13 +23,7 @@ import {
   dateText,
 } from "@/components/shared";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { SharedNote } from "@/components/shared-memory-note";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -40,49 +35,10 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MemoryDetail, NewMemory } from "@/components/memory-editor";
+import { MemoryBanks } from "@/components/memory-banks";
 import { MemoryImport } from "@/components/memory-import";
 import { useResource, type Connection } from "@/lib/api";
-import type { MemorySummary } from "@/lib/memories";
-
-function SharedNote({
-  path,
-  id,
-  close,
-}: {
-  path: string;
-  id: string;
-  close: () => void;
-}) {
-  const data = useResource<{ memory: { title: string; text: string } }>(
-    path + "/" + id,
-  );
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <DialogContent className="max-h-[90vh] overflow-y-auto workspace-dialog">
-        <DialogHeader>
-          <DialogTitle>
-            {data.data?.memory.title ?? "Shared memory"}
-          </DialogTitle>
-          <DialogDescription>
-            Wording this connection chose to share with you.
-          </DialogDescription>
-        </DialogHeader>
-        {data.loading && <p>Loading memory…</p>}
-        {data.error && <ErrorBox message={data.error} />}
-        {data.data && (
-          <blockquote className="vault-excerpt">
-            {data.data.memory.text}
-          </blockquote>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
+import type { MemoryBank, MemorySummary } from "@/lib/memories";
 
 function PeerMemories({ peer }: { peer: Connection }) {
   const path = "/connections/" + peer.id + "/shared-memories";
@@ -183,8 +139,9 @@ function FromConnections() {
 
 function LibraryContents() {
   const vault = useResource<{ memories: MemorySummary[] }>("/memories");
+  const banks = useResource<{ banks: MemoryBank[] }>("/memory-banks");
   const [opened, setOpened] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<string | null>(null);
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("mine");
@@ -201,7 +158,7 @@ function LibraryContents() {
     );
   });
   const saved = () => {
-    setTab("mine");
+    if (tab !== "banks") setTab("mine");
     setQuery("");
     setFilter("all");
     void vault.reload();
@@ -225,8 +182,9 @@ function LibraryContents() {
                   </a>
                 </Button>
               )}
-              <MemoryImport onSaved={saved} />
-              <Button onClick={() => setCreating(true)}>
+              <Button asChild variant="outline"><Link href="/board/">Bulletin board</Link></Button>
+              <MemoryImport onSaved={saved} banks={banks.data?.banks} />
+              <Button onClick={() => setCreating("default")}>
                 <Plus />
                 Add memory
               </Button>
@@ -240,6 +198,7 @@ function LibraryContents() {
             <BookOpen />
             My memories
           </TabsTrigger>
+          <TabsTrigger value="banks"><Folders />Banks</TabsTrigger>
           <TabsTrigger value="peers">
             <Users />
             Shared with me
@@ -360,6 +319,10 @@ function LibraryContents() {
             </div>
           </section>
         </TabsContent>
+        <TabsContent value="banks" className="mt-4">
+          <MemoryBanks memories={items} openMemory={setOpened} addMemory={setCreating} banks={banks.data?.banks ?? []}
+            loading={banks.loading} loadError={banks.error} reload={banks.reload} />
+        </TabsContent>
         <TabsContent value="peers" className="mt-4">
           <FromConnections />
         </TabsContent>
@@ -373,7 +336,7 @@ function LibraryContents() {
         />
       )}
       {creating && (
-        <NewMemory onClose={() => setCreating(false)} onSaved={saved} />
+        <NewMemory bankChoice={creating} banks={banks.data?.banks ?? []} onClose={() => setCreating(null)} onSaved={saved} />
       )}
     </div>
   );

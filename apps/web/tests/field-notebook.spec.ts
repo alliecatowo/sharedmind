@@ -19,11 +19,11 @@ test("the public field notebook shows a real sample and a working private guest 
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "A notebook for your assistant’s context.",
+    "A workspace for you and your assistants.",
   );
   await expect(
     page.getByRole("link", {
-      name: "Create account with passkey",
+      name: "Create an account",
       exact: true,
     }),
   ).toHaveAttribute("href", "/register/");

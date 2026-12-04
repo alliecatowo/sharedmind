@@ -72,3 +72,17 @@ test("a linked owner must confirm removal before the settings control changes si
   await expect(page.getByRole("button", { name: "Link ChatGPT sign-in" })).toBeVisible();
   expect(removals).toBe(1);
 });
+
+test("GitHub sign-in preserves the destination and opens only the configured provider", async ({ page }) => {
+  await page.route("**/api/auth/chatgpt/status", route => route.fulfill({ json: { available: false } }));
+  await page.route("**/api/auth/github/status", route => route.fulfill({ json: { available: true } }));
+  await page.route("**/api/auth/github/start", async route => {
+    expect(route.request().postDataJSON()).toEqual({ mode: "login", next: "/board/" });
+    await route.fulfill({ json: { authorizationUrl: "https://github.com/login/oauth/authorize?state=synthetic" } });
+  });
+  await page.route("https://github.com/login/oauth/authorize?state=synthetic", route =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Fixture GitHub authorization</h1>" }));
+  await page.goto("/login/?next=%2Fboard%2F");
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await expect(page.getByRole("heading", {name:"Fixture GitHub authorization"})).toBeVisible();
+});

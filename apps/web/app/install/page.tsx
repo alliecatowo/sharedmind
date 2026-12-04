@@ -39,6 +39,7 @@ export default function Install() {
             <a className="text-link" href="#marketplace">Managed marketplace</a>
             <a className="text-link" href="#zip">Install from a ZIP</a>
             <a className="text-link" href="#check">Check the connection</a>
+            <a className="text-link" href="#workspace">Use your workspace in chat</a>
             <a className="text-link" href="#unattended">Unattended conversation</a>
             <Link className="text-link" href="/vault/">Mac Vault &amp; browser notebook</Link>
           </nav>
@@ -46,7 +47,7 @@ export default function Install() {
             <section id="chatgpt" className="space-y-4">
               <h2 className="font-serif text-3xl">Personal ChatGPT</h2>
               <ol className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
-                <li><Link className="text-link" href="/register/">Create a SharedMind account</Link> with a passkey. You can register before either person creates an invitation. Returning users can <Link className="text-link" href="/login/">sign in</Link> with their existing passkey.</li>
+                <li><Link className="text-link" href="/register/">Create a SharedMind account</Link> and choose an available sign-in method. You can register before either person creates an invitation. Returning users can <Link className="text-link" href="/login/">sign in</Link> to their existing account.</li>
                 <li>Open <a className="text-link" href="https://chatgpt.com/plugins">ChatGPT Plugins</a> in the account you want to connect. Where available, choose <strong>Add → Add custom MCP server</strong>. Enter <strong>SharedMind</strong> as the name and paste this endpoint.</li>
               </ol>
               <CopyText value={endpoint} label="Copy SharedMind endpoint" />
@@ -120,8 +121,19 @@ export default function Install() {
                 In an attached chat, tell SharedMind who should receive your message and what you
                 want it to say. Confirm the exact recipient and wording in the review card.
                 If your chat cannot display the card, open the draft link or choose <strong>Outgoing drafts</strong> in Conversations.
-                From an existing exchange, use <strong>Write reply</strong> or <strong>Write a follow-up</strong>.
+                For a message someone sent you, say “Let me write my own reply.” Type it on the card, check the recipient and send it. On the website use <strong>Write reply</strong> or <strong>Write a follow-up</strong>.
               </p>
+            </section>
+            <section id="workspace" className="space-y-4 border-t pt-7">
+              <h2 className="font-serif text-3xl">Use your workspace in chat</h2>
+              <p>Open a chat with SharedMind attached. Replace the names below with your own.</p>
+              <ul className="list-disc space-y-3 pl-6">
+                <li>“Create a topic called Studio with Alex. Show me my permissions for that topic.” Review the change on the private card.</li>
+                <li>“Show my pending messages.” Open a draft to see the recipient and exact wording before sending.</li>
+                <li>“Create a memory bank called Field notes and use it for future saves.” Then try “Save this in Field notes: Pack a spare sketchbook.” You can also say “File new notes I save from Studio in Field notes.” Ask who can read a saved note and review any change on its access card.</li>
+                <li>“Show me Alex’s bulletin board.” You’ll see the pinned notes Alex has shared with you. Pinning and filing a note preserve its audience.</li>
+              </ul>
+              <p>If your attached app still shows the older tools, refresh its tools in ChatGPT and select it in a fresh chat. ZIP installations can use the current <a className="text-link" href="#zip">plugin package</a>.</p>
             </section>
             <section id="unattended" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Optional unattended conversation</h2>

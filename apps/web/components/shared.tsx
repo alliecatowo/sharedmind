@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   PlugZap,
   LayoutDashboard,
+  Pin,
   Settings2,
   CircleHelp,
   Activity,
@@ -170,9 +171,10 @@ export function Bridge() {
 }
 const nav = [
   { href: "/dashboard/", label: "Overview", icon: LayoutDashboard },
-  { href: "/connections/", label: "Connections", icon: Users },
   { href: "/conversations/", label: "Conversations", icon: MessageSquare },
+  { href: "/board/", label: "Bulletin board", icon: Pin },
   { href: "/memories/", label: "Memories", icon: BookOpen },
+  { href: "/connections/", label: "Connections", icon: Users },
   { href: "/approvals/", label: "Approvals", icon: ShieldCheck },
   { href: "/setup/", label: "ChatGPT setup", icon: PlugZap },
   { href: "/permissions/", label: "Permissions", icon: LockKeyhole },
@@ -280,7 +282,7 @@ export function SignInRequired() {
     <div className="empty">
       <Fingerprint />
       <h1 className="text-xl">Your connections are private.</h1>
-      <p>New here? Choose a username and your device will create a passkey. If you already have an account, use your saved passkey to sign in.</p>
+      <p>Sign in to open your workspace. If someone invited you, create an account to accept their invitation.</p>
       <div className="flex flex-wrap justify-center gap-3">
         <Button asChild>
           <Link href={withReturnPath("/register/", next)}>Create an account</Link>

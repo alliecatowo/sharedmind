@@ -23,3 +23,12 @@ Website sign-in uses an inbound identity client from OpenAI. The existing plugin
 The backend discovers endpoints at the pinned OpenAI HTTPS issuer, binds the start and callback using an expiring browser cookie and one-use state, exchanges the code with S256 PKCE, and verifies the ID token signature, issuer, audience, expiration, issuance time and nonce. The authorization requests `openid` by default because the website needs only a verified account identifier. OpenAI's guide shows `openid profile email` for identity-only sign-in. Confirm the accepted scope with the provisioned client during staging and select the broader identity scopes explicitly only if required. SharedMind keeps the verified issuer, client, and hashed subject, and tracks which first-party sessions used that identity. This mapping goes away on account deletion. SharedMind uses its own revocable website session cookie and discards the ID token, access token, refresh token, email, name, and picture. [Website integration](https://developers.openai.com/siwc/website)
 
 Local tests use signed synthetic tokens and a disposable database. OpenAI partner provisioning and a live consent round trip remain to be verified. SharedMind supports first-party logout and unlinking. OpenAI’s optional automatic account-security notifications require separate publisher configuration and a verified backchannel implementation. [Account security notifications](https://developers.openai.com/siwc/account-security-notification)
+
+
+## GitHub website sign-in
+
+A separate GitHub App supports sign-up, sign-in and deliberate account linking. Register the deployed origins with the callback path `/api/auth/github/callback`, disable webhooks, and leave repository and account permissions empty. Set Worker secrets `GITHUB_SIGNIN_CLIENT_ID` and `GITHUB_SIGNIN_CLIENT_SECRET` for each environment. The website offers the option when both are set.
+
+The OAuth code flow uses browser-bound one-time state and S256 PKCE. SharedMind reads the authenticated numeric GitHub user ID, stores a provider-scoped hash, and discards the token. An existing passkey owner can link a GitHub identity in Settings after a fresh passkey sign-in. Changing a GitHub username or email has no effect on the mapping. Removing the linked identity ends its SharedMind sessions.
+
+[GitHub web authorization flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
