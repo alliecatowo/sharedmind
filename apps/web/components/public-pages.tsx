@@ -222,7 +222,7 @@ const legal = {
       ],
       [
         "Retention and deletion",
-        "The retention period shown in your account settings governs stored messages and memories. Each memory shows its expiry date. Account deletion removes your service account and associated stored data. Information already delivered to another person’s ChatGPT conversation or memory may remain there and cannot necessarily be deleted by SharedMind.",
+        "The retention period shown in your account settings governs stored messages and memories. Each memory shows its expiry date. Account deletion removes your personal library and the projects you own. Entries published in other people’s projects remain with your account attribution cleared. Information already delivered to another person’s ChatGPT conversation or memory may remain there and cannot necessarily be deleted by SharedMind.",
       ],
       [
         "Service providers and security",
