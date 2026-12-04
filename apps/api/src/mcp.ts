@@ -12,6 +12,7 @@ import { OAuthResourceServer } from "@cloudflare/workers-oauth-provider";
 import { listBrokerTools, executeBrokerTool } from "./broker";
 import { scopes, validateMcpToken, type AuthenticatedPrincipal } from "./oauth";
 import type { Env } from "./env";
+import { addSavedMemoryCard, callMemoryApp, memoryAppResource, memoryAppTools, memoryCardMeta, readMemoryAppResource } from "./memory-app";
 import { callPersonalReplyApp, personalReplyResource, personalReplyTools, readPersonalReplyResource } from "./personal-reply-app";
 import { callPermissionApp, permissionAppResource, permissionAppTools, readPermissionAppResource } from "./permission-app";
 import { approvalAppResource, approvalAppTools, callApprovalApp, readApprovalAppResource } from "./approval-app";
@@ -27,6 +28,7 @@ const apps = [
     read: (origin: string) => readApprovalAppResource(approvalAppResource.uri, origin) },
   { resource: permissionAppResource, tools: permissionAppTools, call: callPermissionApp, read: readPermissionAppResource },
   { resource: personalReplyResource, tools: personalReplyTools, call: callPersonalReplyApp, read: readPersonalReplyResource },
+  { resource: memoryAppResource, tools: memoryAppTools, call: callMemoryApp, read: readMemoryAppResource },
 ];
 
 function requiredScope(readOnly: boolean | undefined) {
@@ -41,7 +43,7 @@ function publishedTool(tool: Tool) {
   return {
     ...tool,
     securitySchemes,
-    _meta: { ...tool._meta, securitySchemes },
+    _meta: { ...tool._meta, ...(tool.name === "save_memory" ? memoryCardMeta : {}), securitySchemes },
   };
 }
 
@@ -112,23 +114,21 @@ export function resourceServer(env: Env) {
                 ],
               },
             };
+          const subject = {
+            userId: principal.userId,
+            generation: principal.grantId,
+            tokenHash: principal.tokenHash,
+            clientId: ctx.auth.clientId ?? "",
+            expiresAt: ctx.auth.expiresAt,
+          };
           const appHandler = apps.find(app => app.tools.includes(tool))?.call;
           if (appHandler) {
-            return appHandler(bindings, {
-              userId: principal.userId,
-              generation: principal.grantId,
-              tokenHash: principal.tokenHash,
-              clientId: ctx.auth.clientId ?? "",
-              expiresAt: ctx.auth.expiresAt,
-            }, tool.name, request.params.arguments ?? {}, ctx.auth.scope.includes("sharedmind:write"));
+            return appHandler(bindings, subject, tool.name, request.params.arguments ?? {}, ctx.auth.scope.includes("sharedmind:write"));
           }
-          return executeBrokerTool(
-            bindings,
-            principal.userId,
-            tool.name,
-            request.params.arguments ?? {},
-            { generation: ctx.props.generation, tokenHash: ctx.props.tokenHash },
-          );
+          const result = await executeBrokerTool(bindings, subject.userId, tool.name, request.params.arguments ?? {}, subject);
+          return tool.name === "save_memory"
+            ? addSavedMemoryCard(bindings, subject, result, ctx.auth.scope.includes("sharedmind:read"))
+            : result;
         });
         const onEvent = (
           method: "events/list" | "events/subscribe" | "events/unsubscribe",

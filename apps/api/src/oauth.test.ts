@@ -916,6 +916,25 @@ describe("OAuth-backed MCP connection permissions", () => {
     expect(proposed).toContain("Review each reply");
     expect(JSON.stringify([prepared.content,prepared.structuredContent])).not.toContain(proof);
     expect(db.prepare("SELECT other FROM connection_policies WHERE connection_id=?").get(connectionId)).toBeUndefined();
+    // A fresh save offers a private card only to the initiating host. Reading by ID still requires a grant.
+    const saveNote = {name:"save_memory",arguments:{title:"Project rehearsal",text:"I play the viola.",idempotencyKey:"card-transport-key"}};
+    const {result: saved} = await (await rpc("tools/call",saveNote)).json<{
+      result:{content:unknown; structuredContent:{id:string;deduplicated:boolean}; _meta:{"sharedmind/memory-access":{
+        text:string;readers:Array<{recipient:{id:string}|null;proof:string}>
+      }}}
+    }>();
+    expect(saved.structuredContent.deduplicated).toBe(false);
+    const access = saved._meta["sharedmind/memory-access"];
+    expect(access.text).toBe(saveNote.arguments.text);
+    const allow = access.readers.find(row => row.recipient === null)!.proof;
+    expect(JSON.stringify([saved.content,saved.structuredContent])).not.toMatch(/viola|proof|juniper/);
+    const inspect = {name:"review_memory_access",arguments:{memoryId:saved.structuredContent.id}};
+    expect(await (await rpc("tools/call",inspect)).json()).toMatchObject({result:{isError:true}});
+    expect(await (await rpc("tools/call",{name:"apply_memory_access",arguments:{proof:allow}})).json()).toMatchObject({result:{structuredContent:{status:"applied"}}});
+    expect(await (await rpc("tools/call",inspect)).json()).toMatchObject({result:{structuredContent:{status:"ready"}}});
+    const {result: retry} = await (await rpc("tools/call",saveNote)).json<{result:{_meta?:unknown;structuredContent:{deduplicated:boolean}}}>();
+    expect(retry.structuredContent.deduplicated).toBe(true);
+    expect(retry._meta).toBeUndefined();
     const apply = { name:"apply_connection_permission",arguments:{proof} };
     const reader = await exchange(await approve("alice",await client(),"alice-generation",env,["sharedmind:read"]));
     expect(await (await rpc("tools/call",open,reader.access_token)).json()).toMatchObject({result:{_meta:{"sharedmind/permissions":{editable:false,proof:null}}}});

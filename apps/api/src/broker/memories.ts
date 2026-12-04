@@ -7,7 +7,7 @@ import { type AssistantReadProof, type MemoryReadAccess, checkMemoryReader, reco
 
 const maximumMemories = 200;
 const maximumSaveKeys = 1_000;
-const maximumShares = 30;
+export const maximumShares = 30;
 const singleLine = (maximum: number) => z.string().trim().min(1).max(maximum)
   .refine(text => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text));
 const title = singleLine(100);
@@ -109,6 +109,9 @@ async function persistMemory(
   const key = input.idempotencyKey ?? null;
   const data = content.parse({ title: input.title, text: input.text, source: input.source });
   const id = crypto.randomUUID();
+  // A fresh chat-save result can open a private card for this creation revision only.
+  // Subsequent edits and permission changes always replace it with a new UUID.
+  const initialRevision = fromAssistant ? id : crypto.randomUUID();
   const now = seconds();
   const [ciphertext, contentFingerprint] = await Promise.all([
     encrypt(env.CONTENT_KEY, 'memory:' + id, JSON.stringify(data)),
@@ -133,7 +136,7 @@ async function persistMemory(
         AND (?6 IS NULL OR ((SELECT COUNT(*) FROM memory_save_requests WHERE owner_user_id = ?1) < ?8
           AND NOT EXISTS (SELECT 1 FROM memory_save_requests WHERE owner_user_id = ?1 AND request_key = ?6)))
       ON CONFLICT (owner_user_id, import_fingerprint) DO NOTHING
-    `).bind(userId, id, ciphertext, crypto.randomUUID(), importFingerprint, key, maximumMemories, maximumSaveKeys,
+    `).bind(userId, id, ciphertext, initialRevision, importFingerprint, key, maximumMemories, maximumSaveKeys,
       input.bankId ?? null, Number(fromAssistant), ...tokenArgs),
     audit(env, userId, 'memory.created', id, now),
     env.DB.prepare(`
