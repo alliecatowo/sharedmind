@@ -226,3 +226,53 @@ it('issues isolated read-only credentials, fences membership and rejects cross-p
   db.prepare("UPDATE connections SET state='revoked' WHERE id=?").run(connectionId);
   expect((await rpc(renewed.secret,'tools/call',read)).status).toBe(401);
 });
+
+it('publishes only an exact reviewed private excerpt with live source and destination access', async () => {
+  const { createMemory, getMemory, replaceMemoryShares, updateMemory, deleteMemory } = await import('./memories');
+  const original = 'Private opening sentence.\n  Exact shared line.\nPrivate closing detail.';
+  const { memory } = await createMemory(env, 'alice', {
+    title: 'Private title', text: original, source: { kind: 'import', label: 'Private source label' },
+  });
+  // A connection grant on the note cannot authorize that reader to publish it.
+  const released = await replaceMemoryShares(env, 'alice', memory.id, {
+    revision: memory.revision, connectionIds: [connectionId], assistantAccess: false,
+  }, web('alice').sessionId);
+  const member = await join('editor');
+  const route = path() + '/from-memory';
+  const input = { memoryId: memory.id, memoryRevision: released.revision, kind: 'note',
+    text: '  Exact shared line.\n', idempotencyKey: 'copy-reviewed-words' };
+  expect((await req('bob', 'POST', route, input)).status).toBe(409);
+  expect((await req('casey', 'POST', route, input)).status).toBe(404);
+  expect((await req('alice', 'POST', route, { ...input, text: 'invented words' })).status).toBe(409);
+  expect((await req('alice', 'POST', route, { ...input, memoryRevision: memory.revision })).status).toBe(409);
+  expect((await readProject(env, 'alice', id, web('alice'))).entries).toHaveLength(0);
+  const response = await req('alice', 'POST', route, input);
+  expect(response.status).toBe(201);
+  const receipt = await response.json();
+  expect(await (await req('alice', 'POST', route, input)).json()).toEqual(receipt);
+  expect(await getMemory(env, 'alice', memory.id)).toEqual(released);
+  const handoff = await getProjectHandoff(env, 'bob', id, web('bob'));
+  expect(handoff.entries.map(e => e.text)).toEqual([input.text]);
+  for (const secret of [memory.id, released.revision, memory.title, 'Private closing detail', 'Private source label']) {
+    expect(JSON.stringify(handoff)).not.toContain(secret);
+  }
+
+  const changed = await updateMemory(env, 'alice', memory.id, { title: 'Private title', text: 'Updated private wording.', revision: released.revision });
+  expect((await req('alice', 'POST', route, { ...input, idempotencyKey: 'new-copy-after-edit' })).status).toBe(409);
+  const originalBatch = env.DB.batch.bind(env.DB);
+  vi.spyOn(env.DB, 'batch').mockImplementationOnce(async statements => {
+    db.prepare('UPDATE memories SET revision=? WHERE id=?').run(crypto.randomUUID(), memory.id);
+    return originalBatch(statements) as never;
+  });
+  expect((await req('alice', 'POST', route, {
+    ...input, text: changed.text, memoryRevision: changed.revision, idempotencyKey: 'change-during-copy',
+  })).status).toBe(409);
+  await deleteMemory(env, 'alice', memory.id);
+  expect(await (await req('alice', 'POST', route, input)).json()).toEqual(receipt);
+  expect((await getProjectHandoff(env, 'bob', id, web('bob'))).entries.map(e => e.text)).toEqual([input.text]);
+
+  const personal = await createMemory(env, 'bob', { title: 'Own note', text: 'Own words', source: { kind: 'manual' } });
+  await setProjectMemberRole(env, 'alice', id, member, 'viewer', web('alice'));
+  expect((await req('bob', 'POST', route, { ...input, memoryId: personal.memory.id, memoryRevision: personal.memory.revision,
+    text: personal.memory.text, idempotencyKey: 'viewer-publish-own' })).status).toBe(403);
+});

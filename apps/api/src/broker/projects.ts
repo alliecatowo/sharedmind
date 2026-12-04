@@ -3,6 +3,7 @@ import { BrokerError, idempotencyKey, instant, uid, userText } from './contracts
 import { decrypt, encrypt, fingerprint } from './crypto';
 import { date, requireRecord, type BrokerEnv } from './db';
 import { currentReader, type MemoryReadAccess } from './memory-access';
+import { readMemoryContent } from './memories';
 
 const record = z.strictObject;
 const person = record({ agentId: uid, handle: z.string(), displayName: z.string() });
@@ -29,6 +30,11 @@ export const projectHandoffOutput = record({
 export const createProjectInput = record({ title: z.string().trim().min(1).max(100).refine(s => !/[\p{Cc}\p{Cf}]/u.test(s)), idempotencyKey });
 export const createProjectOutput = record({ project });
 export const addProjectEntryInput = record({ kind, text: userText, idempotencyKey });
+export const projectMemoryCopyInput = addProjectEntryInput.extend({
+  memoryId: uid, memoryRevision: uid,
+  // Preserve the selected substring, including line endings and indentation.
+  text: z.string().min(1).max(1200).refine(value => !!value.trim() && !/[\uD800-\uDFFF]/u.test(value)),
+});
 export const editProjectEntryInput = record({ text: userText, expectedVersion: positive, idempotencyKey });
 export const removeProjectEntryInput = record({ expectedVersion: positive, idempotencyKey });
 export const projectWriteOutput = record({ entryId: uid, version: positive, revision: positive });
@@ -239,21 +245,49 @@ async function writeOnce(env: BrokerEnv, scope: Scope, spec: WriteSpec) {
 
 const canWrite = "p.role IN ('owner','editor')";
 const ownerOnly = "p.role='owner'";
-export async function addProjectEntry(env: BrokerEnv, user: string, id: string, input: z.infer<typeof addProjectEntryInput>, access: Access) {
-  const scope = projectScope(env, user, access, id);
+type AddEntry = z.infer<typeof addProjectEntryInput>;
+type SourceCheck = { memoryId: string; revision: string; verifiedCiphertext: string | null };
+const ownedSource = `FROM memories m JOIN actor ON m.owner_user_id=actor.user_id
+  WHERE m.id=? AND m.revision=? AND m.retention_at>unixepoch()`;
+
+async function appendEntry(env: BrokerEnv, scope: Scope, input: AddEntry, access: Access, source?: SourceCheck) {
   const entryId = crypto.randomUUID();
-  const hash = await fingerprint(env.CONTENT_KEY, ['add', input.kind, input.text]);
+  const action = source ? ['copy selected wording', source.memoryId, source.revision] : ['add'];
+  const hash = await fingerprint(env.CONTENT_KEY, [...action, input.kind, input.text]);
   const wording = await encrypt(env.CONTENT_KEY, entryId, input.text);
   return writeOnce(env, scope, {
     eligible: `SELECT ? AS target_id,1 AS version WHERE
-      (SELECT count(*) FROM project_entries e JOIN permitted p ON p.id=e.project_id)<100`,
-    args: [entryId], allowed: canWrite, key: input.idempotencyKey, hash,
+      (SELECT count(*) FROM project_entries e JOIN permitted p ON p.id=e.project_id)<100
+      ${source ? `AND EXISTS (SELECT 1 ${ownedSource} AND m.ciphertext=?)` : ''}`,
+    args: [entryId, ...(source ? [source.memoryId, source.revision, source.verifiedCiphertext] : [])],
+    allowed: canWrite, key: input.idempotencyKey, hash,
     apply: op => env.DB.prepare(`INSERT INTO project_entries(id,project_id,kind,ciphertext,author_id,updated_by,
       authoring_channel,updated_via,project_revision)
       SELECT target_id,project_id,?,?,actor_id,actor_id,?,?,revision FROM project_operations WHERE id=?`)
       .bind(input.kind, wording, access.channel, access.channel, op),
-    unavailable: 'This project can hold up to 100 entries. Withdraw an entry before adding another.',
+    unavailable: source ? 'Refresh your note and confirm the exact excerpt. The project must have room for another entry.'
+      : 'This project can hold up to 100 entries. Withdraw an entry before adding another.',
   });
+}
+
+export async function addProjectEntry(env: BrokerEnv, user: string, id: string, input: AddEntry, access: Access) {
+  return appendEntry(env, projectScope(env, user, access, id), input, access);
+}
+
+export async function copyMemoryToProject(env: BrokerEnv, user: string, id: string, input: z.infer<typeof projectMemoryCopyInput>,
+  access: Extract<Access, { channel: 'website' }>) {
+  if (access.channel !== 'website' || !access.sessionId) {
+    throw new BrokerError(401, 'authentication_required', 'Sign in on the website to publish a selected excerpt.');
+  }
+  const scope = projectScope(env, user, access, id);
+  const memory = await scope.query(`SELECT m.id,m.ciphertext ${ownedSource}
+    AND EXISTS (SELECT 1 FROM permitted p WHERE ${canWrite})`, input.memoryId, input.memoryRevision)
+    .first<{ id: string; ciphertext: string }>();
+  const matches = memory && (await readMemoryContent(env, memory)).text.includes(input.text);
+  // Compare the exact encrypted source again inside the atomic write. NULL
+  // prevents a new write, while allowing a lost response to replay its receipt.
+  return appendEntry(env, scope, input, access, { memoryId: input.memoryId, revision: input.memoryRevision,
+    verifiedCiphertext: matches ? memory.ciphertext : null });
 }
 
 export async function editProjectEntry(env: BrokerEnv, user: string, id: string, entryId: string, input: z.infer<typeof editProjectEntryInput>, access: Access) {

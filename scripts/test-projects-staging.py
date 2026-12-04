@@ -56,9 +56,10 @@ def verify(owner, peer):
             cleanup.callback(call, owner, "/api/connections/" + conn["id"] + "/revoke", {})
 
         private_marker = "Synthetic vault-only staging note " + run_id
+        excerpt = "Reserve one fictional calibration room."
         note = call(owner, "/api/memories", {
             "title": "Synthetic private fixture",
-            "text": private_marker,
+            "text": private_marker + "\n" + excerpt,
             "source": {"kind": "import", "label": "staging probe", "reference": "synthetic"},
             "idempotencyKey": run_id + "-memory",
         })["memory"]
@@ -120,6 +121,21 @@ def verify(owner, peer):
         check("error" in personal or personal.get("result", {}).get("isError"), "Personal tool accessible with project key")
         print(f"Verified standalone MCP {init['protocolVersion']}, one read-only tool, project revision {handoff['revision']}, "
               "entry provenance and exclusion of the synthetic private note.", flush=True)
+
+        copied = call(owner, path + "/from-memory", {
+            "memoryId": note["id"], "memoryRevision": note["revision"], "kind": "task", "text": excerpt,
+            "idempotencyKey": run_id + "-copy",
+        })
+        updated = project_rpc(native, key["secret"], "tools/call", {"name": "get_project_context", "arguments": {}})["result"]["structuredContent"]
+        check(updated["revision"] == copied["revision"] and len(updated["entries"]) == 2 and
+              any(e["id"] == copied["entryId"] and e["text"] == excerpt for e in updated["entries"]),
+              "The specific reviewed excerpt did not reach the standalone client")
+        check(private_marker not in json.dumps(updated) and note["id"] not in json.dumps(updated),
+              "Private source details leaked when an excerpt was copied")
+        current = call(owner, "/api/memories/" + note["id"])["memory"]
+        check(current["revision"] == note["revision"] and not current["assistantAccess"] and not current["sharedConnectionIds"],
+              "Project publication unexpectedly changed the original note")
+        print("Verified exact excerpt publication, private source exclusion, and unchanged note permissions.", flush=True)
 
         call(owner, path + "/readers/" + key["id"], method="DELETE")
         project_rpc(native, key["secret"], "tools/list", denied=True)

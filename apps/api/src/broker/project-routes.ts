@@ -3,7 +3,7 @@ import type { Env } from '../env';
 import { z } from 'zod';
 import { parse, uid } from './contracts';
 import {
-  addProjectEntry, addProjectEntryInput, createProject, createProjectInput, deleteProject, deleteProjectInput,
+  addProjectEntry, addProjectEntryInput, copyMemoryToProject, projectMemoryCopyInput, createProject, createProjectInput, deleteProject, deleteProjectInput,
   editProjectEntry, editProjectEntryInput, getProjectHandoff, inviteProjectMember, inviteProjectMemberInput,
   leaveProject, listProjects, projectCursor, projectResponseInput, projectRoleInput, readProject, removeProjectEntry,
   removeProjectEntryInput, removeProjectMember, respondToProjectInvitation, setProjectMemberRole,
@@ -31,6 +31,8 @@ projectRoutes.delete('/projects/:id', async c => c.json(await deleteProject(c.en
   parse(deleteProjectInput, await c.req.json()).expectedRevision, proof(c))));
 projectRoutes.post('/projects/:id/entries', async c => c.json(await addProjectEntry(c.env, c.get('userId'), projectId(c),
   parse(addProjectEntryInput, await c.req.json()), proof(c)), 201));
+projectRoutes.post('/projects/:id/from-memory', async c => c.json(await copyMemoryToProject(c.env, c.get('userId'),
+  projectId(c), parse(projectMemoryCopyInput, await c.req.json()), proof(c)), 201));
 projectRoutes.patch('/projects/:id/entries/:entryId', async c => c.json(await editProjectEntry(c.env, c.get('userId'),
   projectId(c), entryId(c), parse(editProjectEntryInput, await c.req.json()), proof(c))));
 projectRoutes.delete('/projects/:id/entries/:entryId', async c => c.json(await removeProjectEntry(c.env, c.get('userId'),
