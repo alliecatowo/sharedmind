@@ -1,6 +1,6 @@
 # Private testing and directory review
 
-The production server is [SharedMind MCP](https://sharedmind.alliecatowo.workers.dev/mcp). Keep this hostname stable across submissions. The staging server has its own identity, data, keys, queues and webhook transport. Both use DCR and exact registered redirects. The portable package is version 0.4.1. Build with `pnpm plugin`. It produces byte-reproducible production and staging ZIPs in artifacts.
+The production server is [SharedMind MCP](https://sharedmind.alliecatowo.workers.dev/mcp). Keep this hostname stable across submissions. The staging server has its own identity, data, keys, queues and webhook transport. Both use DCR and exact registered redirects. The portable package version is recorded in `plugin/plugin.json`. Build with `pnpm plugin`. It produces byte-reproducible production and staging ZIPs in artifacts.
 
 ## Package validation
 
