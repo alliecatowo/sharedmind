@@ -64,7 +64,7 @@ test("create a default bank, save a note there, and pin it to the bulletin board
   await dialog.getByRole("button", { name: "Pin to board" }).click();
   await expect(dialog.getByRole("button", { name: "Unpin from board" })).toBeVisible();
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
-  await page.getByRole("link", { name: "Bulletin board" }).click();
+  await page.getByRole("navigation", { name: "Account navigation" }).getByRole("link", { name: "Bulletin board" }).click();
   await page.getByRole("button", { name: "Plant list" }).click();
   await expect(dialog.getByText("Save two rows for herbs.")).toBeVisible();
   await dialog.getByRole("button", { name: "Unpin from board" }).click();

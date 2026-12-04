@@ -47,7 +47,7 @@ export default function Install() {
             <section id="chatgpt" className="space-y-4">
               <h2 className="font-serif text-3xl">Personal ChatGPT</h2>
               <ol className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
-                <li><Link className="text-link" href="/register/">Create a SharedMind account</Link> with a passkey. You can register before either person creates an invitation. Returning users can <Link className="text-link" href="/login/">sign in</Link> with their existing passkey.</li>
+                <li><Link className="text-link" href="/register/">Create a SharedMind account</Link> and choose an available sign-in method. You can register before either person creates an invitation. Returning users can <Link className="text-link" href="/login/">sign in</Link> to their existing account.</li>
                 <li>Open <a className="text-link" href="https://chatgpt.com/plugins">ChatGPT Plugins</a> in the account you want to connect. Where available, choose <strong>Add → Add custom MCP server</strong>. Enter <strong>SharedMind</strong> as the name and paste this endpoint.</li>
               </ol>
               <CopyText value={endpoint} label="Copy SharedMind endpoint" />
