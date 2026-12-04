@@ -259,7 +259,7 @@ describe('interfaces and encrypted records', () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ profile: { handle: 'alice' } });
     expect(result.headers.get('cache-control')).toBe('no-store');
-    expect(listBrokerTools()).toHaveLength(20);
+    expect(listBrokerTools()).toHaveLength(27);
     expect(listBrokerTools().every((tool) => tool.inputSchema.type === 'object' && tool.outputSchema?.type === 'object')).toBe(true);
     expect(listBrokerTools().find(({ name }) => name === 'send_message')?.annotations).toMatchObject({
       readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,

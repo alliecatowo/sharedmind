@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { FileText, History, LockKeyhole, Pencil, Trash2, Users } from "lucide-react";
+import { FileText, History, LockKeyhole, Pencil, Pin, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, useResource, type Connection } from "@/lib/api";
-import type { MemoryRecord } from "@/lib/memories";
+import type { MemoryBank, MemoryRecord } from "@/lib/memories";
 import { dateText, ErrorBox, errorText } from "@/components/shared";
+import { BankChoice } from "@/components/bank-choice";
+import { FileMemory } from "@/components/memory-banks";
 import { MemoryAccessHistory } from "@/components/memory-access-history";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +28,8 @@ type EditProps = {
   onCancel: () => void;
 };
 
-function MemoryForm({ memory, onSaved, onCancel }: EditProps) {
+function MemoryForm({ memory, onSaved, onCancel, bankChoice = "default", banks = [] }: EditProps & { bankChoice?: string; banks?: MemoryBank[] }) {
+  const [destination, setDestination] = useState(bankChoice);
   const [title, setTitle] = useState(memory?.title ?? "");
   const [text, setText] = useState(memory?.text ?? "");
   const [busy, setBusy] = useState(false);
@@ -52,6 +55,7 @@ function MemoryForm({ memory, onSaved, onCancel }: EditProps) {
               title,
               text,
               source: { kind: "manual" },
+              ...(destination === "default" ? {} : { bankId: destination === "unfiled" ? null : destination }),
               idempotencyKey: key,
             });
           }
@@ -87,9 +91,10 @@ function MemoryForm({ memory, onSaved, onCancel }: EditProps) {
           placeholder="Write the exact wording you want to keep."
         />
       </div>
+      {!memory && banks.length > 0 && <BankChoice banks={banks} value={destination} onChange={setDestination} label="Save in bank" withDefault />}
       <p className="text-sm text-muted-foreground">
         {memory
-          ? "Changing the wording withdraws existing shares and exchange attachments. After saving, you can review the new wording and grant access again."
+          ? "Changing the wording withdraws existing shares and exchange attachments and removes the board pin. After saving, you can review the new wording and grant access again."
           : "Only you can see this memory until you grant access to your assistant or a connection."}
       </p>
       {error && <ErrorBox message={error} />}
@@ -106,9 +111,10 @@ function MemoryForm({ memory, onSaved, onCancel }: EditProps) {
 }
 
 export function NewMemory({
-  onClose,
+  bankChoice, banks, onClose,
   onSaved,
 }: {
+  bankChoice: string; banks: MemoryBank[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -127,6 +133,7 @@ export function NewMemory({
           </DialogDescription>
         </DialogHeader>
         <MemoryForm
+          bankChoice={bankChoice} banks={banks}
           onCancel={onClose}
           onSaved={() => {
             onSaved();
@@ -294,6 +301,7 @@ export function MemoryDetail({
         {m && view === "read" && (
           <>
             <blockquote className="vault-excerpt">{m.text}</blockquote>
+            <FileMemory memory={m} saved={saved} />
             <div className="vault-meta">
               <div>
                 <FileText />
@@ -328,7 +336,18 @@ export function MemoryDetail({
                 Saved {dateText(m.createdAt)} · Expires {dateText(m.expiresAt)}
               </p>
             </div>
+            {error && <ErrorBox message={error} />}
+            <p className="text-sm text-muted-foreground">{m.pinned
+              ? "Pinned to your bulletin board. Readers with access to this wording can see the pin."
+              : "Pin this wording to your bulletin board for its current and future readers."}</p>
             <div className="flex flex-wrap gap-2">
+              <Button variant="outline" disabled={busy} onClick={async () => {
+                setBusy(true); setError("");
+                try {
+                  await api("/memories/" + id + "/pin", { pinned: !m.pinned, revision: m.revision }, "PUT");
+                  saved(); toast.success(m.pinned ? "Pin removed." : "Pinned to board.");
+                } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+              }}><Pin />{m.pinned ? "Unpin from board" : "Pin to board"}</Button>
               <Button onClick={() => setView("share")}>
                 <Users />
                 Manage access

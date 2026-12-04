@@ -6,6 +6,8 @@ export type MemorySource = {
 };
 
 export type MemorySummary = {
+  bankId?: string | null;
+  pinned?: boolean;
   id: string;
   title: string;
   source: MemorySource;
@@ -18,3 +20,11 @@ export type MemorySummary = {
 };
 
 export type MemoryRecord = MemorySummary & { text: string };
+
+export type MemoryBank = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  boardLabel?: boolean;
+  assistantVisible: boolean;
+};

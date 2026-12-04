@@ -30,7 +30,7 @@ beforeEach(async () => {
   db = new DatabaseSync(':memory:');
   for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0004_support.sql',
     '0005_delivery_history.sql', '0006_oauth_token_ledger.sql', '0007_oauth_grant_state.sql', '0008_memory_vault.sql',
-    '0009_exchange_memories.sql', '0010_local_reply.sql', '0011_memory_access_history.sql', '0016_unattended_channels.sql']) {
+    '0009_exchange_memories.sql', '0010_local_reply.sql', '0011_memory_access_history.sql', '0016_unattended_channels.sql', '0019_memory_banks.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = {
@@ -1069,4 +1069,119 @@ it('omits a preview whose exact share was revoked during preparation', async () 
   } finally {
     afterDecryption.mockRestore();
   }
+});
+
+it('files new and selected old memories while keeping grants and retry receipts independent of filing', async () => {
+  const app = testApp();
+  const old = (await createMemory(env, 'alice', imported)).memory;
+  const create = async (owner: string, name: string, assistantVisible = false) => {
+    const response = await http(app, owner, '/memory-banks', 'POST', { name, assistantVisible });
+    expect(response.status).toBe(201);
+    return (await response.json<{ id: string }>()).id;
+  };
+  const garden = await create('alice', 'Garden designs', true);
+  const privateBank = await create('alice', 'Family surprises');
+  const foreign = await create('bob', 'Music');
+  expect(JSON.stringify(db.prepare('SELECT * FROM memory_banks').all())).not.toContain('Garden designs');
+  expect(await http(app, 'alice', '/memory-banks/default', 'PUT', { bankId: foreign })).toHaveProperty('status', 404);
+  await http(app, 'alice', '/memory-banks/default', 'PUT', { bankId: garden });
+  expect((await executeBrokerTool(env, 'alice', 'list_memory_banks', {})).structuredContent)
+    .toEqual({ banks: [{ id: garden, name: 'Garden designs', assistantVisible: true, isDefault: true, boardLabel: false }] });
+  expect((await createMemory(env, 'alice', { ...imported, title: 'New web note' })).memory.bankId).toBe(garden);
+  expect((await createMemory(env, 'alice', { ...imported, title: 'Unfiled', bankId: null })).memory.bankId).toBeNull();
+  expect((await createMemory(env, 'alice', imported)).memory.bankId).toBeNull();
+  const args = { title: 'Plant list', text: 'Save two rows for herbs.', idempotencyKey: 'chosen-capture' };
+  const first = await executeBrokerTool(env, 'alice', 'save_memory', args);
+  const id = first.structuredContent?.id as string;
+  expect(first.structuredContent).toEqual({ id: expect.any(String), deduplicated: false });
+  expect(await getMemory(env, 'alice', id)).toMatchObject({ bankId: garden, assistantAccess: false, sharedConnectionIds: [], pinned: false });
+  expect((await executeBrokerTool(env, 'alice', 'get_my_memories', { bankId: garden })).structuredContent).toEqual({ memories: [] });
+  await http(app, 'alice', '/memory-banks/default', 'PUT', { bankId: privateBank });
+  expect((await executeBrokerTool(env, 'alice', 'save_memory', args)).structuredContent).toEqual({ id, deduplicated: true });
+  expect((await getMemory(env, 'alice', id)).bankId).toBe(garden);
+  expect(await executeBrokerTool(env, 'alice', 'save_memory', { ...args, bankId: null })).toHaveProperty('isError', true);
+  for (const bankId of [privateBank, foreign]) {
+    expect(await executeBrokerTool(env, 'alice', 'save_memory', { ...args, bankId, idempotencyKey: 'unavailable-bank' })).toHaveProperty('isError', true);
+  }
+  const shared = await replaceMemoryShares(env, 'alice', old.id, { assistantAccess: true, connectionIds: [connectionId], revision: old.revision });
+  const path = '/memories/' + old.id + '/bank';
+  expect(await http(app, 'alice', path, 'PUT', { bankId: garden, revision: shared.revision })).toHaveProperty('status', 200);
+  expect(await getMemory(env, 'alice', old.id)).toMatchObject({ bankId: garden, assistantAccess: true, sharedConnectionIds: [connectionId] });
+  expect(await http(app, 'alice', path, 'PUT', { bankId: null, revision: shared.revision })).toHaveProperty('status', 409);
+  expect((await executeBrokerTool(env, 'alice', 'get_my_memories', { bankId: garden })).structuredContent)
+    .toEqual({ memories: [{ id: old.id, title: old.title }] });
+  expect(await executeBrokerTool(env, 'alice', 'file_memory', { memoryId: id, bankId: garden })).toHaveProperty('isError', true);
+  expect((await executeBrokerTool(env, 'alice', 'file_memory', { memoryId: old.id, bankId: null })).structuredContent).toEqual({ id: old.id });
+  expect((await executeBrokerTool(env, 'alice', 'file_memory', { memoryId: old.id, bankId: garden })).structuredContent).toEqual({ id: old.id });
+  await http(app, 'alice', '/memory-banks/' + garden + '/visibility', 'PUT', { assistantVisible: false });
+  expect((await executeBrokerTool(env, 'alice', 'get_my_memories', { bankId: garden })).structuredContent).toEqual({ memories: [] });
+  expect(JSON.stringify(await readSharedMemories(env, 'bob', { connectionId }))).not.toContain(garden);
+});
+
+it('intersects bulletin pins with live grants and withdraws pins on content edits', async () => {
+  const app = testApp();
+  const initial = (await createMemory(env, 'alice', imported)).memory;
+  const path = '/memories/' + initial.id + '/pin';
+  const board = async (user: string, connection = false) =>
+    (await executeBrokerTool(env, user, 'get_memory_board', connection ? { connectionId } : {})).structuredContent;
+  expect(await http(app, 'bob', path, 'PUT', { pinned: true, revision: initial.revision })).toHaveProperty('status', 409);
+  await http(app, 'alice', path, 'PUT', { pinned: true, revision: initial.revision });
+  const pinned = await getMemory(env, 'alice', initial.id);
+  expect(pinned.pinned).toBe(true);
+  expect(await board('alice')).toEqual({ memories: [] });
+  expect(await board('bob', true)).toEqual({ memories: [] });
+  const titles = { memories: [{ id: initial.id, title: initial.title }] };
+  expect(await (await http(app, 'alice', '/memory-board')).json()).toEqual(titles);
+  await replaceMemoryShares(env, 'alice', initial.id, { revision: pinned.revision, assistantAccess: true, connectionIds: [connectionId] });
+  expect((await executeBrokerTool(env, 'alice', 'pin_memory', { memoryId: initial.id, pinned: false })).structuredContent).toEqual({ id: initial.id, pinned: false });
+  expect(await board('alice')).toEqual({ memories: [] });
+  expect((await executeBrokerTool(env, 'alice', 'pin_memory', { memoryId: initial.id, pinned: true })).structuredContent).toEqual({ id: initial.id, pinned: true });
+  expect(await board('alice')).toEqual(titles);
+  expect(await board('bob', true)).toEqual(titles);
+  expect(await board('casey', true)).toMatchObject({ error: { code: 'not_found' } });
+  const edited = await updateMemory(env, 'alice', initial.id, { revision: (await getMemory(env, 'alice', initial.id)).revision, title: 'New wording', text: imported.text });
+  expect(edited).toMatchObject({ pinned: false, sharedConnectionIds: [], assistantAccess: false });
+  expect(await board('bob', true)).toEqual({ memories: [] });
+  const reshared = await replaceMemoryShares(env, 'alice', edited.id, { revision: edited.revision, assistantAccess: true, connectionIds: [connectionId] });
+  await http(app, 'alice', path, 'PUT', { pinned: true, revision: reshared.revision });
+  await revokeConnection(env, 'alice', connectionId);
+  expect(await board('bob', true)).toMatchObject({ error: { code: 'not_found' } });
+  db.prepare('UPDATE memories SET retention_at=1 WHERE id=?').run(edited.id);
+  expect(await board('alice')).toEqual({ memories: [] });
+});
+
+it('rechecks the assistant token before bank capture and before returning bank names', async () => {
+  await http(testApp(), 'alice', '/memory-banks', 'POST', { name: 'Personal projects', assistantVisible: true });
+  const proof = activeAssistant('alice');
+  const args = { title: 'New note', text: 'Selected excerpt.', idempotencyKey: 'revoked-capture' };
+  atNextPrimaryBatch(() => db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch() WHERE token_hash=?').run(proof.tokenHash));
+  expect(await executeBrokerTool(env, 'alice', 'save_memory', args, proof)).toHaveProperty('isError', true);
+  expect(await listMemories(env, 'alice')).toEqual([]);
+  expect(await executeBrokerTool(env, 'alice', 'list_memory_banks', {}, proof)).toHaveProperty('isError', true);
+});
+
+it('lets ChatGPT create banks and choose future destinations without revealing private bank labels on a peer board', async () => {
+  const app = testApp();
+  const name = 'Design notebook';
+  await http(app, 'alice', '/memory-banks', 'POST', { name, assistantVisible: false });
+  const args = { name, idempotencyKey: 'new-chat-bank' };
+  const bankId = (await executeBrokerTool(env, 'alice', 'create_memory_bank', args)).structuredContent?.id;
+  expect(bankId).toEqual(expect.any(String));
+  expect((await executeBrokerTool(env, 'alice', 'create_memory_bank', args)).structuredContent).toEqual({ id: bankId });
+  expect((await executeBrokerTool(env, 'alice', 'set_default_memory_bank', { bankId })).structuredContent).toEqual({ bankId });
+  expect((await executeBrokerTool(env, 'bob', 'set_default_memory_bank', { bankId })).isError).toBe(true);
+  const { memory } = await createMemory(env, 'alice', imported);
+  expect(memory.bankId).toBe(bankId);
+  const released = await replaceMemoryShares(env, 'alice', memory.id, { assistantAccess: false, connectionIds: [connectionId], revision: memory.revision });
+  await http(app, 'alice', '/memories/' + memory.id + '/pin', 'PUT', { revision: released.revision, pinned: true });
+  const board = async () => (await executeBrokerTool(env, 'bob', 'get_memory_board', { connectionId })).structuredContent;
+  const title = { id: memory.id, title: memory.title };
+  expect(await board()).toEqual({ memories: [title] });
+  const path = '/memory-banks/' + bankId + '/board-label';
+  expect(await http(app, 'alice', path, 'PUT', { boardLabel: true })).toHaveProperty('status', 200);
+  expect(await board()).toEqual({ memories: [{ ...title, bankName: name }] });
+  atNextPrimaryBatch(() => db.prepare('UPDATE memory_banks SET board_label=0 WHERE id=?').run(bankId as string));
+  expect(await board()).toEqual({ memories: [title] });
+  expect(await http(app, 'alice', '/memory-banks/' + bankId + '/visibility', 'PUT', { assistantVisible: false })).toHaveProperty('status', 200);
+  expect((await executeBrokerTool(env, 'alice', 'list_memory_banks', {})).structuredContent).toEqual({ banks: [] });
 });
