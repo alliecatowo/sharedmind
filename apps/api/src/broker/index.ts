@@ -37,6 +37,7 @@ import {
   listMemoryExchangeAccess, listWebsiteExchangeAttachments, readExchangeAttachment, readExchangeMemories, revokeExchangeMemory,
 } from './exchange-memories';
 import { bankChoice, bankListOutput, createBank, createChatBankInput, fileChatMemory, fileChatMemoryInput, listBanks, setDefaultBank } from './memory-banks';
+import { projectRoutes } from './project-routes';
 import { bankRoutes } from './memory-bank-routes';
 import { boardInput, boardOutput, chatPinInput, pinChatMemory, readBoard, captureMemory, captureMemoryInput } from './memories';
 import { type AssistantReadProof, getMemoryReadReceipts } from './memory-access';
@@ -255,6 +256,7 @@ export function createBrokerRoutes() {
   }));
   app.get('/invitations', async (c) => c.json({ invitations: await listInvitations(c.env, c.get('userId')) }));
   app.route('/', bankRoutes);
+  app.route('/', projectRoutes);
   app.get('/memories', async (c) => c.json({ memories: await listMemories(c.env, c.get('userId')) }));
   app.get('/memories/export', async (c) => {
     const library = await exportMemoryLibrary(c.env, c.get('userId'));

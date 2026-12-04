@@ -1,0 +1,188 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { Hono } from 'hono';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Env } from '../env';
+import { sqliteBinding } from '../sqlite-test-binding';
+import { acceptInvitation, createInvitation, setProfile } from './account';
+import { createBrokerRoutes } from './index';
+import {
+  addProjectEntry, createProject, editProjectEntry, getProjectHandoff, inviteProjectMember, listProjects,
+  projectCanvasOutput, projectHandoffOutput, readProject, respondToProjectInvitation, setProjectMemberRole,
+} from './projects';
+
+vi.mock('../oauth', () => ({ grantIsLive: vi.fn() }));
+
+type Web = { Bindings: Env; Variables: { userId: string; sessionId?: string } };
+const web = (name: string) => ({ channel: 'website' as const, sessionId: name + '-session' });
+const migrations = new URL('../../migrations/', import.meta.url);
+let db: DatabaseSync;
+let env: Env;
+let app: Hono<Web>;
+let id: string;
+let connectionId: string;
+const create = { title: 'Airport transfer', idempotencyKey: 'create-project-test' };
+const add = { kind: 'brief' as const, text: 'Meet at the south exit.', idempotencyKey: 'brief-project-test' };
+beforeEach(async () => {
+  db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys=ON');
+  for (const name of readdirSync(migrations).sort()) {
+    if (name.endsWith('.sql')) db.exec(readFileSync(new URL(name, migrations), 'utf8'));
+  }
+  env = { ORIGIN: 'https://sharedmind.example', DB: sqliteBinding(db), CONTENT_KEY: btoa('P'.repeat(32)), QUEUE: { send: vi.fn() } } as unknown as Env;
+  for (const name of ['alice', 'bob', 'casey']) {
+    db.prepare('INSERT INTO auth_user(id,username) VALUES (?,?)').run(name, name);
+    await setProfile(env, name, { handle: name, displayName: name });
+    db.prepare('INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES (?,?,?,unixepoch()+3600)')
+      .run(name + '-session', name, name);
+  }
+  connectionId = (await acceptInvitation(env, 'bob', (await createInvitation(env, 'alice')).code)).id;
+  id = (await createProject(env, 'alice', create, web('alice'))).project.id;
+  app = new Hono<Web>();
+  app.use('*', async (c, next) => {
+    const user = c.req.header('test-user')!;
+    c.set('userId', user);
+    c.set('sessionId', user + '-session');
+    return next();
+  });
+  app.route('/api', createBrokerRoutes());
+});
+afterEach(() => { vi.restoreAllMocks(); db.close(); });
+
+const req = (user: string, method: string, path = '', body?: unknown) =>
+  app.request('/api/projects' + path, {
+    method, headers: { 'test-user': user, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
+  }, env);
+const path = () => '/' + id;
+const offer = (role: 'viewer' | 'editor', key = 'project-invite') =>
+  inviteProjectMember(env, 'alice', id, { connectionId, role, idempotencyKey: key }, web('alice'));
+async function join(role: 'viewer' | 'editor') {
+  await offer(role);
+  const { invitations } = await listProjects(env, 'bob', web('bob'));
+  await respondToProjectInvitation(env, 'bob', id, invitations[0]!.id, 'accept', web('bob'));
+  return invitations[0]!.id;
+}
+
+it('creates once, protects encrypted project data, attributes edits and validates route inputs', async () => {
+  expect((await createProject(env, 'alice', create, web('alice'))).project.id).toBe(id);
+  expect((await req('alice', 'POST', '', { ...create, title: 'other' })).status).toBe(409);
+  expect((await req('alice', 'POST', path() + '/entries', { ...add, memoryId: crypto.randomUUID() })).status).toBe(400);
+  expect((await req('casey', 'GET', path())).status).toBe(404);
+  const first = await addProjectEntry(env, 'alice', id, add, web('alice'));
+  expect(first.version).toBe(1);
+  expect(first.revision).toBe(2);
+  expect(await addProjectEntry(env, 'alice', id, add, web('alice'))).toEqual(first);
+  expect((await req('alice', 'POST', path() + '/entries', { ...add, text: 'different' })).status).toBe(409);
+  expect(Object.values(db.prepare('SELECT * FROM shared_projects').get()!)).not.toContain(create.title);
+  expect(Object.values(db.prepare('SELECT * FROM project_entries').get()!)).not.toContain(add.text);
+  const membership = await join('viewer');
+  expect((await req('bob', 'POST', path() + '/entries', add)).status).toBe(403);
+  await setProjectMemberRole(env, 'alice', id, membership, 'editor', web('alice'));
+  const edit = { expectedVersion: 1, text: 'West exit.', idempotencyKey: 'revised-brief' };
+  const result = await editProjectEntry(env, 'bob', id, first.entryId, edit, web('bob'));
+  expect(result.version).toBe(2);
+  expect(await editProjectEntry(env, 'bob', id, first.entryId, edit, web('bob'))).toEqual(result);
+  expect((await req('bob', 'PATCH', path() + '/entries/' + first.entryId, { ...edit, idempotencyKey: 'different-update' })).status).toBe(409);
+  const canvas = projectCanvasOutput.parse(await (await req('alice', 'GET', path())).json());
+  expect(canvas.entries[0]).toMatchObject({ text: edit.text, author: { handle: 'alice' }, updatedBy: { handle: 'bob' }, version: 2 });
+  const withdrawal = { expectedVersion: 2, idempotencyKey: 'withdraw-entry' };
+  const entryPath = path() + '/entries/' + first.entryId;
+  expect((await req('bob', 'DELETE', entryPath, withdrawal)).status).toBe(409);
+  expect((await req('alice', 'DELETE', entryPath, withdrawal)).status).toBe(200);
+  expect((await req('alice', 'DELETE', entryPath, withdrawal)).status).toBe(200);
+  expect(await addProjectEntry(env, 'alice', id, add, web('alice'))).toEqual(first);
+  expect((await getProjectHandoff(env, 'bob', id, web('bob'))).entries).toEqual([]);
+});
+
+it('separates invitation previews from authorized content and does not revive removed or declined invitations on retry', async () => {
+  await addProjectEntry(env, 'alice', id, add, web('alice'));
+  await offer('viewer');
+  const bob = await listProjects(env, 'bob', web('bob'));
+  expect(bob.projects).toEqual([]);
+  expect(bob.invitations[0]).toMatchObject({ projectId: id, title: create.title, owner: { handle: 'alice' } });
+  expect(JSON.stringify(bob)).not.toContain(add.text);
+  expect((await req('bob', 'GET', path() + '/handoff')).status).toBe(404);
+  const route = path() + '/members/' + bob.invitations[0]!.id;
+  expect((await req('casey', 'POST', route + '/respond', { decision: 'accept' })).status).toBe(404);
+  expect((await req('bob', 'POST', route + '/respond', { decision: 'decline' })).status).toBe(200);
+  await offer('viewer');
+  expect((await listProjects(env, 'bob', web('bob'))).invitations).toEqual([]);
+  await offer('editor', 'invite-again');
+  const again = (await listProjects(env, 'bob', web('bob'))).invitations[0]!;
+  expect(again.id).not.toBe(bob.invitations[0]!.id);
+  expect((await req('bob', 'POST', route + '/respond', { decision: 'accept' })).status).toBe(404);
+  const next = path() + '/members/' + again.id;
+  expect((await req('bob', 'POST', next + '/respond', { decision: 'accept' })).status).toBe(200);
+  expect((await req('bob', 'PATCH', next, { role: 'viewer' })).status).toBe(404);
+  expect((await req('bob', 'DELETE', next)).status).toBe(404);
+  expect((await req('bob', 'POST', path() + '/leave')).status).toBe(200);
+  expect((await req('bob', 'GET', path())).status).toBe(404);
+});
+
+it('invalidates a pending detail read on connection revocation and requires a fresh invitation after reconnect', async () => {
+  await join('editor');
+  await addProjectEntry(env, 'alice', id, add, web('alice'));
+  const original = env.DB.batch.bind(env.DB);
+  vi.spyOn(env.DB, 'batch').mockImplementationOnce(async statements => {
+    const result = await original(statements);
+    db.prepare("UPDATE connections SET state='revoked' WHERE id=?").run(connectionId);
+    return result as never;
+  });
+  await expect(readProject(env, 'bob', id, web('bob'))).rejects.toMatchObject({ status: 404 });
+  const fresh = (await acceptInvitation(env, 'bob', (await createInvitation(env, 'alice')).code)).id;
+  expect(fresh).not.toBe(connectionId);
+  expect(await listProjects(env, 'bob', web('bob'))).toEqual({ projects: [], invitations: [] });
+  expect((await req('bob', 'POST', path() + '/entries', add)).status).toBe(404);
+});
+
+it('uses current session and token proofs inside writes and released reads', async () => {
+  const member = await join('editor');
+  const oauth = { generation: 'current', tokenHash: 'b'.repeat(64) };
+  db.prepare("INSERT INTO oauth_binding(user_id,generation,expires_at) VALUES ('bob','current',unixepoch()+100)").run();
+  db.prepare("INSERT INTO oauth_token_ledger VALUES (?,'bob','current','grant','client','access',unixepoch()+100,NULL)").run(oauth.tokenHash);
+  const access = { channel: 'assistant' as const, oauth };
+  const written = await addProjectEntry(env, 'bob', id, add, access);
+  const returned = await getProjectHandoff(env, 'bob', id, access);
+  expect(returned.entries[0]).toMatchObject({ id: written.entryId, authoringChannel: 'assistant', updatedVia: 'assistant' });
+  const original = env.DB.batch.bind(env.DB);
+  vi.spyOn(env.DB, 'batch').mockImplementationOnce(async statements => {
+    db.prepare("UPDATE project_members SET role='viewer' WHERE id=?").run(member);
+    return original(statements) as never;
+  });
+  await expect(editProjectEntry(env, 'bob', id, written.entryId, { text: 'No longer allowed', expectedVersion: 1, idempotencyKey: 'late-edit' }, access))
+    .rejects.toMatchObject({ status: 403 });
+  vi.spyOn(env.DB, 'batch').mockImplementationOnce(async statements => {
+    const result = await original(statements);
+    db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch()').run();
+    return result as never;
+  });
+  await expect(getProjectHandoff(env, 'bob', id, access)).rejects.toMatchObject({ status: 404 });
+  await expect(addProjectEntry(env, 'bob', id, add, access)).rejects.toMatchObject({ status: 404 });
+  db.prepare("DELETE FROM auth_session WHERE user_id='alice'").run();
+  expect((await req('alice', 'GET', path())).status).toBe(404);
+  expect((await req('alice', 'POST', path() + '/entries', add)).status).toBe(404);
+});
+
+it('paginates the handoff at an exact revision and removes content on owner deletion', async () => {
+  for (let n = 0; n < 13; n++) {
+    await addProjectEntry(env, 'alice', id, { ...add, idempotencyKey: 'many-entries-' + n, text: String(n) }, web('alice'));
+  }
+  const first = projectHandoffOutput.parse(await (await req('alice', 'GET', path() + '/handoff')).json());
+  expect(first.entries).toHaveLength(12);
+  expect(first.omittedCount).toBe(1);
+  const next = await getProjectHandoff(env, 'alice', id, web('alice'), first.nextCursor!);
+  expect(next.entries.map(e => e.text)).toEqual(['0']);
+  expect(next.nextCursor).toBeNull();
+  const [a, b] = await Promise.allSettled(['second', 'third'].map(text =>
+    editProjectEntry(env, 'alice', id, first.entries[0]!.id, { expectedVersion: 1, text, idempotencyKey: 'concurrent-' + text }, web('alice'))));
+  expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected']);
+  await expect(getProjectHandoff(env, 'alice', id, web('alice'), first.nextCursor!)).rejects.toMatchObject({ status: 409 });
+  expect((await req('alice', 'DELETE', path(), { expectedRevision: first.revision })).status).toBe(409);
+  const canvas = await readProject(env, 'alice', id, web('alice'));
+  expect((await req('alice', 'DELETE', path(), { expectedRevision: canvas.project.revision })).status).toBe(200);
+  expect((await req('alice', 'GET', path())).status).toBe(404);
+  expect((await req('alice', 'POST', '', create)).status).toBe(404);
+  expect(db.prepare('SELECT COUNT(*) AS n FROM project_entries').get()!.n).toBe(0);
+  expect(db.prepare('SELECT COUNT(*) AS n FROM project_operations').get()!.n).toBe(0);
+  expect(db.prepare('SELECT title_ciphertext FROM shared_projects').get()!.title_ciphertext).toBeNull();
+});
