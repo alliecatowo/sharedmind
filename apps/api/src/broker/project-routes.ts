@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
 import { z } from 'zod';
+import { projectInviteLinkRoutes } from './project-invite-links';
 import { parse, uid } from './contracts';
 import {
   addProjectEntry, addProjectEntryInput, copyMemoryToProject, projectMemoryCopyInput, createProject, createProjectInput, deleteProject, deleteProjectInput,
@@ -11,6 +12,7 @@ import {
 
 type Website = { Bindings: Env; Variables: { userId: string; sessionId?: string } };
 export const projectRoutes = new Hono<Website>();
+projectRoutes.route('/', projectInviteLinkRoutes);
 const proof = (c: Context<Website>) => ({ channel: 'website' as const, sessionId: c.get('sessionId') });
 const projectId = (c: Context<Website>) => parse(uid, c.req.param('id'));
 const memberId = (c: Context<Website>) => parse(uid, c.req.param('memberId'));

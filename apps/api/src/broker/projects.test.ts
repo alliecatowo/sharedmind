@@ -276,3 +276,223 @@ it('publishes only an exact reviewed private excerpt with live source and destin
   expect((await req('bob', 'POST', route, { ...input, memoryId: personal.memory.id, memoryRevision: personal.memory.revision,
     text: personal.memory.text, idempotencyKey: 'viewer-publish-own' })).status).toBe(403);
 });
+
+type IssuedLink = { id: string; token: string; role: 'viewer' | 'editor'; expiresAt: string };
+async function issueLink(role: IssuedLink['role'] = 'viewer', key = crypto.randomUUID()) {
+  const response = await req('alice', 'POST', path() + '/invite-links', {
+    role,
+    days: 1,
+    idempotencyKey: key,
+  });
+  expect(response.status).toBe(201);
+  return response.json<IssuedLink>();
+}
+
+function useLink(user: string, action: 'preview' | 'accept', token: string) {
+  return app.request(
+    '/api/project-invitations/' + action,
+    {
+      method: 'POST',
+      headers: { 'test-user': user, 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+    },
+    env,
+  );
+}
+
+it('allows only the owner to issue and revoke project invitations and never lists bearer tokens', async () => {
+  const links = path() + '/invite-links';
+  const key = crypto.randomUUID();
+  const link = await issueLink('editor', key);
+  expect(link.token).toMatch(/^smpi_[A-Za-z0-9_-]{43}$/);
+  expect(Object.values(db.prepare('SELECT * FROM project_invite_links').get()!)).not.toContain(link.token);
+  const expectedExpiry = Date.now() + 86_400_000;
+  expect(Math.abs(Date.parse(link.expiresAt) - expectedExpiry)).toBeLessThan(3000);
+  const list = await req('alice', 'GET', links);
+  expect(await list.json()).toEqual({ links: [{ id: link.id, role: link.role, expiresAt: link.expiresAt }] });
+  expect((await req('alice', 'POST', links, { role: 'editor', days: 1, idempotencyKey: key })).status).toBe(
+    409,
+  );
+  await join('editor');
+  expect((await req('bob', 'GET', links)).status).toBe(404);
+  expect((await req('bob', 'DELETE', links + '/' + link.id)).status).toBe(404);
+  expect((await req('bob', 'POST', links, { role: 'viewer', days: 1, idempotencyKey: key })).status).toBe(
+    404,
+  );
+  const invalid = {
+    error: { code: 'invitation_unavailable', message: 'This project invitation is unavailable.' },
+  };
+  for (const user of ['alice', 'bob'])
+    expect(await (await useLink(user, 'preview', link.token)).json()).toEqual(invalid);
+  for (const action of ['preview', 'accept'] as const)
+    expect((await useLink('', action, link.token)).status).toBe(401);
+  const preview = await useLink('casey', 'preview', link.token);
+  expect(Object.keys(await preview.clone().json()).sort()).toEqual([
+    'expiresAt',
+    'owner',
+    'projectId',
+    'role',
+    'title',
+  ]);
+  expect(await preview.json()).toMatchObject({
+    projectId: id,
+    title: create.title,
+    role: 'editor',
+    owner: { handle: 'alice' },
+  });
+  expect((await req('casey', 'GET', path())).status).toBe(404);
+  expect((await req('alice', 'DELETE', links + '/' + link.id)).status).toBe(200);
+  for (const action of ['preview', 'accept'] as const)
+    expect(await (await useLink('casey', action, link.token)).json()).toEqual(invalid);
+  const expired = await issueLink();
+  db.prepare('UPDATE project_invite_links SET expires_at=unixepoch() WHERE id=?').run(expired.id);
+  expect(await (await useLink('casey', 'accept', expired.token)).json()).toEqual(invalid);
+  expect(await (await req('alice', 'GET', links)).json()).toEqual({ links: [] });
+});
+
+it('grants exactly one disconnected person project-only access with independent role and reader lifecycle', async () => {
+  const other = await createProject(
+    env,
+    'alice',
+    { title: 'Other project', idempotencyKey: 'other-space' },
+    web('alice'),
+  );
+  const entry = await addProjectEntry(env, 'alice', id, add, web('alice'));
+  const link = await issueLink();
+  const beforeConnections = db.prepare('SELECT * FROM connections').all();
+  expect((await useLink('casey', 'preview', link.token)).status).toBe(200);
+  expect(await (await useLink('casey', 'accept', link.token)).json()).toEqual({ projectId: id });
+  expect(db.prepare('SELECT * FROM connections').all()).toEqual(beforeConnections);
+  expect(
+    db.prepare('SELECT connection_id FROM project_members WHERE project_id=? AND user_id=?').get(id, 'casey')!
+      .connection_id,
+  ).toBeNull();
+  expect((await useLink('casey', 'accept', link.token)).status).toBe(404);
+  expect((await useLink('bob', 'preview', link.token)).status).toBe(404);
+  expect((await req('casey', 'GET', '/' + other.project.id)).status).toBe(404);
+  const shared = await readProject(env, 'casey', id, web('casey'));
+  expect(shared.project.role).toBe('viewer');
+  expect(shared.entries[0]!.id).toBe(entry.entryId);
+  const memberId = shared.members[0]!.id;
+  expect((await req('casey', 'POST', path() + '/entries', add)).status).toBe(403);
+  await setProjectMemberRole(env, 'alice', id, memberId, 'editor', web('alice'));
+  expect((await req('casey', 'POST', path() + '/entries', add)).status).toBe(201);
+
+  const readers = path() + '/readers';
+  const reader = await (
+    await req('casey', 'POST', readers, { client: 'other', days: 1 })
+  ).json<{ id: string }>();
+  const read = () => getProjectHandoff(env, 'casey', id, { channel: 'project-reader', readerId: reader.id });
+  expect((await read()).projectId).toBe(id);
+  const connected = await acceptInvitation(env, 'casey', (await createInvitation(env, 'alice')).code);
+  expect(
+    (
+      await req('alice', 'POST', path() + '/members', {
+        connectionId: connected.id,
+        role: 'editor',
+        idempotencyKey: 'already-in-project',
+      })
+    ).status,
+  ).toBe(409);
+  db.prepare("UPDATE connections SET state='revoked' WHERE id=?").run(connected.id);
+  expect((await read()).projectId).toBe(id);
+  expect((await req('alice', 'DELETE', path() + '/members/' + memberId)).status).toBe(200);
+  expect((await req('casey', 'GET', path())).status).toBe(404);
+  await expect(read()).rejects.toMatchObject({ status: 404 });
+  expect(db.prepare('SELECT 1 FROM project_readers WHERE id=?').get(reader.id)).toBeUndefined();
+
+  const renewal = await issueLink();
+  await useLink('casey', 'accept', renewal.token);
+  expect((await req('casey', 'POST', path() + '/leave')).status).toBe(200);
+  expect((await req('casey', 'GET', path())).status).toBe(404);
+});
+
+it('serializes competing redemptions and fences revocation at the write', async () => {
+  const link = await issueLink();
+  const results = await Promise.all(['casey', 'bob'].map((user) => useLink(user, 'accept', link.token)));
+  expect(results.map((r) => r.status).sort()).toEqual([200, 404]);
+  expect(db.prepare('SELECT COUNT(*) AS n FROM project_members WHERE project_id=?').get(id)!.n).toBe(1);
+  const remaining = results[0]!.status === 200 ? 'bob' : 'casey';
+  const second = await issueLink();
+  const batch = env.DB.batch.bind(env.DB);
+  vi.spyOn(env.DB, 'batch').mockImplementationOnce(async (statements) => {
+    db.prepare('UPDATE project_invite_links SET closed_at=unixepoch() WHERE id=?').run(second.id);
+    return batch(statements) as never;
+  });
+  expect((await useLink(remaining, 'accept', second.token)).status).toBe(404);
+  expect(db.prepare('SELECT COUNT(*) AS n FROM project_members WHERE project_id=?').get(id)!.n).toBe(1);
+
+  const pending = await issueLink();
+  db.prepare("DELETE FROM agents WHERE user_id='alice'").run();
+  expect((await useLink(remaining, 'preview', pending.token)).status).toBe(404);
+  expect(db.prepare('SELECT COUNT(*) AS n FROM project_invite_links').get()!.n).toBe(0);
+});
+
+it('isolates real people, public directory reviewers, staging reviewers and staging probes in both directions', async () => {
+  const cohorts = [
+    ['alice', 'casey'],
+    ['directory-review-synthetic-alpha', 'directory-review-synthetic-beta'],
+    ['reviewer-alpha', 'reviewer-beta'],
+    ['probe-alpha', 'probe-beta'],
+  ];
+  for (const [index, user] of cohorts.slice(1).flat().entries()) {
+    db.prepare('INSERT INTO auth_user(id,username) VALUES (?,?)').run(user, user);
+    await setProfile(env, user, { handle: 'synthetic' + index, displayName: 'Demo ' + index });
+    db.prepare(
+      'INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES (?,?,?,unixepoch()+3600)',
+    ).run(web(user).sessionId, user, user);
+  }
+  for (const [sponsor, partner] of cohorts) {
+    const project = await createProject(
+      env,
+      sponsor!,
+      { title: 'Isolated', idempotencyKey: 'cohort-project' },
+      web(sponsor!),
+    );
+    const issued = await req(sponsor!, 'POST', '/' + project.project.id + '/invite-links', {
+      role: 'viewer',
+      days: 7,
+      idempotencyKey: 'cohort-link',
+    });
+    const { token } = await issued.json<IssuedLink>();
+    for (const [other, guest] of cohorts) {
+      if (other === sponsor) continue;
+      expect((await useLink(guest!, 'preview', token)).status).toBe(404);
+      expect((await useLink(guest!, 'accept', token)).status).toBe(404);
+    }
+    expect((await useLink(partner!, 'accept', token)).status).toBe(200);
+  }
+});
+
+it('migrates a connected membership and reader without changing the project revision or breaking revocation', () => {
+  const legacy = new DatabaseSync(':memory:');
+  try {
+    legacy.exec('PRAGMA foreign_keys=ON');
+    for (const file of readdirSync(migrations)
+      .sort()
+      .filter((name) => name.endsWith('.sql') && name < '0025')) {
+      legacy.exec(readFileSync(new URL(file, migrations), 'utf8'));
+    }
+    legacy.exec(`
+      INSERT INTO auth_user(id,username) VALUES ('a','aaa'),('b','bbb');
+      INSERT INTO agents(user_id,id,handle,display_name,created_at)
+        VALUES('a','agent-a','aaa','A',1),('b','agent-b','bbb','B',1);
+      INSERT INTO connections(id,user_a_id,user_b_id,state,created_at) VALUES('c','a','b','active',1);
+      INSERT INTO shared_projects(id,owner_id,create_key,create_fingerprint,title_ciphertext) VALUES('p','a','key','fp','title');
+      INSERT INTO project_members VALUES('m','p','b','c','editor','active');
+      INSERT INTO project_readers(id,project_id,sponsor_user_id,token_hash,client,expires_at) VALUES('r','p','b','hash','other',9999999999);
+    `);
+    const member = legacy.prepare('SELECT * FROM project_members').get();
+    const revision = legacy.prepare('SELECT revision FROM shared_projects').get();
+    legacy.exec(readFileSync(new URL('0025_project_invitation_links.sql', migrations), 'utf8'));
+    expect(legacy.prepare('SELECT * FROM project_members').get()).toEqual(member);
+    expect(legacy.prepare('SELECT revision FROM shared_projects').get()).toEqual(revision);
+    expect(legacy.prepare('SELECT id FROM project_readers').get()!.id).toBe('r');
+    expect(legacy.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    legacy.exec("UPDATE connections SET state='revoked' WHERE id='c'");
+    expect(legacy.prepare('SELECT * FROM project_members').get()).toBeUndefined();
+    expect(legacy.prepare('SELECT * FROM project_readers').get()).toBeUndefined();
+  } finally {
+    legacy.close();
+  }
+});
