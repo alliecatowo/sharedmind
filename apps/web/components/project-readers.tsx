@@ -7,7 +7,7 @@ import { ErrorBox, errorText } from "@/components/shared";
 
 const clients = {codex:"Codex", "claude-code":"Claude Code", other:"Other MCP client"} as const;
 type Client = keyof typeof clients;
-type Reader = { id:string; client:Client; sponsorHandle:string; expiresAt:string };
+type Reader = { id:string; client:Client; sponsorHandle:string; expiresAt:string; lastReadAt:string|null; lastReadRevision:number|null };
 type Issued = { id:string; secret:string; endpoint:string; expiresAt:string };
 type Props = { projectId:string; role:"owner"|"editor"|"viewer" };
 
@@ -15,7 +15,7 @@ function ReaderPanel({ projectId,role }:Props) {
   const path = "/projects/" + encodeURIComponent(projectId) + "/readers";
   const uid = useId();
   const [open,setOpen] = useState(false);
-  const result = useResource<{readers:Reader[]}>(open ? path : null);
+  const result = useResource<{readers:Reader[]}>(open ? path : null, 30_000);
   const [client,setClient] = useState<Client>("codex");
   const [days,setDays] = useState(7);
   const [issued,setIssued] = useState<Issued|null>(null);
@@ -42,7 +42,7 @@ function ReaderPanel({ projectId,role }:Props) {
   }}>
     <summary className="cursor-pointer font-medium"><Cable size={16} className="mr-2 inline" />Connect another agent</summary>
     {open && <div className="space-y-4 pt-4 text-sm">
-      <p>Give an MCP client a read-only key for this project. Anyone holding the key can read its shared entries until it expires or you revoke it.</p>
+      <p>Give an MCP client a read-only key for this project. Anyone holding the key can read its shared entries until it expires or you revoke it. The project records the most recent revision returned for each key.</p>
       {error && <ErrorBox message={error} />}
       {result.error && <ErrorBox message={result.error} />}
       <div className="flex flex-wrap items-end gap-3">
@@ -72,7 +72,7 @@ function ReaderPanel({ projectId,role }:Props) {
       {result.data && <div><h3 className="font-medium">{role==="owner"?"Active project readers":"Your active readers"}</h3>
         {!result.data.readers.length && <p className="mt-1 text-muted-foreground">No active keys.</p>}
         {result.data.readers.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-2">
-          <span>{clients[r.client]} · @{r.sponsorHandle} <small className="block text-muted-foreground">Expires {new Date(r.expiresAt).toLocaleDateString()}</small></span>
+          <span>{clients[r.client]} · @{r.sponsorHandle} <small className="block text-muted-foreground">Expires {new Date(r.expiresAt).toLocaleDateString()} · {r.lastReadAt ? `Last fetched revision ${r.lastReadRevision} · ${new Date(r.lastReadAt).toLocaleString()}` : "No reads yet"}</small></span>
           {removing===r.id ? <div className="flex gap-1"><Button variant="destructive" size="sm" disabled={busy} onClick={()=>revoke(r.id)}>Confirm revocation</Button><Button variant="ghost" size="sm" onClick={()=>setRemoving(null)}>Cancel</Button></div> :
             <Button size="sm" variant="outline" disabled={busy} onClick={()=>setRemoving(r.id)}>Revoke</Button>}
         </div>)}

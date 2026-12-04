@@ -5,7 +5,9 @@ CREATE TABLE project_readers (
   token_hash TEXT NOT NULL UNIQUE,
   client TEXT NOT NULL CHECK(client IN ('codex', 'claude-code', 'other')),
   expires_at INTEGER NOT NULL,
-  revoked_at INTEGER
+  revoked_at INTEGER,
+  last_read_at INTEGER,
+  last_read_revision INTEGER
 );
 CREATE INDEX project_readers_by_sponsor ON project_readers(project_id,sponsor_user_id,expires_at);
 

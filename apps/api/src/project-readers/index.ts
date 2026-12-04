@@ -24,14 +24,14 @@ function websiteScope(env: BrokerEnv, owner: string, sessionId: string | undefin
 projectReaderRoutes.get('/projects/:projectId/readers', async c => {
   const owner = c.get('userId');
   const scope = websiteScope(c.env, owner, c.get('sessionId'), c.req.param('projectId'));
-  const [access, list] = await c.env.DB.batch<{id:string;client:string;handle:string;expires_at:number}>([
+  const [access, list] = await c.env.DB.batch<{id:string;client:string;handle:string;expires_at:number;last_read_at:number|null;last_read_revision:number|null}>([
     scope.query('SELECT 1 FROM permitted'),
-    scope.query(`SELECT r.id,r.client,r.expires_at,a.handle FROM permitted p
+    scope.query(`SELECT r.id,r.client,r.expires_at,r.last_read_at,r.last_read_revision,a.handle FROM permitted p
       JOIN project_readers r ON r.project_id=p.id JOIN agents a ON a.user_id=r.sponsor_user_id
       WHERE (p.role='owner' OR r.sponsor_user_id=?) AND ${active} ORDER BY r.expires_at,r.id`, owner),
   ]);
   if (!access?.results.length) throw new BrokerError(404, 'not_found', 'Project unavailable.');
-  return c.json({ readers: (list?.results ?? []).map(r => ({ id:r.id,client:r.client,sponsorHandle:r.handle,expiresAt:date(Number(r.expires_at)) })) });
+  return c.json({ readers: (list?.results ?? []).map(r => ({ id:r.id,client:r.client,sponsorHandle:r.handle,expiresAt:date(r.expires_at),lastReadAt:r.last_read_at ? date(r.last_read_at):null,lastReadRevision:r.last_read_revision })) });
 });
 
 projectReaderRoutes.post('/projects/:projectId/readers', async c => {
@@ -83,6 +83,11 @@ export async function projectMcp(request: Request, env: Env) {
     if (!args.success) throw new McpError(-32602,'Supply only the cursor returned by the previous page.');
     try {
       const handoff = await getProjectHandoff(env,reader.sponsor_user_id,reader.project_id,{channel:'project-reader',readerId:reader.id},args.data.cursor);
+      const receipt = await env.DB.prepare(`UPDATE project_readers SET last_read_at=unixepoch(),last_read_revision=?
+        WHERE id=? AND revoked_at IS NULL AND expires_at>unixepoch() AND EXISTS
+        (SELECT 1 FROM shared_projects p WHERE p.id=project_readers.project_id AND p.revision=? AND p.title_ciphertext IS NOT NULL)`)
+        .bind(handoff.revision,reader.id,handoff.revision).run();
+      if (!receipt.meta.changes) throw new BrokerError(409,'reader_changed','Read the current project again.');
       const context = {...handoff,role:'viewer' as const};
       return {content:[{type:'text',text:JSON.stringify(context)}],structuredContent:context};
     } catch (error) {
