@@ -5,7 +5,7 @@ import { Hono } from "hono";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { authRoutes } from "./auth";
-import { createChatGptSignInRoutes } from "./chatgpt-sign-in";
+import { createWebsiteSignInRoutes } from "./chatgpt-sign-in";
 import type { Env } from "./env";
 import { sqliteBinding } from "./sqlite-test-binding";
 
@@ -24,7 +24,8 @@ const localCookieName = "__Host-sharedmind";
 const flowCookieName = "__Host-sharedmind-chatgpt";
 const app = new Hono<{ Bindings: Env; Variables: { userId: string } }>();
 app.route("/api/auth", authRoutes(async () => {}, async () => {}));
-app.route(prefix, createChatGptSignInRoutes());
+app.route(prefix, createWebsiteSignInRoutes());
+app.route("/api/auth/github", createWebsiteSignInRoutes("github"));
 let db: DatabaseSync;
 let env: Env;
 let expectedNonce: string;
@@ -254,5 +255,64 @@ describe("optional ChatGPT website sign-in", () => {
     onToken = () => db.exec("DELETE FROM auth_session WHERE id='sess-old'");
     expect((await link.callback()).headers.get("location")).toBe("/settings/?chatgpt=link-conflict");
     expect(db.prepare("SELECT * FROM auth_chatgpt_identity").all()).toEqual([]);
+  });
+});
+
+describe("GitHub website sign-in", () => {
+  const route = "/api/auth/github";
+  async function begin(body: object, session?: string) {
+    const response = await request(route + "/start", { body, cookie: session });
+    expect(response.status).toBe(200);
+    const { authorizationUrl } = await response.json() as { authorizationUrl: string };
+    const url = new URL(authorizationUrl);
+    expect(url.origin + url.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(url.searchParams.has("scope")).toBe(false);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    const browser = cookie(response, "__Host-sharedmind-github")!;
+    return {
+      challenge: url.searchParams.get("code_challenge"),
+      callback: (override?: string) => request(route + "/callback?code=test-code&state=" + url.searchParams.get("state"),
+        { cookie: override ?? [browser, session].filter(Boolean).join("; ") }),
+    };
+  }
+
+  test("registers and logs in by stable GitHub ID, binds PKCE to this browser, and scopes identity unlinking", async () => {
+    expect(await (await request(route + "/status")).json()).toEqual({ available: false });
+    env.GITHUB_SIGNIN_CLIENT_ID = "fixture-public-id";
+    env.GITHUB_SIGNIN_CLIENT_SECRET = "fixture-secret";
+    let loginName = "original-name";
+    let challenge: string | null = null;
+    vi.stubGlobal("fetch", vi.fn(async (target: string, options: RequestInit) => {
+      if (target === "https://github.com/login/oauth/access_token") {
+        const fields = new URLSearchParams(options.body as URLSearchParams);
+        expect(fields.get("client_secret")).toBe("fixture-secret");
+        expect(fields.get("redirect_uri")).toBe(origin + route + "/callback");
+        expect(createHash("sha256").update(fields.get("code_verifier")!).digest("base64url")).toBe(challenge);
+        return Response.json({ access_token: "temporary", token_type: "bearer" });
+      }
+      expect(target).toBe("https://api.github.com/user");
+      expect(new Headers(options.headers).get("authorization")).toBe("Bearer temporary");
+      return Response.json({ id: 1234, login: loginName, email: "example@example.invalid" });
+    }));
+    const register = await begin({ mode: "register", username: "Independent" });
+    challenge = register.challenge;
+    expect((await register.callback("wrong=cookie")).headers.get("location")).toContain("github=retry");
+    const first = await register.callback();
+    const owner = await currentUser(cookie(first, localCookieName));
+    expect(owner?.username).toBe("Independent");
+    expect((await register.callback()).headers.get("location")).toContain("github=retry");
+    loginName = "renamed";
+    const login = await begin({ mode: "login" });
+    challenge = login.challenge;
+    expect(await currentUser(cookie(await login.callback(), localCookieName))).toEqual(owner);
+    expect(db.prepare("SELECT issuer,subject_hash FROM auth_chatgpt_identity").get()).toEqual({ issuer: "https://github.com", subject_hash: hash("1234") });
+
+    const session = passkeyUser("other", "OtherOwner");
+    const link = await begin({ mode: "link" }, session);
+    challenge = link.challenge;
+    expect((await link.callback()).headers.get("location")).toContain("github=link-conflict");
+    db.prepare("INSERT INTO auth_chatgpt_identity VALUES (?,?,?,?)").run(issuer, audience, hash("other"), "other");
+    expect((await request(route + "/unlink", { cookie: session, body: {} })).status).toBe(200);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM auth_chatgpt_identity").get()).toEqual({ n: 2 });
   });
 });

@@ -6,9 +6,9 @@ import { getSession, issueSession, verifyRegistrationCheck, type ChatGptSessionI
 import type { Env } from "./env";
 import { isDirectoryReviewName } from "./directory-review";
 
-const issuer = "https://auth.openai.com";
-const callbackPath = "/api/auth/chatgpt/callback";
-const browserCookie = "__Host-sharedmind-chatgpt";
+const openAiIssuer = "https://auth.openai.com";
+const githubIssuer = "https://github.com";
+type ProviderName = "chatgpt" | "github";
 const cookieOptions = { path: "/", httpOnly: true, secure: true, sameSite: "Lax" as const };
 const lifetimeSeconds = 600;
 const randomProof = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
@@ -18,7 +18,14 @@ const hash = async (value: string) => (await sha256(value)).toString("hex");
 const accountName = z.string().regex(/^[a-zA-Z0-9_-]{3,32}$/);
 type C = Context<{ Bindings: Env; Variables: { userId: string } }>;
 
-function config(env: Env) {
+function config(env: Env, name: ProviderName) {
+  const url = new URL(env.ORIGIN);
+  if (url.protocol !== "https:" || url.origin !== env.ORIGIN) return null;
+  const redirectUri = url.origin + "/api/auth/" + name + "/callback";
+  if (name === "github") {
+    if (!env.GITHUB_SIGNIN_CLIENT_ID || !env.GITHUB_SIGNIN_CLIENT_SECRET) return null;
+    return { clientId: env.GITHUB_SIGNIN_CLIENT_ID, redirectUri, method: "client_secret_post", scopes: "", secret: env.GITHUB_SIGNIN_CLIENT_SECRET };
+  }
   const clientId = env.OPENAI_SIWC_CLIENT_ID;
   const method = env.OPENAI_SIWC_TOKEN_AUTH;
   const secret = env.OPENAI_SIWC_CLIENT_SECRET;
@@ -27,24 +34,22 @@ function config(env: Env) {
   if (method !== "none" && method !== "client_secret_basic" && method !== "client_secret_post") return null;
   if (method !== "none" && !secret?.trim()) return null;
   if (scopes !== "openid" && scopes !== "openid profile email") return null;
-  const url = new URL(env.ORIGIN);
-  if (url.protocol !== "https:" || url.origin !== env.ORIGIN) return null;
-  return { clientId, redirectUri: url.origin + callbackPath, method, scopes, secret: method !== "none" ? secret! : null };
+  return { clientId, redirectUri, method, scopes, secret: method !== "none" ? secret! : null };
 }
 
 const openAiEndpoint = z.string().url().refine(value => {
   const url = new URL(value);
-  return url.origin === issuer && !url.username && !url.password && !url.hash && !url.search;
+  return url.origin === openAiIssuer && !url.username && !url.password && !url.hash && !url.search;
 });
 const discovery = z.object({
-  issuer: z.literal(issuer), authorization_endpoint: openAiEndpoint,
+  issuer: z.literal(openAiIssuer), authorization_endpoint: openAiEndpoint,
   token_endpoint: openAiEndpoint, jwks_uri: openAiEndpoint,
 });
 type Provider = z.output<typeof discovery> & { keys: ReturnType<typeof createRemoteJWKSet> };
 let providerCache: { value: Provider; expires: number } | undefined;
 async function provider(): Promise<Provider> {
   if (providerCache && providerCache.expires > Date.now()) return providerCache.value;
-  const response = await fetch(issuer + "/.well-known/openid-configuration", {
+  const response = await fetch(openAiIssuer + "/.well-known/openid-configuration", {
     redirect: "error", signal: AbortSignal.timeout(5000), headers: { Accept: "application/json" },
   });
   if (!response.ok) throw new Error("ChatGPT identity discovery failed");
@@ -92,8 +97,9 @@ function identityAccount(env: Env, identity: Identity) {
     .bind(identity.issuer, identity.clientId, identity.subjectHash).first<{ user_id: string }>();
 }
 
-async function exchange(code: string, flow: Flow, client: NonNullable<ReturnType<typeof config>>): Promise<Identity> {
-  const { keys, token_endpoint: tokenEndpoint } = await provider();
+async function exchange(name: ProviderName, code: string, flow: Flow, client: NonNullable<ReturnType<typeof config>>): Promise<Identity> {
+  const openAi = name === "chatgpt" ? await provider() : null;
+  const tokenEndpoint = openAi?.token_endpoint ?? githubIssuer + "/login/oauth/access_token";
   const headers = new Headers({ Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" });
   const body = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: client.redirectUri,
     client_id: client.clientId, code_verifier: flow.verifier });
@@ -106,10 +112,17 @@ async function exchange(code: string, flow: Flow, client: NonNullable<ReturnType
   const response = await fetch(tokenEndpoint, {
     method: "POST", headers, redirect: "error", signal: AbortSignal.timeout(15_000), body,
   });
-  if (!response.ok) throw new Error("ChatGPT token exchange failed");
+  if (!response.ok) throw new Error("Sign-in token exchange failed");
+  if (!openAi) {
+    const token = z.object({ access_token: z.string().min(1).max(8192), token_type: z.string().toLowerCase().pipe(z.literal("bearer")) }).parse(await response.json());
+    const user = await fetch("https://api.github.com/user", { redirect: "error", signal: AbortSignal.timeout(5000), headers: { Accept: "application/vnd.github+json", Authorization: "Bearer " + token.access_token, "User-Agent": "SharedMind-SignIn" } });
+    if (!user.ok) throw new Error("GitHub identity unavailable");
+    const { id } = z.object({ id: z.number().int().positive().safe() }).parse(await user.json());
+    return { issuer: githubIssuer, clientId: client.clientId, subjectHash: await hash(String(id)) };
+  }
   const { id_token: token } = z.object({ id_token: z.string().min(1).max(32_768) }).parse(await response.json());
-  const { payload } = await jwtVerify(token, keys, {
-    issuer, audience: client.clientId, algorithms: ["RS256"], clockTolerance: 5,
+  const { payload } = await jwtVerify(token, openAi.keys, {
+    issuer: openAiIssuer, audience: client.clientId, algorithms: ["RS256"], clockTolerance: 5,
     requiredClaims: ["sub", "exp", "iat", "nonce"], maxTokenAge: lifetimeSeconds,
   });
   const aud = typeof payload.aud === "string" ? [payload.aud] : payload.aud;
@@ -118,7 +131,7 @@ async function exchange(code: string, flow: Flow, client: NonNullable<ReturnType
     (payload.azp !== undefined && payload.azp !== client.clientId)) {
     throw new Error("ChatGPT identity claims did not match");
   }
-  return { issuer, clientId: client.clientId, subjectHash: await hash(payload.sub) };
+  return { issuer: openAiIssuer, clientId: client.clientId, subjectHash: await hash(payload.sub) };
 }
 
 async function createAccount(env: Env, username: string, identity: Identity) {
@@ -134,17 +147,20 @@ async function createAccount(env: Env, username: string, identity: Identity) {
   return created?.meta.changes ? userId : (await identityAccount(env, identity))?.user_id;
 }
 
-function failed(c: C, flow: Flow | null, reason: string) {
+function failed(name: ProviderName, c: C, flow: Flow | null, reason: string) {
   const target = flow?.mode === "link" ? "/settings/" : flow?.mode === "register" ? "/register/" : "/login/";
-  const params = new URLSearchParams({ chatgpt: reason });
+  const params = new URLSearchParams({ [name]: reason });
   if (flow?.next_path) params.set("next", flow.next_path);
   return c.redirect(target + "?" + params, 303);
 }
 
-export function createChatGptSignInRoutes() {
+export function createWebsiteSignInRoutes(name: ProviderName = "chatgpt") {
+  const issuer = name === "github" ? githubIssuer : openAiIssuer;
+  const label = name === "github" ? "GitHub" : "ChatGPT";
+  const browserCookie = "__Host-sharedmind-" + name;
   const app = new Hono<{ Bindings: Env; Variables: { userId: string } }>();
   app.get("/status", async c => {
-    const client = config(c.env);
+    const client = config(c.env, name);
     if (!client) return c.json({ available: false });
     const session = await getSession(c);
     if (!session) return c.json({ available: true });
@@ -157,13 +173,13 @@ export function createChatGptSignInRoutes() {
   });
 
   app.post("/start", async c => {
-    const client = config(c.env);
-    if (!client) return c.json({ error: "ChatGPT sign-in is unavailable." }, 404);
+    const client = config(c.env, name);
+    if (!client) return c.json({ error: `${label} sign-in is unavailable.` }, 404);
     const input = startInput.parse(await c.req.json());
     const session = await getSession(c);
     if (input.mode === "link") {
       if (!session || !await activePasskeySession(c, session)) {
-        return c.json({ error: "Sign in with your passkey again before linking ChatGPT." }, 401);
+        return c.json({ error: `Sign in with your passkey again before linking ${label}.` }, 401);
       }
     } else if (session) {
       return c.json({ error: "Sign out before switching SharedMind accounts." }, 409);
@@ -172,9 +188,9 @@ export function createChatGptSignInRoutes() {
 
     let authorizationEndpoint: string;
     try {
-      authorizationEndpoint = (await provider()).authorization_endpoint;
+      authorizationEndpoint = name === "github" ? githubIssuer + "/login/oauth/authorize" : (await provider()).authorization_endpoint;
     } catch {
-      return c.json({ error: "ChatGPT sign-in is temporarily unavailable. Try again shortly." }, 503);
+      return c.json({ error: `${label} sign-in is temporarily unavailable. Try again shortly.` }, 503);
     }
     const [browser, state, verifier, nonce] = Array.from({ length: 4 }, randomProof) as [string, string, string, string];
     const previous = getCookie(c, browserCookie);
@@ -189,8 +205,8 @@ export function createChatGptSignInRoutes() {
         input.mode === "link" ? session?.sessionId ?? null : null, lifetimeSeconds).run();
     const authorization = new URL(authorizationEndpoint);
     authorization.search = new URLSearchParams({
-      client_id: client.clientId, redirect_uri: client.redirectUri, response_type: "code", scope: client.scopes,
-      state, nonce, code_challenge: (await sha256(verifier)).toString("base64url"), code_challenge_method: "S256",
+      client_id: client.clientId, redirect_uri: client.redirectUri, response_type: "code",
+      ...(name === "chatgpt" ? { scope: client.scopes, nonce } : {}), state, code_challenge: (await sha256(verifier)).toString("base64url"), code_challenge_method: "S256",
     }).toString();
     setCookie(c, browserCookie, browser, { ...cookieOptions, maxAge: lifetimeSeconds });
     return c.json({ authorizationUrl: authorization.href });
@@ -199,61 +215,61 @@ export function createChatGptSignInRoutes() {
   app.get("/callback", async c => {
     // Hono may use GET as a fallback for HEAD. A link preview must never consume a flow.
     if (c.req.method !== "GET") return c.body(null, 405, { Allow: "GET" });
-    const client = config(c.env);
+    const client = config(c.env, name);
     if (!client) return c.notFound();
     const url = new URL(c.req.url);
     if (url.origin + url.pathname !== client.redirectUri) return c.notFound();
     const browser = getCookie(c, browserCookie);
     const state = url.searchParams.getAll("state");
-    if (!browser || !proofFormat.test(browser) || state.length !== 1 || !proofFormat.test(state[0]!)) return failed(c, null, "retry");
+    if (!browser || !proofFormat.test(browser) || state.length !== 1 || !proofFormat.test(state[0]!)) return failed(name, c, null, "retry");
     const responseIssuer = url.searchParams.getAll("iss");
-    if (responseIssuer.length > 1 || (responseIssuer.length === 1 && responseIssuer[0] !== issuer)) return failed(c, null, "retry");
+    if (responseIssuer.length > 1 || (responseIssuer.length === 1 && responseIssuer[0] !== issuer)) return failed(name, c, null, "retry");
     const errors = url.searchParams.getAll("error");
     const codes = url.searchParams.getAll("code");
     const declined = errors.length === 1 && !!errors[0] && codes.length === 0;
     const code = codes.length === 1 ? codes[0] : undefined;
-    if (!declined && (errors.length || !code || code.length > 4096)) return failed(c, null, "retry");
+    if (!declined && (errors.length || !code || code.length > 4096)) return failed(name, c, null, "retry");
     const flow = await c.env.DB.prepare(`DELETE FROM auth_chatgpt_flow
       WHERE browser_hash=? AND state_hash=? AND issuer=? AND client_id=? AND redirect_uri=? AND expires_at>unixepoch()
       RETURNING verifier,nonce,mode,username,next_path,session_id`)
       .bind(await hash(browser), await hash(state[0]!), issuer, client.clientId, client.redirectUri).first<Flow>();
-    if (!flow) return failed(c, null, "retry");
+    if (!flow) return failed(name, c, null, "retry");
     deleteCookie(c, browserCookie, cookieOptions);
-    if (declined || !code) return failed(c, flow, "cancelled");
+    if (declined || !code) return failed(name, c, flow, "cancelled");
     const session = await getSession(c);
-    if (flow.mode === "link" ? !session || session.sessionId !== flow.session_id : !!session) return failed(c, flow, "retry");
+    if (flow.mode === "link" ? !session || session.sessionId !== flow.session_id : !!session) return failed(name, c, flow, "retry");
     try {
-      const identity = await exchange(code, flow, client);
+      const identity = await exchange(name, code, flow, client);
       const proof = [identity.issuer, identity.clientId, identity.subjectHash] as const;
       if (flow.mode === "link" && session) {
         const linked = await c.env.DB.prepare(`INSERT INTO auth_chatgpt_identity (issuer,client_id,subject_hash,user_id)
           SELECT ?1,?2,?3,?4 FROM auth_session s WHERE ${passkeySessionCondition("?4", "?5")} ON CONFLICT DO NOTHING`)
           .bind(...proof, session.id, session.sessionId).run();
         if (!linked.meta.changes && (!await activePasskeySession(c, session) || (await identityAccount(c.env, identity))?.user_id !== session.id)) {
-          return failed(c, flow, "link-conflict");
+          return failed(name, c, flow, "link-conflict");
         }
-        return c.redirect("/settings/?chatgpt=linked", 303);
+        return c.redirect("/settings/?" + name + "=linked", 303);
       }
       let userId = (await identityAccount(c.env, identity))?.user_id;
       if (!userId && flow.mode === "register" && flow.username) {
         userId = await createAccount(c.env, flow.username, identity);
-        if (!userId) return failed(c, flow, "username-unavailable");
+        if (!userId) return failed(name, c, flow, "username-unavailable");
       }
-      if (!userId) return failed(c, flow, "no-account");
+      if (!userId) return failed(name, c, flow, "no-account");
       const profile = await c.env.DB.prepare("SELECT 1 FROM agents WHERE user_id=?").bind(userId).first();
       await issueSession(c, userId, identity);
       const next = safePath(flow.next_path);
       return c.redirect(profile ? next ?? "/dashboard/" : "/onboarding/" + (next ? "?next=" + encodeURIComponent(next) : ""), 303);
     } catch {
-      return failed(c, flow, "retry");
+      return failed(name, c, flow, "retry");
     }
   });
 
   app.post("/unlink", async c => {
-    const client = config(c.env);
-    if (!client) return c.json({ error: "ChatGPT sign-in is unavailable." }, 404);
+    const client = config(c.env, name);
+    if (!client) return c.json({ error: `${label} sign-in is unavailable.` }, 404);
     const session = await getSession(c);
-    if (!session || !await activePasskeySession(c, session)) return c.json({ error: "Sign in with your passkey again before removing ChatGPT." }, 401);
+    if (!session || !await activePasskeySession(c, session)) return c.json({ error: `Sign in with your passkey again before removing ${label}.` }, 401);
     const guard = `EXISTS (SELECT 1 FROM auth_session s WHERE ${passkeySessionCondition("?3", "?4")})`;
     const bindings = [issuer, client.clientId, session.id, session.sessionId] as const;
     await c.env.DB.batch([
@@ -263,7 +279,7 @@ export function createChatGptSignInRoutes() {
       c.env.DB.prepare(`DELETE FROM auth_chatgpt_identity WHERE issuer=?1 AND client_id=?2 AND user_id=?3
         AND ${guard}`).bind(...bindings),
     ]);
-    if (!await activePasskeySession(c, session)) return c.json({ error: "Sign in with your passkey again before removing ChatGPT." }, 401);
+    if (!await activePasskeySession(c, session)) return c.json({ error: `Sign in with your passkey again before removing ${label}.` }, 401);
     return c.json({ ok: true });
   });
 

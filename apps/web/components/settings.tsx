@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
-import { chatGptSignInError, startChatGptSignIn, useChatGptSignInResult, type ChatGptSignInStatus } from "@/lib/chatgpt-sign-in";
+import { signInError, startWebsiteSignIn, useSignInResult, providerNames, type SignInStatus, type SignInProvider } from "@/lib/chatgpt-sign-in";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -132,26 +132,27 @@ export function Permissions() {
     </AppShell>
   );
 }
-function ChatGptSignInSettings() {
-  const status = useResource<ChatGptSignInStatus>("/auth/chatgpt/status");
-  const result = useChatGptSignInResult();
+function ProviderSignInSettings({ provider }: { provider: SignInProvider }) {
+  const label = providerNames[provider];
+  const status = useResource<SignInStatus>(`/auth/${provider}/status`);
+  const result = useSignInResult(provider);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!status.data?.available) return null;
-  const message = error ?? chatGptSignInError(result);
+  const message = error ?? signInError(provider, result);
 
   async function update() {
     setBusy(true);
     setError(null);
     try {
       if (confirming) {
-        await api("/auth/chatgpt/unlink", {});
+        await api(`/auth/${provider}/unlink`, {});
         await status.reload();
         setConfirming(false);
-        toast.success("ChatGPT sign-in removed.");
+        toast.success(`${label} sign-in removed.`);
       } else {
-        await startChatGptSignIn({ mode: "link" });
+        await startWebsiteSignIn(provider, { mode: "link" });
       }
     } catch (cause) {
       setError(errorText(cause));
@@ -163,26 +164,26 @@ function ChatGptSignInSettings() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>ChatGPT website sign-in</CardTitle>
+        <CardTitle>{label} website sign-in</CardTitle>
         <CardDescription>
-          {status.data.linked ? "You can use ChatGPT to sign in to this SharedMind account."
-            : "Add ChatGPT as another way to sign in to this SharedMind account."}
+          {status.data.linked ? `You can use ${label} to sign in to this SharedMind account.`
+            : `Add ${label} as another way to sign in to this SharedMind account.`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {message && <ErrorBox message={message} />}
-        {result === "linked" && status.data.linked && <p role="status">ChatGPT sign-in linked.</p>}
+        {result === "linked" && status.data.linked && <p role="status">{label} sign-in linked.</p>}
         {status.data.hasPasskey ? (
           <>
-            {confirming && <p>Remove ChatGPT sign-in and end the SharedMind browser sessions opened with it?</p>}
+            {confirming && <p>Remove {label} sign-in and end the SharedMind browser sessions opened with it?</p>}
             <p className="text-sm text-muted-foreground">Use a recent passkey sign-in to make this change. <Link className="underline" href="/privacy/">Privacy Policy</Link></p>
             <div className="flex flex-wrap gap-2">
               {status.data.linked && !confirming ? (
-                <Button variant="outline" onClick={() => setConfirming(true)}>Remove ChatGPT sign-in</Button>
+                <Button variant="outline" onClick={() => setConfirming(true)}>Remove {label} sign-in</Button>
               ) : (
                 <Button variant={confirming ? "destructive" : "outline"} disabled={busy} onClick={update}
-                  data-oai-siwc-button={confirming ? undefined : ""}>
-                  {confirming ? "Confirm removal" : "Link ChatGPT sign-in"}
+                  data-oai-siwc-button={confirming || provider !== "chatgpt" ? undefined : ""}>
+                  {confirming ? "Confirm removal" : `Link ${label} sign-in`}
                 </Button>
               )}
               {confirming && <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>}
@@ -358,7 +359,8 @@ export function Settings() {
           </Card>
         </div>
         <div className="space-y-6">
-          <ChatGptSignInSettings />
+          <ProviderSignInSettings provider="github" />
+          <ProviderSignInSettings provider="chatgpt" />
           <Card>
             <CardHeader>
               <CardTitle>ChatGPT authorization</CardTitle>
