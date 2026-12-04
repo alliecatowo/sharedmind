@@ -1,10 +1,11 @@
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
+import { z } from 'zod';
 import { parse, uid } from './contracts';
 import {
   addProjectEntry, addProjectEntryInput, createProject, createProjectInput, deleteProject, deleteProjectInput,
   editProjectEntry, editProjectEntryInput, getProjectHandoff, inviteProjectMember, inviteProjectMemberInput,
-  leaveProject, listProjects, projectResponseInput, projectRoleInput, readProject, removeProjectEntry,
+  leaveProject, listProjects, projectCursor, projectResponseInput, projectRoleInput, readProject, removeProjectEntry,
   removeProjectEntryInput, removeProjectMember, respondToProjectInvitation, setProjectMemberRole,
 } from './projects';
 
@@ -19,7 +20,13 @@ projectRoutes.get('/projects', async c => c.json(await listProjects(c.env, c.get
 projectRoutes.post('/projects', async c => c.json(await createProject(c.env, c.get('userId'),
   parse(createProjectInput, await c.req.json()), proof(c)), 201));
 projectRoutes.get('/projects/:id', async c => c.json(await readProject(c.env, c.get('userId'), projectId(c), proof(c))));
-projectRoutes.get('/projects/:id/handoff', async c => c.json(await getProjectHandoff(c.env, c.get('userId'), projectId(c), proof(c))));
+const pageNumber = z.string().regex(/^[1-9][0-9]*$/).transform(Number);
+const handoffPage = z.strictObject({ beforeRevision: pageNumber, atRevision: pageNumber }).pipe(projectCursor);
+projectRoutes.get('/projects/:id/handoff', async c => {
+  const query = c.req.query();
+  const cursor = Object.keys(query).length ? parse(handoffPage, query) : undefined;
+  return c.json(await getProjectHandoff(c.env, c.get('userId'), projectId(c), proof(c), cursor));
+});
 projectRoutes.delete('/projects/:id', async c => c.json(await deleteProject(c.env, c.get('userId'), projectId(c),
   parse(deleteProjectInput, await c.req.json()).expectedRevision, proof(c))));
 projectRoutes.post('/projects/:id/entries', async c => c.json(await addProjectEntry(c.env, c.get('userId'), projectId(c),

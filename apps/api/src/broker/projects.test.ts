@@ -170,13 +170,15 @@ it('paginates the handoff at an exact revision and removes content on owner dele
   const first = projectHandoffOutput.parse(await (await req('alice', 'GET', path() + '/handoff')).json());
   expect(first.entries).toHaveLength(12);
   expect(first.omittedCount).toBe(1);
-  const next = await getProjectHandoff(env, 'alice', id, web('alice'), first.nextCursor!);
+  const page = path() + '/handoff?beforeRevision=' + first.nextCursor!.beforeRevision + '&atRevision=' + first.revision;
+  const next = projectHandoffOutput.parse(await (await req('alice', 'GET', page)).json());
+  expect((await req('alice', 'GET', path() + '/handoff?beforeRevision=2')).status).toBe(400);
   expect(next.entries.map(e => e.text)).toEqual(['0']);
   expect(next.nextCursor).toBeNull();
   const [a, b] = await Promise.allSettled(['second', 'third'].map(text =>
     editProjectEntry(env, 'alice', id, first.entries[0]!.id, { expectedVersion: 1, text, idempotencyKey: 'concurrent-' + text }, web('alice'))));
   expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected']);
-  await expect(getProjectHandoff(env, 'alice', id, web('alice'), first.nextCursor!)).rejects.toMatchObject({ status: 409 });
+  expect((await req('alice', 'GET', page)).status).toBe(409);
   expect((await req('alice', 'DELETE', path(), { expectedRevision: first.revision })).status).toBe(409);
   const canvas = await readProject(env, 'alice', id, web('alice'));
   expect((await req('alice', 'DELETE', path(), { expectedRevision: canvas.project.revision })).status).toBe(200);
