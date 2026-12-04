@@ -32,7 +32,7 @@ export function Landing() {
               Local Vault guide <span aria-hidden="true">↗</span>
             </Link>
           </div>
-          <Link href="/sample-project/" className="notebook-example project-teaser" aria-label="Explore the Tideway sample project">
+          <Link href="/sample-project/" className="notebook-example project-teaser">
             <Image unoptimized src="/tideway.webp" width={1400} height={467} alt="A footbridge crossing the Tideway marsh" />
             <div><small>Sample project</small><h2>Tideway field guide</h2>
               <p><span>Decision · Maya</span>Start at the footbridge and finish at the bird hide.</p>
