@@ -13,7 +13,7 @@ button{font:inherit;border:1px solid GrayText;border-radius:6px;background:Canva
 </style><main>
 <h1>Review a project update</h1>
 <section id="review" hidden>
-<p id="destination"></p><p>Current and future project members and their connected assistants can read this entry.</p>
+<p id="destination"></p><p>Current and future members, their connected assistants, and anyone with an active project reader key can read this entry.</p>
 <blockquote id="wording" dir="auto"></blockquote>
 <div class="actions"><button id="publish" type="button">Add to project</button><button id="cancel" type="button">Keep private</button></div>
 </section>

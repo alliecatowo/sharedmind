@@ -39,7 +39,7 @@ test('reviews the exact destination and wording before a trusted click can publi
   const card = page.frameLocator('iframe');
   await expect(card.getByText('Decision for Field notes (owned by @juniper)')).toBeVisible();
   await expect(card.locator('blockquote')).toHaveText(text);
-  await expect(card.getByText('Current and future project members and their connected assistants can read this entry.')).toBeVisible();
+  await expect(card.getByText('Current and future members, their connected assistants, and anyone with an active project reader key can read this entry.')).toBeVisible();
   await expect(card.getByRole('link')).toHaveAttribute('href', result.structuredContent.projectUrl);
   const add = card.getByRole('button', { name: 'Add to project' });
   await add.evaluate(el => (el as HTMLButtonElement).click());

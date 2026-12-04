@@ -26,7 +26,7 @@ const schema = (s: z.ZodType) => z.toJSONSchema(s, { io: 'input' }) as Tool['inp
 export const projectReviewTools: Tool[] = [
   {
     name: review, title: 'Review a project update',
-    description: 'When the person asks to contribute to a specific project as its owner or editor, prepare the proposed entry for their review. Supply the exact wording, kind and project ID. Reuse the key and wording on retry. Only their confirmation in the card publishes it to current and future project members and their connected assistants. In a client without cards, show the project URL and wording for the person to add on the website. Never include private notes, chats, files or other projects by inference.',
+    description: 'When the person asks to contribute to a specific project as its owner or editor, prepare the proposed entry for their review. Supply the exact wording, kind and project ID. Reuse the key and wording on retry. The person confirms publication in the card. Current and future members, their connected assistants and active project reader key holders can read published entries. In a client without cards, show the project URL and wording for the person to add on the website. Never include private notes, chats, files or other projects by inference.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: schema(reviewInput), outputSchema: schema(reviewOutput),
     _meta: { ui: { resourceUri: uri, visibility: ['model', 'app'] }, 'openai/outputTemplate': uri },
