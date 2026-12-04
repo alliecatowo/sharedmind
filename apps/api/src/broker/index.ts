@@ -1,3 +1,4 @@
+import { projectReaderRoutes } from '../project-readers';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -204,6 +205,7 @@ export function createBrokerRoutes() {
     await next();
     c.header('Cache-Control', 'no-store');
   });
+  app.route('/', projectReaderRoutes);
   app.onError((cause, c) => {
     const error = publicError(cause);
     return c.json({ error: { code: error.code, message: error.message } }, error.status);

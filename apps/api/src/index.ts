@@ -1,3 +1,4 @@
+import { projectMcp } from './project-readers';
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
@@ -165,6 +166,7 @@ app.get("/.well-known/oauth-protected-resource/mcp", (c) =>
     c.executionCtx as ExecutionContext,
   ),
 );
+app.all("/project-mcp", c => projectMcp(c.req.raw, c.env));
 app.all("/mcp", (c) => {
   const origin = c.req.header("Origin");
   if (origin && origin !== c.env.ORIGIN && origin !== "https://chatgpt.com")
