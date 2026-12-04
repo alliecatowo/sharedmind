@@ -496,3 +496,44 @@ it('migrates a connected membership and reader without changing the project revi
     legacy.close();
   }
 });
+
+it('requires a website session inside the link routes even when another channel supplies a valid actor ID', async () => {
+  const { projectInviteLinkRoutes } = await import('./project-invite-links');
+  const { BrokerError } = await import('./contracts');
+  const direct = new Hono<Web>();
+  direct.use('*', async (c, next) => {
+    c.set('userId', c.req.header('test-user')!);
+    return next();
+  });
+  direct.onError((error, c) => {
+    if (error instanceof BrokerError) return c.json({ code: error.code }, error.status);
+    throw error;
+  });
+  direct.route('/', projectInviteLinkRoutes);
+  const link = await issueLink();
+  const cases = [
+    [
+      'alice',
+      '/projects/' + id + '/invite-links',
+      { role: 'viewer', days: 1, idempotencyKey: 'no-session-key' },
+    ],
+    ['casey', '/project-invitations/preview', { token: link.token }],
+    ['casey', '/project-invitations/accept', { token: link.token }],
+  ] as const;
+  for (const [actor, url, body] of cases) {
+    const result = await direct.request(
+      url,
+      {
+        method: 'POST',
+        headers: { 'test-user': actor, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      env,
+    );
+    expect(result.status).toBe(401);
+    expect(await result.json()).toEqual({ code: 'session_required' });
+  }
+  expect((await useLink('casey', 'preview', link.token)).status).toBe(200);
+  expect(db.prepare('SELECT count(*) AS n FROM project_invite_links').get()!.n).toBe(1);
+  expect(db.prepare('SELECT count(*) AS n FROM project_members').get()!.n).toBe(0);
+});

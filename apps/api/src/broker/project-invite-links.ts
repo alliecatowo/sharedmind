@@ -31,12 +31,10 @@ const ownerOnly = "SELECT id FROM permitted WHERE role='owner'";
 const presentLink = (link: Link) => ({ id: link.id, role: link.role, expiresAt: date(link.expires_at) });
 
 function websiteScope(c: Context<Website>, projectId?: string) {
-  return projectScope(
-    c.env,
-    c.get('userId'),
-    { channel: 'website', sessionId: c.get('sessionId') },
-    projectId,
-  );
+  const sessionId = c.get('sessionId');
+  if (!sessionId)
+    throw new BrokerError(401, 'session_required', 'Sign in on the website to use project invitations.');
+  return projectScope(c.env, c.get('userId'), { channel: 'website', sessionId }, projectId);
 }
 
 projectInviteLinkRoutes.get('/projects/:id/invite-links', async (c) => {
@@ -118,8 +116,8 @@ async function tokenHash(c: Context<Website>) {
 }
 
 projectInviteLinkRoutes.post('/project-invitations/preview', async (c) => {
-  const hash = await tokenHash(c);
   const scope = websiteScope(c);
+  const hash = await tokenHash(c);
   const row = await scope
     .actor(
       `SELECT l.id,l.role,l.expires_at,p.id AS project_id,p.title_ciphertext,
@@ -140,8 +138,8 @@ projectInviteLinkRoutes.post('/project-invitations/preview', async (c) => {
 });
 
 projectInviteLinkRoutes.post('/project-invitations/accept', async (c) => {
-  const hash = await tokenHash(c);
   const scope = websiteScope(c);
+  const hash = await tokenHash(c);
   const memberId = crypto.randomUUID();
   // Only the freshly inserted membership consumes the link, in the same D1
   // transaction. Losing a race never creates or promotes another membership.
