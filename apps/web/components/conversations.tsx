@@ -1,4 +1,5 @@
 "use client";
+import { SaveConversationMemory } from "@/components/memory-editor";
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import { ShieldCheck, RefreshCw } from "lucide-react";
@@ -208,6 +209,7 @@ export function ConversationDetail() {
                   <WriteOwnerReply key={c.id} conversation={c} onSent={() => { void detail.reload(); }} />
                 </div>
               )}
+              <SaveConversationMemory conversationId={c.id} />
               <FollowUps key={c.id + ":" + detailRefresh} conversation={c} />
             </>
           )}

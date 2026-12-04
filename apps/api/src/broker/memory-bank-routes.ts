@@ -6,6 +6,7 @@ import {
   listBanks, setBankVisibility, setBoardLabel, setDefaultBank,
 } from './memory-banks';
 
+import {listTopicFiling,setTopicFiling} from './topic-memory-banks';
 import { boardInput, boardPinInput, pinMemory, readBoard } from './memories';
 
 export const bankRoutes = new Hono<{ Bindings: Env; Variables: { userId: string; sessionId?: string } }>();
@@ -35,3 +36,9 @@ bankRoutes.put('/memory-banks/:id/board-label', async c => {
   await setBoardLabel(c.env, c.get('userId'), parse(uid, c.req.param('id')), parse(boardLabelInput, await c.req.json()).boardLabel, c.get('sessionId'));
   return c.json({ ok: true });
 });
+
+bankRoutes.get('/connections/:id/topic-memory-banks', async c => c.json(await listTopicFiling(c.env,c.get('userId'),
+  parse(uid,c.req.param('id')),{channel:'website',sessionId:c.get('sessionId')})));
+bankRoutes.put('/connections/:id/topics/:topicId/memory-bank', async c => c.json(await setTopicFiling(c.env,c.get('userId'),{
+  connectionId:parse(uid,c.req.param('id')), topicId:parse(uid,c.req.param('topicId')), ...parse(bankChoice,await c.req.json()),
+},{channel:'website',sessionId:c.get('sessionId')})));

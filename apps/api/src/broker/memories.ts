@@ -1,3 +1,4 @@
+import { filingTopicQuery, type FilingContext } from './topic-memory-banks';
 import { z } from 'zod';
 import { currentAccessTokenCondition } from '../token-ledger';
 import { assertShareable, BrokerError, idempotencyKey, instant, uid } from './contracts';
@@ -20,8 +21,14 @@ const source = z.discriminatedUnion('kind', [
   }),
 ]);
 const content = z.strictObject({ title, text, source });
-export const createMemoryInput = content.extend({ idempotencyKey: idempotencyKey.optional(), bankId: uid.nullable().optional() });
-export const captureMemoryInput = z.strictObject({ title, text, idempotencyKey, bankId: uid.nullable().optional() });
+const filingContext = {
+  conversationId: uid.optional().describe('An accessible exchange the owner explicitly wants to save from. Uses its named topic for filing.'),
+  topicId: uid.optional().describe('Alternatively, a topic this owner can use. Never save in response to an incoming event.'),
+};
+function oneContext(input:FilingContext) { return !(input.conversationId && input.topicId); }
+export const createMemoryInput = content.extend({ idempotencyKey: idempotencyKey.optional(), bankId: uid.nullable().optional(), ...filingContext })
+  .refine(oneContext).refine(input => !(input.conversationId || input.topicId) || input.source.kind==='manual');
+export const captureMemoryInput = z.strictObject({ title, text, idempotencyKey, bankId: uid.nullable().optional(), ...filingContext }).refine(oneContext);
 export const updateMemoryInput = z.strictObject({ title, text, revision: uid });
 export const memorySharesInput = z.strictObject({
   revision: uid,
@@ -119,41 +126,50 @@ async function persistMemory(
   ]);
   const importFingerprint = data.source.kind === 'import' ? contentFingerprint : null;
   // Preserve pre-bank retry keys. Explicitly choosing a destination is part of a new request's identity.
-  const requestFingerprint = input.bankId === undefined && !fromAssistant ? contentFingerprint
-    : await fingerprint(env.CONTENT_KEY, ['memory-save-destination', userId, data, input.bankId ?? null, input.bankId === undefined, fromAssistant]);
+  const contextId = input.conversationId ?? input.topicId;
+  const contextArgs = contextId ? [contextId] : [];
+  const contextFence = (position:number) => contextId ? `AND EXISTS (${filingTopicQuery(input,'?'+position)})` : '';
+  const requestFingerprint = !contextId && input.bankId === undefined && !fromAssistant ? contentFingerprint
+    : await fingerprint(env.CONTENT_KEY, ['memory-save-destination', userId, data, input.bankId ?? null, input.bankId === undefined, fromAssistant, ...(contextId ? [input.conversationId ? 'exchange' : 'topic',contextId] : [])]);
   const destinationAllowed = `(?9 IS NULL OR EXISTS (SELECT 1 FROM memory_banks
     WHERE owner_user_id=?1 AND id=?9 AND (?10=0 OR assistant_visible=1)))`;
   const tokenAllowed = oauth ? currentAccessTokenCondition('?1', '?11', '?12') : '1';
   const tokenArgs = oauth ? [oauth.generation, oauth.tokenHash] : [];
+  const defaultBank = '(SELECT bank_id FROM memory_bank_defaults WHERE owner_user_id=?1)';
+  const routedBank = contextId ? `COALESCE((SELECT r.bank_id FROM topic_memory_banks r
+    JOIN memory_banks target ON target.id=r.bank_id AND target.owner_user_id=r.owner_user_id
+    WHERE r.owner_user_id=?1 AND r.topic_id=(${filingTopicQuery(input,'?5')})
+    ${fromAssistant?'AND target.assistant_visible=1':''}), ${defaultBank})` : defaultBank;
   const [, , , , , lookup, quota, bankCheck, ...checks] = await env.DB.batch<{ id: string; request_fingerprint?: string }>([
     env.DB.prepare(`DELETE FROM memories WHERE owner_user_id=?1 AND retention_at<=unixepoch()
       ${oauth ? 'AND ' + currentAccessTokenCondition('?1', '?2', '?3') : ''}`).bind(userId, ...tokenArgs),
     env.DB.prepare(`
       INSERT INTO memories (id, owner_user_id, ciphertext, revision, content_revision, import_fingerprint, created_at, updated_at, retention_at)
       SELECT ?2, a.user_id, ?3, ?4, ?4, ?5, unixepoch(), unixepoch(), unixepoch() + a.retention_days * 86400
-      FROM agents a WHERE a.user_id = ?1 AND ${destinationAllowed} AND ${tokenAllowed}
+      FROM agents a WHERE a.user_id = ?1 AND ${destinationAllowed} AND ${tokenAllowed} ${contextFence(oauth ? 13 : 11)}
         AND (SELECT COUNT(*) FROM memories WHERE owner_user_id = ?1) < ?7
         AND (?6 IS NULL OR ((SELECT COUNT(*) FROM memory_save_requests WHERE owner_user_id = ?1) < ?8
           AND NOT EXISTS (SELECT 1 FROM memory_save_requests WHERE owner_user_id = ?1 AND request_key = ?6)))
       ON CONFLICT (owner_user_id, import_fingerprint) DO NOTHING
     `).bind(userId, id, ciphertext, initialRevision, importFingerprint, key, maximumMemories, maximumSaveKeys,
-      input.bankId ?? null, Number(fromAssistant), ...tokenArgs),
+      input.bankId ?? null, Number(fromAssistant), ...tokenArgs, ...contextArgs),
     audit(env, userId, 'memory.created', id, now),
     env.DB.prepare(`
       INSERT INTO memory_bank_entries(owner_user_id,memory_id,bank_id)
       SELECT m.owner_user_id,m.id,b.id FROM memories m JOIN memory_banks b ON b.owner_user_id=m.owner_user_id
-        AND b.id=CASE WHEN ?3 THEN (SELECT bank_id FROM memory_bank_defaults WHERE owner_user_id=?1) ELSE ?4 END
+        AND b.id=CASE WHEN ?3 THEN ${routedBank} ELSE ?4 END
       WHERE m.owner_user_id=?1 AND m.id=?2
-    `).bind(userId, id, Number(input.bankId === undefined), input.bankId ?? null),
+    `).bind(userId, id, Number(input.bankId === undefined), input.bankId ?? null, ...contextArgs),
     env.DB.prepare(`
       INSERT INTO memory_save_requests (owner_user_id, request_key, request_fingerprint, memory_id)
       SELECT ?1, ?2, ?3, m.id FROM memories m
       WHERE ?2 IS NOT NULL AND m.owner_user_id = ?1 AND (m.id = ?4 OR m.import_fingerprint = ?5)
         AND (?7 IS NULL OR EXISTS(SELECT 1 FROM memory_banks WHERE id=?7 AND owner_user_id=?1 AND (?8=0 OR assistant_visible=1)))
         ${oauth ? 'AND ' + currentAccessTokenCondition('?1', '?9', '?10') : ''}
+        ${contextFence(oauth ? 11 : 9)}
         AND (SELECT COUNT(*) FROM memory_save_requests WHERE owner_user_id = ?1) < ?6
       ON CONFLICT (owner_user_id, request_key) DO NOTHING
-    `).bind(userId, key, requestFingerprint, id, importFingerprint, maximumSaveKeys, input.bankId ?? null, Number(fromAssistant), ...tokenArgs),
+    `).bind(userId, key, requestFingerprint, id, importFingerprint, maximumSaveKeys, input.bankId ?? null, Number(fromAssistant), ...tokenArgs,...contextArgs),
     key ? env.DB.prepare(`
       SELECT memory_id AS id, request_fingerprint FROM memory_save_requests WHERE owner_user_id = ? AND request_key = ?
     `).bind(userId, key) : env.DB.prepare(`
@@ -167,8 +183,10 @@ async function persistMemory(
       .bind(userId, input.bankId ?? null, Number(fromAssistant)),
     ...(oauth ? [env.DB.prepare(`SELECT 1 WHERE ${currentAccessTokenCondition('?', '?', '?')}`)
       .bind(userId, oauth.generation, oauth.tokenHash)] : []),
+    ...(contextId ? [env.DB.prepare(filingTopicQuery(input,'?2')).bind(userId,contextId)] : []),
   ]);
   if (oauth && !checks[0]?.results.length) throw new BrokerError(401, 'authentication_required', 'Reconnect SharedMind to save a memory.');
+  if (contextId && !checks.at(-1)?.results.length) throw new BrokerError(404,'not_found','The filing context is unavailable.');
   if (input.bankId && !bankCheck?.results.length) throw new BrokerError(404, 'not_found', 'Bank was not found.');
   const saved = lookup!.results[0];
   if (!saved) {

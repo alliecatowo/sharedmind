@@ -28,7 +28,7 @@ type EditProps = {
   onCancel: () => void;
 };
 
-function MemoryForm({ memory, onSaved, onCancel, bankChoice = "default", banks = [] }: EditProps & { bankChoice?: string; banks?: MemoryBank[] }) {
+function MemoryForm({ memory, conversationId, onSaved, onCancel, bankChoice = "default", banks = [] }: EditProps & { conversationId?: string; bankChoice?: string; banks?: MemoryBank[] }) {
   const [destination, setDestination] = useState(bankChoice);
   const [title, setTitle] = useState(memory?.title ?? "");
   const [text, setText] = useState(memory?.text ?? "");
@@ -55,6 +55,7 @@ function MemoryForm({ memory, onSaved, onCancel, bankChoice = "default", banks =
               title,
               text,
               source: { kind: "manual" },
+              ...(conversationId ? {conversationId} : {}),
               ...(destination === "default" ? {} : { bankId: destination === "unfiled" ? null : destination }),
               idempotencyKey: key,
             });
@@ -91,7 +92,7 @@ function MemoryForm({ memory, onSaved, onCancel, bankChoice = "default", banks =
           placeholder="Write the exact wording you want to keep."
         />
       </div>
-      {!memory && banks.length > 0 && <BankChoice banks={banks} value={destination} onChange={setDestination} label="Save in bank" withDefault />}
+      {!memory && banks.length > 0 && <BankChoice banks={banks} value={destination} onChange={setDestination} label="Save in bank" withDefault defaultLabel={conversationId ? "Use topic rule, then my default bank" : undefined} />}
       <p className="text-sm text-muted-foreground">
         {memory
           ? "Changing the wording withdraws existing shares and exchange attachments and removes the board pin. After saving, you can review the new wording and grant access again."
@@ -111,10 +112,10 @@ function MemoryForm({ memory, onSaved, onCancel, bankChoice = "default", banks =
 }
 
 export function NewMemory({
-  bankChoice, banks, onClose,
+  bankChoice, banks, onClose, conversationId,
   onSaved,
 }: {
-  bankChoice: string; banks: MemoryBank[];
+  bankChoice: string; banks: MemoryBank[]; conversationId?:string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -129,11 +130,11 @@ export function NewMemory({
         <DialogHeader>
           <DialogTitle>Add a memory</DialogTitle>
           <DialogDescription>
-            Save a note in your private library.
+            {conversationId ? "Write the wording you choose to keep from this exchange." : "Save a note in your private library."}
           </DialogDescription>
         </DialogHeader>
         <MemoryForm
-          bankChoice={bankChoice} banks={banks}
+          bankChoice={bankChoice} banks={banks} conversationId={conversationId}
           onCancel={onClose}
           onSaved={() => {
             onSaved();
@@ -428,4 +429,13 @@ export function MemoryDetail({
       </DialogContent>
     </Dialog>
   );
+}
+
+export function SaveConversationMemory({conversationId}:{conversationId:string}) {
+  const [open,setOpen] = useState(false);
+  const banks = useResource<{banks:MemoryBank[]}>(open ? "/memory-banks" : null);
+  return <>
+    <Button variant="outline" onClick={()=>setOpen(true)}>Save a private note</Button>
+    {open && <NewMemory conversationId={conversationId} bankChoice="default" banks={banks.data?.banks ?? []} onClose={()=>setOpen(false)} onSaved={()=>setOpen(false)} />}
+  </>;
 }

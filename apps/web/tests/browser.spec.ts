@@ -371,3 +371,31 @@ test("a signed-out conversation citation keeps its local destination across auth
     page.getByRole("link", { name: "Sign in", exact: true }).last(),
   ).toHaveAttribute("href", `/login/?next=${encodeURIComponent(citation)}`);
 });
+
+test("sets a private topic filing rule and writes an explicit note from the conversation", async ({page})=>{
+  await fixtures(page);
+  const topic = {id:"topic-visit",label:"Museum visit",policy:"inherit",shared:true};
+  const bank = {id:"bank-travel",name:"Travel journal",assistantVisible:true,isDefault:false};
+  let bankId:string|null=null;
+  await page.route("**/api/memory-banks",route=>route.fulfill({json:{banks:[bank]}}));
+  await page.route("**/api/connections/*/topics",route=>route.fulfill({json:{topics:[topic]}}));
+  await page.route("**/api/connections/*/topic-memory-banks",route=>route.fulfill({json:{routes:bankId?[{topicId:topic.id,bankId}]:[]}}));
+  await page.route("**/api/connections/*/topics/*/memory-bank",route=>{
+    bankId=route.request().postDataJSON().bankId;
+    return route.fulfill({json:{saved:true}});
+  });
+  await page.goto("/connections/");
+  await page.getByRole("button",{name:"Permissions",exact:true}).click();
+  await page.getByLabel("Save notes from Museum visit in").selectOption(bank.id);
+  await expect(page.getByRole("status")).toContainText("Saved your filing rule for Museum visit.");
+  expect(bankId).toBe(bank.id);
+  await page.goto("/conversation/?id=test-conversation");
+  await page.getByRole("button",{name:"Save a private note"}).click();
+  await expect(page.getByLabel("Memory",{exact:true})).toHaveValue("");
+  await page.getByLabel("Title",{exact:true}).fill("My meeting point");
+  await page.getByLabel("Memory",{exact:true}).fill("I want to use the west entrance.");
+  await expect(page.getByLabel("Save in bank")).toHaveValue("default");
+  const save = page.waitForRequest(request=>request.url().endsWith("/api/memories")&&request.method()==="POST");
+  await page.getByRole("button",{name:"Save private memory"}).click();
+  expect((await save).postDataJSON()).toEqual({title:"My meeting point",text:"I want to use the west entrance.",source:{kind:"manual"},conversationId:"test-conversation",idempotencyKey:expect.any(String)});
+});

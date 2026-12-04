@@ -30,7 +30,7 @@ beforeEach(async () => {
   db = new DatabaseSync(':memory:');
   for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0004_support.sql',
     '0005_delivery_history.sql', '0006_oauth_token_ledger.sql', '0007_oauth_grant_state.sql', '0008_memory_vault.sql',
-    '0009_exchange_memories.sql', '0010_local_reply.sql', '0011_memory_access_history.sql', '0014_outgoing_messages.sql', '0016_unattended_channels.sql', '0018_message_topics.sql', '0019_memory_banks.sql']) {
+    '0009_exchange_memories.sql', '0010_local_reply.sql', '0011_memory_access_history.sql', '0014_outgoing_messages.sql', '0016_unattended_channels.sql', '0018_message_topics.sql', '0019_memory_banks.sql','0022_topic_memory_banks.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = {
@@ -1184,4 +1184,59 @@ it('lets ChatGPT create banks and choose future destinations without revealing p
   expect(await board()).toEqual({ memories: [title] });
   expect(await http(app, 'alice', '/memory-banks/' + bankId + '/visibility', 'PUT', { assistantVisible: false })).toHaveProperty('status', 200);
   expect((await executeBrokerTool(env, 'alice', 'list_memory_banks', {})).structuredContent).toEqual({ banks: [] });
+});
+
+it('files explicitly saved exchange wording under the owner’s named topic rule, without granting access or moving retries', async () => {
+  const {createMessageTopic} = await import('./topics');
+  const {saveOutgoingDraft,getOutgoingDraft,confirmOutgoingDraft} = await import('./outgoing-messages');
+  const {createBank,setDefaultBank,setBankVisibility} = await import('./memory-banks');
+  const {setTopicFiling,listTopicFiling} = await import('./topic-memory-banks');
+  const topic = await createMessageTopic(env,'alice',connectionId,'Museum visit');
+  const alice = {channel:'website' as const,sessionId:activeSession('alice')};
+  const bob = {channel:'website' as const,sessionId:activeSession('bob')};
+  const proof = activeAssistant('alice');
+  const chat = (tool:string,args:object) => executeBrokerTool(env,'alice',tool,args,proof);
+  const route = async (bankId:string|null) => chat('set_topic_memory_bank',{connectionId,topicId:topic.id,bankId});
+  const bank = async (name:string,owner='alice')=>(await createBank(env,owner,{name,assistantVisible:true})).id;
+  const selected=await bank('Visits'), general=await bank('Journal'), bobBank=await bank('Bob’s travel','bob');
+  await setDefaultBank(env,'alice',general);
+  expect(await route(selected)).toMatchObject({structuredContent:{saved:true}});
+  expect(await route(bobBank)).toHaveProperty('isError',true);
+  expect(await listTopicFiling(env,'bob',connectionId,bob)).toEqual({routes:[]});
+  await expect(setTopicFiling(env,'bob',{connectionId,topicId:topic.id,bankId:bobBank},bob)).rejects.toMatchObject({status:404});
+  const recipient=(await getProfile(env,'bob'))!.agentId;
+  const draft=await saveOutgoingDraft(env,'alice',{agentId:recipient,topicId:topic.id,text:'See you at the museum!',idempotencyKey:'visit-draft'},alice);
+  const {conversationId}=await confirmOutgoingDraft(env,'alice',draft.id,(await getOutgoingDraft(env,'alice',draft.id,alice)).revision,alice);
+  expect(await listMemories(env,'alice')).toEqual([]);
+  expect(await listTopicFiling(env,'bob',connectionId,bob)).toEqual({routes:[]});
+  await setTopicFiling(env,'bob',{connectionId,topicId:topic.id,bankId:bobBank},bob);
+  const args={conversationId,title:'Meeting point',text:'I chose the west entrance.',idempotencyKey:'visit-save'};
+  const saved=await chat('save_memory',args);
+  expect(saved).toMatchObject({structuredContent:{deduplicated:false,id:expect.any(String)}});
+  const id=saved.structuredContent!.id as string;
+  expect(await getMemory(env,'alice',id)).toMatchObject({bankId:selected,assistantAccess:false,sharedConnectionIds:[],pinned:false});
+  expect((await createMemory(env,'bob',{...args,source:{kind:'manual'}})).memory.bankId).toBe(bobBank);
+  expect(await route(null)).toMatchObject({structuredContent:{saved:true}});
+  expect(await chat('save_memory',args)).toMatchObject({structuredContent:{id,deduplicated:true}});
+  expect((await getMemory(env,'alice',id)).bankId).toBe(selected);
+  const destination=async (key:string, options:object) => {
+    const result=await chat('save_memory',{...args,...options,idempotencyKey:key});
+    expect(result.isError).toBeUndefined();
+    return (await getMemory(env,'alice',result.structuredContent!.id as string)).bankId;
+  };
+  expect(await destination('visit-default',{})).toBe(general);
+  await route(selected);
+  expect(await destination('visit-unfiled',{bankId:null})).toBeNull();
+  expect(await destination('visit-explicit',{bankId:general})).toBe(general);
+  expect(await destination('visit-topic-only',{conversationId:undefined,topicId:topic.id})).toBe(selected);
+  await setBankVisibility(env,'alice',selected,false,alice.sessionId);
+  expect((await chat('list_topic_memory_banks',{connectionId})).structuredContent).toEqual({routes:[]});
+  expect(await destination('visit-hidden',{})).toBe(general);
+  expect(await route(selected)).toHaveProperty('isError',true);
+  expect((await chat('save_memory',{...args,conversationId:undefined,topicId:topic.id})).structuredContent).toMatchObject({error:{code:'idempotency_conflict'}});
+  const count=db.prepare('SELECT count(*) AS n FROM memories').get();
+  await revokeConnection(env,'bob',connectionId);
+  expect(await chat('save_memory',{...args,idempotencyKey:'visit-revoked'})).toMatchObject({isError:true,structuredContent:{error:{code:'not_found'}}});
+  expect(db.prepare('SELECT count(*) AS n FROM memories').get()).toEqual(count);
+  expect(await listTopicFiling(env,'bob',connectionId,bob)).toEqual({routes:[]});
 });
