@@ -324,6 +324,37 @@ def verify_vault(owner, peer, connection_id):
     print("Verified private import, owner preview without receipts, three scoped authorized return receipts, withdrawal on edit, and deletion.", flush=True)
 
 
+def verify_workspace(owner, peer, connection_id):
+    # These accounts are reserved protocol fixtures. Reuse one bank/topic across runs.
+    banks = owner.request("/api/memory-banks")[1]["banks"]
+    previous_default = next((bank["id"] for bank in banks if bank["isDefault"]), None)
+    bank = owner.tool("create_memory_bank", {"name": "Protocol field notes", "idempotencyKey": "workspace-probe-bank-v1"})["id"]
+    topic = owner.tool("create_message_topic", {"connectionId": connection_id, "label": "Protocol field notes"})["topic"]["id"]
+    mine = owner.tool("list_message_topics", {"connectionId": connection_id})["topics"]
+    assert any(item["id"] == topic for item in mine)
+    assert all(item["id"] != topic for item in peer.tool("list_message_topics", {"connectionId": connection_id})["topics"])
+    card = owner.rpc("tools/call", {"name": "review_connection_permissions", "arguments": {"connectionId": connection_id}})
+    assert not card.get("isError") and card["structuredContent"]["connectionId"] == connection_id
+    assert "proof" not in json.dumps(card["structuredContent"])
+    note_id = None
+    try:
+        owner.tool("set_default_memory_bank", {"bankId": bank})
+        args = {"title": "Protocol journal", "text": "Bring a sketchbook for field notes.", "idempotencyKey": str(uuid.uuid4())}
+        saved = owner.tool("save_memory", args)
+        note_id = saved["id"]
+        assert owner.tool("save_memory", args)["id"] == note_id
+        note = owner.request("/api/memories/" + note_id)[1]["memory"]
+        assert note["bankId"] == bank and not note["sharedConnectionIds"] and not note["assistantAccess"]
+        owner.request("/api/memories/" + note_id + "/pin", {"pinned": True, "revision": note["revision"]}, method="PUT")
+        assert any(item["id"] == note_id for item in owner.request("/api/memory-board")[1]["memories"])
+        assert all(item["id"] != note_id for item in peer.tool("get_memory_board", {"connectionId": connection_id})["memories"])
+    finally:
+        if note_id:
+            owner.request("/api/memories/" + note_id, method="DELETE")
+        owner.request("/api/memory-banks/default", {"bankId": previous_default}, method="PUT")
+    print("Verified owner-only topic, permission card, default-bank capture, exact retry and private pin isolation.", flush=True)
+
+
 def verify_exchange_attachment(owner, peer, conversation_id, connection_id):
     wording = "Synthetic exchange keepsake " + uuid.uuid4().hex
     memory = owner.request("/api/memories", {
@@ -423,7 +454,8 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
                     "get_shared_memories", "get_exchange_memories", "get_memory_board", "list_memory_banks",
                     "create_memory_bank", "file_memory", "set_default_memory_bank", "save_memory", "pin_memory",
                     "review_connection_permissions", "apply_connection_permission", "write_personal_reply",
-                    "send_personal_reply", "create_message_topic", "list_message_topics"}
+                    "send_personal_reply", "create_message_topic", "list_message_topics",
+                    "review_memory_access", "apply_memory_access"}
         assert required <= names, f"Missing MCP tools: {sorted(required - names)}"
         for tool in catalog:
             check_schema_patterns(tool["inputSchema"])
@@ -443,6 +475,7 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
         conn = next((c for c in a.request("/api/connections")[1]["connections"] if c["state"] == "active" and c["agentId"] == peer_id), None)
         if not conn:
             raise RuntimeError("The managed memory check requires an existing accepted probe connection.")
+        verify_workspace(a, b, conn["id"])
         verify_vault(a, b, conn["id"])
     if existing_exchange:
         rows = a.tool("list_conversations", {})["conversations"]

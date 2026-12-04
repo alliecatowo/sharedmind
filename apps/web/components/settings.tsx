@@ -139,7 +139,7 @@ function ProviderSignInSettings({ provider }: { provider: SignInProvider }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!status.data?.available) return null;
+  if (!status.data?.available || (!status.data.linked && !status.data.hasPasskey)) return null;
   const message = error ?? signInError(provider, result);
 
   async function update() {

@@ -42,7 +42,7 @@ test('a personal reply starts blank, requires owner typing and a second click, a
   await expect(card.getByText('A review detail.')).toBeVisible();
   const send=card.getByRole('button',{name:'Send this wording to @juniper'});
   await send.evaluate(el=>(el as HTMLButtonElement).click());
-  const calls=()=>page.evaluate(()=>(window as Window & {calls:unknown[]}).calls);
+  const calls=()=>page.evaluate(()=>(window as unknown as { calls: unknown[] }).calls);
   expect(await calls()).toEqual([{name:action,arguments:{action:'review',proof:'composer-proof',text}}]);
   const audit=await new AxeBuilder({page}).analyze();
   expect(audit.violations.filter(v=>v.impact==='serious'||v.impact==='critical')).toEqual([]);

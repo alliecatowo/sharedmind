@@ -250,7 +250,7 @@ export function AuthPage({ register = false }: { register?: boolean }) {
                   . {!externalAvailable && "Your device may use a fingerprint, face, or screen lock."}
                 </>
               ) : (
-                "Use your device, password manager, or security key when prompted."
+                externalAvailable ? "For an existing account, choose the method you linked to it." : "Use your device, password manager, or security key when prompted."
               )}
             </p>
           </form>
