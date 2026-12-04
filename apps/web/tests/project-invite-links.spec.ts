@@ -214,4 +214,88 @@ test("an unavailable tab store still redacts the fragment and explains how to re
     "/login/?next=%2Fprojects%2F",
   );
   expect(state.seen.some((value) => value.includes(token))).toBe(false);
+  await page.getByRole("link", { name: "Sign in to review" }).click();
+  await expect(page).toHaveURL(/\/login\//);
+  state.signIn();
+  state.noProfile();
+  await page.goto(start);
+  await expect(
+    page.getByText("After setting up your profile, reopen your original invitation link."),
+  ).toBeVisible();
+});
+
+for (const result of ["accepted", "unavailable", "left page"] as const) {
+  test(`a delayed acceptance response cannot replace the current review or page: ${result}`, async ({
+    page,
+  }) => {
+    await seed(page, true);
+    const second = "smpi_" + "v".repeat(43);
+    let release!: () => void;
+    const delay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/project-invitations/accept", async (route) => {
+      expect(route.request().postDataJSON()).toEqual({ token });
+      await delay;
+      await route.fulfill(
+        result === "unavailable"
+          ? { status: 404, json: { error: "Unavailable" } }
+          : { json: { projectId: "tide" } },
+      );
+    });
+    await page.route("**/api/project-invitations/preview", (route) => {
+      const isSecond = route.request().postDataJSON().token === second;
+      return route.fulfill({
+        json: {
+          projectId: isSecond ? "river" : "tide",
+          title: isSecond ? "River sample" : "Tide sample",
+          owner,
+          role: "viewer",
+          expiresAt: link.expiresAt,
+        },
+      });
+    });
+    await page.goto(start);
+    const pending = page.waitForRequest((r) => r.url().endsWith("/project-invitations/accept"));
+    await page.getByRole("button", { name: "Accept invitation" }).click();
+    await pending;
+    if (result === "left page") {
+      await page.getByRole("link", { name: "Overview", exact: true }).click();
+      await expect(page).toHaveURL(/\/dashboard\/$/);
+    } else {
+      await page.evaluate((next) => {
+        window.location.hash = "invite=" + next;
+      }, second);
+      await expect(page.getByRole("heading", { name: "River sample" })).toBeVisible();
+    }
+    const response = page.waitForResponse((r) => r.url().endsWith("/project-invitations/accept"));
+    release();
+    await (await response).finished();
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    if (result === "left page") {
+      await expect(page).toHaveURL(/\/dashboard\/$/);
+    } else {
+      await expect(page.getByRole("heading", { name: "River sample" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Accept invitation" })).toBeEnabled();
+      expect(await storedSecrets(page)).toContain(second);
+      await expect(page).toHaveURL(/\/projects\/$/);
+    }
+  });
+}
+
+test("successful explicit logout clears only the pending project invitation", async ({ page }, info) => {
+  // The account sign-out action is on the desktop sidebar.
+  if (info.project.name === "mobile") await page.setViewportSize({ width: 1024, height: 768 });
+  await seed(page, true);
+  await page.route("**/api/auth/logout", (route) => route.fulfill({ json: { ok: true } }));
+  await page.goto(start);
+  await expect(page.getByRole("button", { name: "Accept invitation" })).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem("unrelated-setting", "keep"));
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login\/$/);
+  expect(await storedSecrets(page)).not.toContain(token);
+  expect(await page.evaluate(() => sessionStorage.getItem("unrelated-setting"))).toBe("keep");
 });

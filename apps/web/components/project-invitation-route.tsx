@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MailOpen } from "lucide-react";
@@ -12,9 +12,14 @@ import { projectUrl, type MemberRole } from "@/lib/projects";
 import type { ProjectPerson } from "@/lib/project-handoff";
 import { withReturnPath } from "@/lib/navigation";
 
-const storageKey = "sharedmind.pending-project-invitation";
+import {
+  clearPendingProjectInvitation,
+  projectInvitationGeneration,
+  projectInvitationStorageKey,
+} from "@/lib/pending-project-invitation";
+
 const tokenPattern = /^smpi_[A-Za-z0-9_-]{43}$/;
-type Pending = { token: string; stored: boolean };
+type Pending = { token: string; stored: boolean; generation: number };
 type Preview = {
   projectId: string;
   title: string;
@@ -23,32 +28,28 @@ type Preview = {
   expiresAt: string;
 };
 
-function clearStored() {
-  try {
-    window.sessionStorage.removeItem(storageKey);
-  } catch {
-    /* Storage can be disabled. */
-  }
-}
 function takeInvitation(): Pending | null {
   const { hash, search } = window.location;
   if (hash.startsWith("#invite=")) {
     // Replace before rendering auth links; preserve the router's history state.
     window.history.replaceState(window.history.state, "", "/projects/");
     const token = hash.slice("#invite=".length);
-    clearStored();
-    if (!tokenPattern.test(token)) return { token: "", stored: false };
+    clearPendingProjectInvitation();
+    if (!tokenPattern.test(token))
+      return { token: "", stored: false, generation: projectInvitationGeneration() };
     try {
-      window.sessionStorage.setItem(storageKey, token);
-      return { token, stored: true };
+      window.sessionStorage.setItem(projectInvitationStorageKey, token);
+      return { token, stored: true, generation: projectInvitationGeneration() };
     } catch {
-      return { token, stored: false };
+      return { token, stored: false, generation: projectInvitationGeneration() };
     }
   }
   if (search || hash) return null;
   try {
-    const token = window.sessionStorage.getItem(storageKey);
-    return token && tokenPattern.test(token) ? { token, stored: true } : null;
+    const token = window.sessionStorage.getItem(projectInvitationStorageKey);
+    return token && tokenPattern.test(token)
+      ? { token, stored: true, generation: projectInvitationGeneration() }
+      : null;
   } catch {
     return null;
   }
@@ -98,10 +99,12 @@ function InviteSignIn({ stored, onCancel }: { stored: boolean; onCancel: () => v
 
 function InvitationReview({
   token,
+  stored,
   onCancel,
   onAccepted,
 }: {
   token: string;
+  stored: boolean;
   onCancel: () => void;
   onAccepted: (id: string) => void;
 }) {
@@ -112,38 +115,62 @@ function InvitationReview({
   const [attempt, setAttempt] = useState(0);
   const profile = useResource<{ profile: Profile | null }>("/profile");
   const ready = !!profile.data?.profile;
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const stillReviewing = useCallback(
+    (generation: number) => {
+      const { pathname, search, hash } = window.location;
+      return (
+        mounted.current &&
+        generation === projectInvitationGeneration() &&
+        pathname === "/projects/" &&
+        !search &&
+        (!hash || hash === "#invite=" + token)
+      );
+    },
+    [token],
+  );
+
   useEffect(() => {
     if (!ready) return;
     let active = true;
+    const generation = projectInvitationGeneration();
     api<Preview>("/project-invitations/preview", { token })
       .then((result) => {
-        if (active) setPreview(result);
+        if (active && stillReviewing(generation)) setPreview(result);
       })
       .catch((e) => {
-        if (!active) return;
+        if (!active || !stillReviewing(generation)) return;
         if (e instanceof ApiError && [404, 410].includes(e.status)) {
-          clearStored();
+          clearPendingProjectInvitation();
           setUnavailable(true);
         } else setError(errorText(e));
       });
     return () => {
       active = false;
     };
-  }, [ready, token, attempt]);
+  }, [ready, token, attempt, stillReviewing]);
   async function accept() {
     if (!preview || accepting) return;
+    const generation = projectInvitationGeneration();
     setAccepting(true);
     setError("");
     try {
       const result = await api<{ projectId: string }>("/project-invitations/accept", { token });
-      onAccepted(result.projectId);
+      if (stillReviewing(generation)) onAccepted(result.projectId);
     } catch (e) {
+      if (!stillReviewing(generation)) return;
       if (e instanceof ApiError && [404, 410].includes(e.status)) {
-        clearStored();
+        clearPendingProjectInvitation();
         setUnavailable(true);
       } else setError(errorText(e));
     } finally {
-      setAccepting(false);
+      if (stillReviewing(generation)) setAccepting(false);
     }
   }
   if (unavailable) return <Unavailable onCancel={onCancel} />;
@@ -152,6 +179,7 @@ function InvitationReview({
       <section className="empty">
         <h1 className="text-xl">Set up your project identity</h1>
         <p>Choose the name other project members will see, then return to review this invitation.</p>
+        {!stored && <p>After setting up your profile, reopen your original invitation link.</p>}
         <Button asChild>
           <Link href={withReturnPath("/onboarding/", "/projects/")}>Set up profile</Link>
         </Button>
@@ -234,7 +262,7 @@ export function ProjectInvitationRoute() {
     };
   }, []);
   function cancel() {
-    clearStored();
+    clearPendingProjectInvitation();
     setPending(null);
   }
   if (pending === undefined) return <p role="status">Opening projects…</p>;
@@ -250,8 +278,9 @@ export function ProjectInvitationRoute() {
       {pending ? (
         pending.token ? (
           <InvitationReview
-            key={pending.token}
+            key={pending.generation}
             token={pending.token}
+            stored={pending.stored}
             onCancel={cancel}
             onAccepted={(id) => {
               cancel();
