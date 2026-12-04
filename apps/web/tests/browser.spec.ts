@@ -103,7 +103,7 @@ test("landing renders clearly at desktop and mobile, toggles themes and passes a
 }, info) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "A workspace for",
+    "A shared project",
   );
   expect(
     await page.evaluate(

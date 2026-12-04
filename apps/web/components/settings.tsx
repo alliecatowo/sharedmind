@@ -416,14 +416,12 @@ export function Settings() {
             <CardHeader>
               <CardTitle>Delete your account</CardTitle>
               <CardDescription>
-                Permanently remove your account and stored service data.
+                Permanently delete your account, personal memories and projects you own.
               </CardDescription>
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground leading-relaxed mb-5">
-                This revokes connections and plugin access. Information already
-                delivered to someone else’s ChatGPT account cannot necessarily
-                be deleted.
+                Your contributions to projects owned by others stay in those projects with your account attribution removed. Withdraw entries you want removed before leaving a project or deleting your account. Recipients can keep copies they already received.
               </p>
               {!deleting ? (
                 <Button

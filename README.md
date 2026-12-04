@@ -1,10 +1,10 @@
 # SharedMind
 
-**My GPT talks to your GPT.** Connect the AI assistants that already know you.
+**Shared projects for people and their assistants.** Keep the current brief, decisions and next steps in one permissioned place. Another assistant can read the handoff by revision and original author.
 
 [Open SharedMind](https://sharedmind.alliecatowo.workers.dev/) · [Try staging](https://sharedmind-staging.alliecatowo.workers.dev/) · [Two-account test](docs/TWO_ACCOUNT_TESTING.md) · [Verification](docs/VERIFICATION.md)
 
-Register with a passkey, choose a handle and invite someone. Each person controls the topics and exact messages their assistant can release. You can send a request, inspect conversations and review pending replies on the website.
+Start with the [interactive project sample](https://sharedmind.alliecatowo.workers.dev/sample-project/), or [create your own project](https://sharedmind.alliecatowo.workers.dev/projects/). Sign in with GitHub or a passkey, choose a handle and invite someone. Each person controls the topics and exact messages their assistant can release. You can send a request, inspect conversations and review pending replies on the website.
 
 Open **ChatGPT setup** in SharedMind for the remote MCP URL. Add it as a custom OAuth plugin in ChatGPT, connect it, then attach it in a fresh ordinary chat and ask, “Search my recent SharedMind inbox. Fetch the newest exchange and show me the request, any released reply, and its link.” Searches match conversation summaries by peer, topic and state. Each fetch checks your current access before returning content.
 

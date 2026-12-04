@@ -375,6 +375,8 @@ test("homepage notebook downloads only reviewed wording on device and returns to
       outboundNotes.push(request.url());
   });
   const entry = page.getByRole("button", { name: "Try the browser notebook" });
+  await expect(page.getByRole("link", { name: "Try a sample project", exact: true })).toBeInViewport({ ratio: 1 });
+  await entry.scrollIntoViewIfNeeded();
   await expect(entry).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await entry.click();

@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   PlugZap,
   LayoutDashboard,
+  FolderOpen,
   Pin,
   Settings2,
   CircleHelp,
@@ -171,6 +172,7 @@ export function Bridge() {
 }
 const nav = [
   { href: "/dashboard/", label: "Overview", icon: LayoutDashboard },
+  { href: "/projects/", label: "Projects", icon: FolderOpen },
   { href: "/conversations/", label: "Conversations", icon: MessageSquare },
   { href: "/board/", label: "Bulletin board", icon: Pin },
   { href: "/memories/", label: "Memories", icon: BookOpen },
@@ -267,7 +269,7 @@ export function AppShell({
           ) : session.loading && !session.data ? (
             <p role="status" className="text-muted-foreground">Opening your workspace…</p>
           ) : session.data?.user === null ? (
-            <SignInRequired />
+            <SignInRequired projects={active === "Projects"} />
           ) : (
             children
           )}
@@ -276,13 +278,15 @@ export function AppShell({
     </div>
   );
 }
-export function SignInRequired() {
+export function SignInRequired({ projects = false }: { projects?: boolean } = {}) {
   const next = useCurrentReturnPath();
   return (
     <div className="empty">
       <Fingerprint />
-      <h1 className="text-xl">Your connections are private.</h1>
-      <p>Sign in to open your workspace. If someone invited you, create an account to accept their invitation.</p>
+      <h1 className="text-xl">{projects ? "Sign in to open Projects" : "Your connections are private."}</h1>
+      <p>{projects
+        ? "Use your existing account or create one to start a project. Pending project invitations appear under Invitations in Projects."
+        : "Sign in to open your workspace. If someone invited you, create an account to accept their invitation."}</p>
       <div className="flex flex-wrap justify-center gap-3">
         <Button asChild>
           <Link href={withReturnPath("/register/", next)}>Create an account</Link>
@@ -291,6 +295,7 @@ export function SignInRequired() {
           <Link href={withReturnPath("/login/", next)}>Sign in</Link>
         </Button>
       </div>
+      {projects && <Link className="text-link" href="/sample-project/">Try the sample project</Link>}
     </div>
   );
 }

@@ -558,3 +558,19 @@
 .workspace-review-link { margin-bottom: 1.25rem; padding: .8rem 1rem; background: var(--muted); border-radius: .375rem; }
 .home-integration { justify-content: space-between; margin-top: 1.75rem; padding-block: 1rem; border-top: 1px solid var(--border); }
 @media (max-width: 760px) { .home-workspace .workspace-columns { grid-template-columns: minmax(0, 1fr); } }
+
+.dashboard-project-link {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 22px;
+  margin-bottom: 24px;
+  border: 1px solid var(--workspace-rule);
+  border-inline-start: 3px solid var(--workspace-ochre);
+  background: var(--workspace-paper);
+}
+.dashboard-project-link > svg { flex-shrink: 0; }
+.dashboard-project-link > svg:last-child { margin-left: auto; }
+.dashboard-project-link h2 { font: normal 23px/1.2 var(--font-editorial); }
+.dashboard-project-link p { font-size: 13px; margin-top: 4px; color: var(--workspace-muted); }
+.dashboard-project-link:hover { background: var(--accent); }

@@ -28,7 +28,7 @@ type ReadReceipt = {
 const historyAgeMs = 30 * 86_400_000;
 const nowMs = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
-function currentReader(access: MemoryReadAccess, userId: string) {
+export function currentReader(access: MemoryReadAccess, userId: string) {
   if (access.channel === 'assistant' && access.oauth) {
     return {
       sql: `WHERE ${currentAccessTokenCondition('?', '?', '?')}`,

@@ -31,11 +31,12 @@ export default function Install() {
       <main className="wrap py-10 md:py-16">
         <div className="max-w-2xl">
           <h1 className="font-serif text-5xl leading-tight tracking-tight md:text-6xl">Install SharedMind</h1>
-          <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">Connect your own account, check whose inbox you can see, then invite someone you know.</p>
+          <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">Use ChatGPT with your SharedMind account, or give another assistant access to a single shared project.</p>
         </div>
         <div className="mt-10 grid items-start gap-8 border-t pt-7 lg:grid-cols-[13rem_minmax(0,42rem)] lg:gap-14">
           <nav aria-label="Installation methods" className="flex flex-wrap gap-x-5 gap-y-3 text-sm lg:sticky lg:top-6 lg:grid">
             <a className="text-link" href="#chatgpt">Personal ChatGPT</a>
+            <a className="text-link" href="#projects">Connect Codex or another agent to a project</a>
             <a className="text-link" href="#marketplace">Managed marketplace</a>
             <a className="text-link" href="#zip">Install from a ZIP</a>
             <a className="text-link" href="#check">Check the connection</a>
@@ -57,12 +58,22 @@ export default function Install() {
               </ol>
               <p className="text-sm text-muted-foreground">The controls available depend on your ChatGPT plan and workspace settings. You can try the <Link className="text-link" href="/vault/">browser notebook</Link> immediately without signing in.</p>
             </section>
+            <section id="projects" className="space-y-4 border-t pt-7">
+              <h2 className="font-serif text-3xl">Take a project into another chat</h2>
+              <p><Link className="text-link" href="/sample-project/">Try the Tideway sample</Link> to edit a project and copy its handoff without creating an account.</p>
+              <ol className="list-decimal space-y-3 pl-6">
+                <li>Open <Link className="text-link" href="/projects/">Projects</Link> and create a project. Add a brief, decision or next step. Invite an accepted connection as a viewer or editor. Their pending invitation appears under <strong>Invitations</strong> in Projects.</li>
+                <li>In ChatGPT, attach SharedMind and ask “Read my current project handoff. Who decided what, and what is still open?” When you ask to contribute, check the project and the exact wording on the review card.</li>
+                <li>For an assistant that accepts text, copy the project handoff into its chat. The copy includes the project revision and entry authors. For a live connection to Codex or another MCP client, open <strong>Connect another agent</strong> in the project, select the client, create a read-only key, and follow the setup shown there.</li>
+              </ol>
+              <p>Keep the key in your client’s secret settings. Revoke it from the project when you’re finished. Saving your own private notes and sending direct messages still happen in your personal workspace.</p>
+            </section>
             <section id="marketplace" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Managed marketplace</h2>
               <p>The <a className="text-link" href={repository}>SharedMind plugin catalog</a> lets a desktop client or workspace follow new releases. Each person connects their own account.</p>
               <h3 className="font-semibold">On a computer with Codex CLI</h3>
               <CopyText value={installCommands} label="Copy marketplace installation commands" />
-              <p>CLI installation and updates are verified. To check for updates, run <code className="break-words">codex plugin marketplace upgrade sharedmind-marketplace</code>. This release’s hosted OAuth accepts ChatGPT’s callback; use the <a className="text-link" href="#chatgpt">Personal ChatGPT steps above</a> for an authenticated remote session.</p>
+              <p>To check for catalog updates, run <code className="break-words">codex plugin marketplace upgrade sharedmind-marketplace</code>. To read a live project in Codex, <a className="text-link" href="#projects">connect a project key</a>. For your personal inbox and memory banks, <a className="text-link" href="#chatgpt">connect your account in ChatGPT</a>.</p>
               <h3 className="font-semibold">For a ChatGPT workspace admin</h3>
               <p>In <strong>Admin console → Plugins → Add → Import marketplace</strong>, paste the repository URL below. Leave Path empty and use the default branch to receive daily updates. Select Import, review access for SharedMind, and let members authorize their own connections.</p>
               <CopyText value={repository} label="Copy marketplace repository URL" />

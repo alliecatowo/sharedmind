@@ -1,0 +1,463 @@
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { readFile } from "node:fs/promises";
+import type { ProjectEntry, ProjectRole } from "../lib/project-handoff";
+import type { Member, Project } from "../lib/projects";
+
+const owner = { displayName: "Ada Rowan", agentId: "ada", handle: "ada" };
+const peer = { displayName: "Mina Ellis", agentId: "mina", handle: "mina" };
+const date = "2026-12-04T09:30:00Z";
+const projectTitle = "Harbor field study";
+function entry(id: string, kind: ProjectEntry["kind"], text: string): ProjectEntry {
+  return { id, kind, text, version: 1, author: owner, updatedBy: owner, createdAt: date, updatedAt: date };
+}
+
+async function fixture(page: Page, mode: "empty" | "invite" | "conflict" | "editor") {
+  let created = mode === "conflict" || mode === "editor";
+  let invited = mode === "invite";
+  let role: ProjectRole = invited ? "viewer" : mode === "editor" ? "editor" : "owner";
+  let revision = 4;
+  const members: Member[] = created
+    ? [{ id: "member", person: peer, role: "editor", state: "active" }]
+    : [];
+  const entries =
+    mode !== "empty"
+      ? [
+          entry("b", "brief", "Document the harbor paths that stay passable at high tide."),
+          entry("d", "decision", "Use waterproof paper for the walking maps."),
+          entry("t", "task", "Mina will walk the north route on Saturday."),
+          entry("n", "note", "The western entrance closes at dusk."),
+        ]
+      : [];
+  const revisions: number[] = [];
+  const paths: string[] = [];
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const p = new URL(request.url()).pathname.slice(4);
+    const method = request.method();
+    const body = request.postDataJSON() ?? {};
+    paths.push(p);
+    const project: Project = { id: "harbor", title: projectTitle, owner, role, revision, updatedAt: date };
+    if (p === "/auth/session") return route.fulfill({ json: { user: { id: "user", username: "ada" } } });
+    if (p === "/profile") return route.fulfill({ json: { profile: peer } });
+    if (p === "/projects/harbor" && method === "DELETE") {
+      expect(body.expectedRevision).toBe(revision);
+      created = false;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (p === "/projects" && method === "POST") {
+      expect(body.title).toBe(projectTitle);
+      expect(body.idempotencyKey).toBeTruthy();
+      created = true;
+      return route.fulfill({ json: { project } });
+    }
+    if (p === "/projects")
+      return route.fulfill({
+        json: {
+          projects: created ? [project] : [],
+          invitations: invited
+            ? [{ id: "member", projectId: "harbor", title: projectTitle, owner, role }]
+            : [],
+        },
+      });
+    if (p === "/projects/harbor") return route.fulfill({ json: { project, members, entries } });
+    if (p === "/projects/harbor/handoff")
+      return route.fulfill({
+        json: { projectId: "harbor", title: project.title, revision, role, entries, omittedCount: 0 },
+      });
+    if (p === "/projects/harbor/entries") {
+      expect(body.idempotencyKey).toBeTruthy();
+      entries.push({ ...entry("new", body.kind, body.text), author: mode === "editor" ? peer : owner });
+      revision++;
+      return route.fulfill({ json: { entryId: "new", version: 1, revision } });
+    }
+    if (p === "/projects/harbor/entries/new" && method === "DELETE") {
+      expect(body.expectedVersion).toBe(1);
+      expect(body.idempotencyKey).toBeTruthy();
+      const index = entries.findIndex((e) => e.id === "new");
+      entries.splice(index, 1);
+      return route.fulfill({ json: { entryId: "new", version: 2, revision: ++revision } });
+    }
+    if (p === "/projects/harbor/entries/b") {
+      revisions.push(body.expectedVersion);
+      if (revisions.length === 1) {
+        Object.assign(entries[0], {
+          text: "Include the ferry ramp in the survey.",
+          version: 2,
+          updatedBy: peer,
+        });
+        revision++;
+        return route.fulfill({ status: 409, json: { error: "Entry has changed." } });
+      }
+      expect(body.expectedVersion).toBe(2);
+      Object.assign(entries[0], { text: body.text, version: 3 });
+      revision++;
+      return route.fulfill({ json: { entryId: "b", version: 3, revision } });
+    }
+    if (p === "/connections")
+      return route.fulfill({ json: { connections: [{ ...peer, id: "peer-link", state: "active" }] } });
+    if (p === "/projects/harbor/members") {
+      expect(body).toMatchObject({ role: "viewer", connectionId: "peer-link" });
+      expect(body.idempotencyKey).toBeTruthy();
+      members.push({ id: "member", person: peer, role: body.role, state: "invited" });
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (p === "/projects/harbor/members/member/respond") {
+      expect(body.decision).toBe("accept");
+      invited = false;
+      created = true;
+      role = "viewer";
+      members.push({ id: "member", person: peer, role: "viewer", state: "active" });
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (p === "/projects/harbor/members/member" && method === "PATCH") {
+      members[0].role = body.role;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (p === "/projects/harbor/members/member" && method === "DELETE") {
+      members.splice(0);
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fulfill({ status: 404, json: { error: "Fixture route unavailable." } });
+  });
+  return { revisions, paths };
+}
+
+test("create a project, add its first entry, and manage a reader invitation", async ({ page }) => {
+  await fixture(page, "empty");
+  await page.goto("/projects/");
+  await expect(page.getByRole("heading", { name: "Start your first shared project" })).toBeVisible();
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Project name").fill(projectTitle);
+  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await expect(page).toHaveURL(/projects\/\?id=harbor$/);
+  await page.getByRole("button", { name: "Add brief", exact: true }).click();
+  await page.getByLabel("Entry text").fill("Survey the ferry landing.");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(page.getByText("Survey the ferry landing.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Invite a connection" }).click();
+  await page.getByLabel("Connection", { exact: true }).selectOption("peer-link");
+  await page.getByLabel("Project role").selectOption("viewer");
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(page.getByText("Viewer · Invited")).toBeVisible();
+  await page.getByRole("button", { name: "Manage Mina Ellis" }).click();
+  await page.getByLabel("Project role").selectOption("editor");
+  await page.getByRole("button", { name: "Save role" }).click();
+  await expect(page.getByText("Editor · Invited")).toBeVisible();
+  await page.getByRole("button", { name: "Manage Mina Ellis" }).click();
+  await page.getByRole("button", { name: "Cancel invitation" }).click();
+  await page.getByRole("button", { name: "Cancel invitation" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Viewer · Invited")).toHaveCount(0);
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByRole("link", { name: /Harbor field study/ }).click();
+  await page.getByRole("button", { name: "Delete project" }).click();
+  await page.getByRole("button", { name: "Confirm deletion" }).click();
+  await expect(page.getByRole("heading", { name: "Start your first shared project" })).toBeVisible();
+});
+
+test("a conflicting edit preserves the draft until the author reviews the updated version", async ({
+  page,
+}, info) => {
+  const { revisions } = await fixture(page, "conflict");
+  await page.goto("/projects/?id=harbor");
+  await expect(page.getByText("The western entrance closes at dusk.")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("project-canvas.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.getByRole("button", { name: "Use dark theme" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.getByRole("button", { name: /Edit brief/ }).click();
+  await page.getByLabel("Your edit").fill("Count accessible paths.");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(page.getByText("Include the ferry ramp in the survey.")).toBeVisible();
+  await expect(page.getByLabel("Your edit")).toHaveValue("Count accessible paths.");
+  await expect(page.getByRole("button", { name: "Save entry" })).toBeDisabled();
+  await page.getByRole("button", { name: "Continue editing from v2" }).click();
+  await page.getByLabel("Your edit").fill("Count accessible paths, including the ferry ramp.");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(
+    page.getByText("Count accessible paths, including the ferry ramp.", { exact: true }),
+  ).toBeVisible();
+  expect(revisions).toEqual([1, 2]);
+});
+
+test("accept a viewer invitation and download only attributed project content", async ({
+  page,
+  context,
+}) => {
+  const { paths } = await fixture(page, "invite");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/projects/");
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.getByRole("heading", { name: projectTitle })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Add |Edit |Invite a connection)/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Prepare handoff" }).click();
+  const markdown = await page.getByLabel("Markdown preview").inputValue();
+  expect(markdown).toContain("Revision 4");
+  expect(markdown).toContain("Written by Ada Rowan (@ada)");
+  expect(markdown).toContain("> Use waterproof paper");
+  await page.getByRole("button", { name: "Copy full handoff" }).click();
+  await expect(page.getByText("Full handoff copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download full handoff" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Harbor field study - handoff.md");
+  expect(await readFile((await file.path())!, "utf8")).toBe(markdown);
+  expect(paths.some((p) => /memory|memories|conversations/.test(p))).toBe(false);
+});
+
+test("an editor can withdraw their contribution and see who wrote other entries", async ({ page }) => {
+  await fixture(page, "editor");
+  await page.goto("/projects/?id=harbor");
+  await expect(page.getByRole("button", { name: "Delete project" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Edit brief/ }).click();
+  await expect(page.getByLabel("Your edit")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Withdraw entry" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Add note" }).click();
+  await page.getByLabel("Entry text").fill("Mina will check the tide times.");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await page.getByRole("button", { name: /Edit note: Mina will/ }).click();
+  await page.getByRole("button", { name: "Withdraw entry" }).click();
+  await page.getByRole("button", { name: "Confirm withdrawal" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Mina will check the tide times.", { exact: true })).toHaveCount(0);
+});
+
+test("the bounded preview can export every page at one revision and refuses mixed revisions", async ({
+  page,
+  context,
+}) => {
+  await fixture(page, "conflict");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const entries = Array.from({ length: 27 }, (_, i) =>
+    entry("record-" + i, "note", "Log for walking route " + i + "."),
+  );
+  let stale = true;
+  let revision = 31;
+  const pages: number[] = [];
+  await page.route("**/api/projects/harbor/handoff*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const offset = query.has("beforeRevision") ? 40 - Number(query.get("beforeRevision")) : 0;
+    if (offset) {
+      expect(query.get("atRevision")).toBe(String(revision));
+      pages.push(offset);
+      if (stale) {
+        revision++;
+        stale = false;
+        return route.fulfill({ status: 409, json: { error: "This project changed." } });
+      }
+    }
+    const chunk = entries.slice(offset, offset + 12);
+    const end = offset + chunk.length;
+    return route.fulfill({
+      json: {
+        projectId: "harbor",
+        title: projectTitle,
+        role: "owner",
+        revision,
+        entries: chunk,
+        omittedCount: entries.length - end,
+        nextCursor: end < entries.length ? { atRevision: revision, beforeRevision: 40 - end } : null,
+      },
+    });
+  });
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Prepare handoff" }).click();
+  const preview = page.getByLabel("Markdown preview");
+  await expect(preview).toContainText("Revision 31");
+  expect(await preview.inputValue()).not.toContain("Log for walking route 26.");
+  await expect(page.getByText(/full handoff includes all 27 entries/)).toBeVisible();
+  await page.evaluate(() => navigator.clipboard.writeText("previous value"));
+  await page.getByRole("button", { name: "Copy full handoff" }).click();
+  await expect(page.getByText(/project changed while preparing/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download full handoff" })).toBeDisabled();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("previous value");
+  await page.getByRole("button", { name: "Refresh preview" }).click();
+  await expect(preview).toContainText("Revision 32");
+  await page.getByRole("button", { name: "Copy full handoff" }).click();
+  await expect(page.getByText("Full handoff copied.")).toBeVisible();
+  const full = await page.evaluate(() => navigator.clipboard.readText());
+  expect(full).toContain("Revision 32");
+  expect(full).toContain("Project ID: harbor");
+  expect(full).toContain(new URL("/projects/?id=harbor", page.url()).href);
+  for (const e of entries) {
+    expect(full).toContain("Entry ID: " + e.id + "\n");
+    expect(full).toContain(e.text);
+  }
+  expect(full).not.toContain("older entries omitted");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download full handoff" }).click();
+  expect(await readFile((await (await download).path())!, "utf8")).toBe(full);
+  expect(pages).toEqual([12, 12, 24, 12, 24]);
+});
+
+test("publishing a memory requires an exact excerpt, a destination review, and renewed consent after edits", async ({
+  page,
+}) => {
+  const { paths } = await fixture(page, "editor");
+  const requests: {
+    memoryId: string;
+    memoryRevision: string;
+    kind: string;
+    text: string;
+    idempotencyKey: string;
+  }[] = [];
+  const reads: string[] = [];
+  const title = "Private field observations";
+  let source = {
+    id: "source-note",
+    title,
+    text: "Personal details.\r\n  First route.\r\nSecond route.\r\nPrivate footer.",
+    revision: "v1",
+  };
+  let copied = "";
+  await page.route("**/api/memories*", (route) => {
+    reads.push("list");
+    return route.fulfill({ json: { memories: [{ id: source.id, title }] } });
+  });
+  await page.route("**/api/memories/source-note", (route) => {
+    reads.push("selected");
+    return route.fulfill({ json: { memory: source } });
+  });
+  await page.route("**/api/projects/harbor/from-memory", (route) => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    expect(Object.keys(body).sort()).toEqual(
+      ["idempotencyKey", "kind", "memoryId", "memoryRevision", "text"].sort(),
+    );
+    if (requests.length === 1) {
+      source = {
+        ...source,
+        revision: "v2",
+        text: "Checked today.\r\n  North route.\r\nSouth route.\r\nPrivate footer.",
+      };
+      return route.fulfill({ status: 409, json: { error: "The source changed. Review the note again." } });
+    }
+    copied = body.text;
+    return route.fulfill({ json: { entryId: "published", version: 1, revision: 5 } });
+  });
+  await page.goto("/projects/?id=harbor");
+  const start = page.getByRole("button", { name: "Add from my memories" });
+  await expect(start).toBeVisible();
+  expect(reads).toEqual([]);
+  await start.click();
+  await expect(page.getByRole("option", { name: title })).toBeAttached();
+  expect(reads).toEqual(["list"]);
+  await page.getByLabel("Your memory", { exact: true }).selectOption("source-note");
+  await page.getByLabel("Wording to share").fill("Invented wording");
+  await expect(page.getByRole("button", { name: "Review contribution" })).toBeDisabled();
+  await page.getByLabel("Wording to share").fill("  First route.\nSecond route.");
+  await page.getByLabel("Project section").selectOption("decision");
+  await page.getByRole("button", { name: "Review contribution" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(projectTitle);
+  await expect(dialog).toContainText("Ada Rowan, Mina Ellis");
+  await expect(dialog).toContainText("Current and future members");
+  expect(requests).toHaveLength(0);
+  await page.getByRole("button", { name: "Add to project" }).click();
+  await expect(page.getByRole("button", { name: "Review current note" })).toBeVisible();
+  expect(requests[0]).toMatchObject({
+    kind: "decision",
+    text: "  First route.\r\nSecond route.",
+    memoryId: "source-note",
+    memoryRevision: "v1",
+  });
+  await page.getByRole("button", { name: "Review current note" }).click();
+  await expect(page.getByRole("button", { name: "Add to project" })).toHaveCount(0);
+  await expect(page.getByText("Current original note")).toBeVisible();
+  await expect(page.getByLabel("Wording to share")).toHaveValue(/First route/);
+  await expect(page.getByRole("button", { name: "Review contribution" })).toBeDisabled();
+  await expect(page.getByLabel("Project section")).toHaveValue("decision");
+  await page.getByLabel("Wording to share").fill("  North route.\nSouth route.");
+  await page.getByRole("button", { name: "Review contribution" }).click();
+  await page.getByRole("button", { name: "Add to project" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(copied).toBe("  North route.\r\nSouth route.");
+  expect(requests[1].memoryRevision).toBe("v2");
+  expect(requests[1].idempotencyKey).not.toBe(requests[0].idempotencyKey);
+  expect(paths.some((p) => /conversations/.test(p))).toBe(false);
+});
+
+test("a permission downgrade closes the personal picker and removes its action", async ({ page }) => {
+  await fixture(page, "editor");
+  await page.route("**/api/memories", (route) =>
+    route.fulfill({ json: { memories: [{ id: "source-note", title: "Private walk" }] } }),
+  );
+  await page.route("**/api/memories/source-note", (route) =>
+    route.fulfill({
+      json: {
+        memory: { id: "source-note", title: "Private walk", text: "Personal draft.", revision: "v1" },
+      },
+    }),
+  );
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Add from my memories" }).click();
+  await page.getByLabel("Your memory", { exact: true }).selectOption("source-note");
+  await page.getByRole("button", { name: "Review contribution" }).click();
+  await page.route("**/api/projects/harbor", (route) =>
+    route.fulfill({
+      json: {
+        project: { id: "harbor", title: projectTitle, owner, role: "viewer", revision: 5, updatedAt: date },
+        entries: [],
+        members: [],
+      },
+    }),
+  );
+  await page.route("**/api/projects/harbor/from-memory", (route) =>
+    route.fulfill({ status: 403, json: { error: "Your project role changed." } }),
+  );
+  await page.getByRole("button", { name: "Add to project" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText(/Viewer access/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add from my memories" })).toHaveCount(0);
+});
+
+test("a project reader key is shown once and can be revoked from the workspace", async ({ page }) => {
+  await fixture(page, "conflict");
+  const key = "fictional-test-reader-key";
+  const endpoint = "https://example.test/project-mcp";
+  const expiry = "2026-12-11T09:30:00Z";
+  let active = false;
+  await page.route("**/api/projects/harbor/readers", async (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ client: "codex", days: 7 });
+      active = true;
+      return route.fulfill({ status: 201, json: { id: "sample", secret: key, endpoint, expiresAt: expiry } });
+    }
+    return route.fulfill({ json: { readers: active ? [{
+      id: "sample", client: "codex", sponsorHandle: "ada", expiresAt: expiry,
+      lastReadRevision: 4, lastReadAt: date,
+    }] : [] } });
+  });
+  await page.route("**/api/projects/harbor/readers/sample", async (route) => {
+    expect(route.request().method()).toBe("DELETE");
+    active = false;
+    await route.fulfill({ json: { ok: true } });
+  });
+
+  await page.goto("/projects/?id=harbor");
+  const disclosure = page.getByText("Connect another agent", { exact: true });
+  await disclosure.click();
+  await expect(page.getByText("No active keys.")).toBeVisible();
+  await page.getByRole("button", { name: "Create read-only key" }).click();
+  await expect(page.getByText("Save your key now")).toBeVisible();
+  await expect(page.getByText(key)).toHaveCount(0);
+  await page.getByRole("button", { name: "Show key" }).click();
+  await expect(page.getByText(key, { exact: true })).toBeVisible();
+  await disclosure.click();
+  await disclosure.click();
+  await expect(page.getByText("Save your key now")).toHaveCount(0);
+  await expect(page.getByText(key)).toHaveCount(0);
+  await expect(page.getByText(/Last fetched revision 4/)).toBeVisible();
+  await page.getByRole("button", { name: "Revoke", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(active).toBe(true);
+  await page.getByRole("button", { name: "Revoke", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm revocation" }).click();
+  await expect(page.getByText("No active keys.")).toBeVisible();
+  expect(active).toBe(false);
+});

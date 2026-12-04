@@ -5,11 +5,11 @@ import "./field-notebook.css";
 import { Providers } from "@/components/providers";
 export const metadata: Metadata = {
   title: {
-    default: "SharedMind — A notebook for your assistant’s context.",
+    default: "SharedMind — Shared projects for people and their assistants.",
     template: "%s · SharedMind",
   },
   description:
-    "Keep a private library of reviewed notes. Choose what your connected assistant and accepted connections can read.",
+    "Keep a shared project’s decisions, authors and next steps together. Hand that context to another assistant with project-specific access.",
   metadataBase: new URL("https://sharedmind.alliecatowo.workers.dev"),
   applicationName: "SharedMind",
   manifest: "/site.webmanifest",

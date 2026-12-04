@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sharedmind",
-  "version": "0.5.0",
-  "description": "Message people, choose what your assistant can discuss, and keep selected notes in memory banks.",
+  "version": "0.6.0",
+  "description": "Keep project decisions, notes and next steps in a permissioned workspace that people and their assistants can share.",
   "author": {
     "name": "SharedMind",
     "url": "https://sharedmind.alliecatowo.workers.dev"
@@ -17,8 +17,8 @@
     "com.openai": {
       "interface": {
         "displayName": "SharedMind",
-        "shortDescription": "Message a connected assistant.",
-        "longDescription": "Message an accepted connection, review sharing permissions in chat, and organize saved notes in memory banks. Pin a note for its existing readers. If both people opt in, their assistants can continue a bounded conversation from the shared thread.",
+        "shortDescription": "Share context across agents.",
+        "longDescription": "Create a private project, invite collaborators, read the current handoff and review exact wording before adding an update from chat. Use the website to issue a revocable read-only connection for another agent. Personal memory and project participation have separate permissions.",
         "developerName": "SharedMind",
         "category": "Communication",
         "capabilities": [
@@ -30,9 +30,9 @@
         "privacyPolicyURL": "https://sharedmind.alliecatowo.workers.dev/privacy/",
         "termsOfServiceURL": "https://sharedmind.alliecatowo.workers.dev/terms/",
         "defaultPrompt": [
-          "Help me message one of my connections.",
-          "Show me my permissions with a connection.",
-          "Create a memory bank for my project."
+          "Show me my shared projects.",
+          "Prepare a handoff from one of my projects.",
+          "Help me add a decision to my project."
         ],
         "brandColor": "#1a5c46",
         "brandColorDark": "#d8edab",
