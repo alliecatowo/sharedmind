@@ -383,3 +383,22 @@
 .project-people-link:hover {
   text-decoration-color: currentColor;
 }
+
+.project-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.project-memory-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 25dvh;
+  overflow: auto;
+  background: var(--paper);
+  border-inline-start: 2px solid var(--ochre);
+  padding: 12px;
+  font-size: 15px;
+}
+.project-form h3 {
+  font: normal 1.2rem/1.4 var(--font-editorial);
+}

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { dateText, ErrorBox, errorText } from "@/components/shared";
+import { ProjectMemory } from "@/components/project-memory";
 import { ProjectReaders } from "@/components/project-readers";
 import { DialogFooter } from "@/components/ui/dialog";
 import {
@@ -281,7 +282,7 @@ function ManageMember({
 type Panel =
   | { kind: "entry"; type: ProjectKind; entry?: ProjectEntry }
   | { kind: "member"; member: Member }
-  | { kind: "invite" | "handoff" | "leave" }
+  | { kind: "invite" | "handoff" | "leave" | "memory" }
   | { kind: "delete"; revision: number }
   | null;
 
@@ -304,6 +305,9 @@ function ProjectCanvas({ id }: { id: string }) {
       setLeaving(false);
       await resource.reload();
     }
+  }
+  if (panel?.kind === "memory" && (!resource.data || resource.data.project.role === "viewer")) {
+    setPanel(null);
   }
   const back = (
     <Link href="/projects/" className="project-back">
@@ -347,10 +351,18 @@ function ProjectCanvas({ id }: { id: string }) {
             <span aria-hidden="true">·</span> Revision {project.revision}
           </p>
         </div>
-        <Button variant="outline" onClick={() => setPanel({ kind: "handoff" })}>
-          <FileOutput />
-          Prepare handoff
-        </Button>
+        <div className="project-head-actions">
+          {writable && (
+            <Button variant="outline" onClick={() => setPanel({ kind: "memory" })}>
+              <BookOpen />
+              Add from my memories
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => setPanel({ kind: "handoff" })}>
+            <FileOutput />
+            Prepare handoff
+          </Button>
+        </div>
       </header>
       {resource.error && <ErrorBox message={resource.error} />}
       <div className="project-layout">
@@ -492,6 +504,9 @@ function ProjectCanvas({ id }: { id: string }) {
       )}
       {panel?.kind === "member" && owner && (
         <ManageMember projectId={id} member={panel.member} onClose={close} onSaved={resource.reload} />
+      )}
+      {panel?.kind === "memory" && writable && (
+        <ProjectMemory detail={resource.data} onClose={close} reloadProject={resource.reload} />
       )}
       {panel?.kind === "handoff" && <Handoff project={project} onClose={close} />}
       {panel?.kind === "delete" && owner && (

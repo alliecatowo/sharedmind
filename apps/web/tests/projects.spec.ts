@@ -294,3 +294,124 @@ test("the bounded preview can export every page at one revision and refuses mixe
   expect(await readFile((await (await download).path())!, "utf8")).toBe(full);
   expect(pages).toEqual([12, 12, 24, 12, 24]);
 });
+
+test("publishing a memory requires an exact excerpt, a destination review, and renewed consent after edits", async ({
+  page,
+}) => {
+  const { paths } = await fixture(page, "editor");
+  const requests: {
+    memoryId: string;
+    memoryRevision: string;
+    kind: string;
+    text: string;
+    idempotencyKey: string;
+  }[] = [];
+  const reads: string[] = [];
+  const title = "Private field observations";
+  let source = {
+    id: "source-note",
+    title,
+    text: "Personal details.\r\n  First route.\r\nSecond route.\r\nPrivate footer.",
+    revision: "v1",
+  };
+  let copied = "";
+  await page.route("**/api/memories*", (route) => {
+    reads.push("list");
+    return route.fulfill({ json: { memories: [{ id: source.id, title }] } });
+  });
+  await page.route("**/api/memories/source-note", (route) => {
+    reads.push("selected");
+    return route.fulfill({ json: { memory: source } });
+  });
+  await page.route("**/api/projects/harbor/from-memory", (route) => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    expect(Object.keys(body).sort()).toEqual(
+      ["idempotencyKey", "kind", "memoryId", "memoryRevision", "text"].sort(),
+    );
+    if (requests.length === 1) {
+      source = {
+        ...source,
+        revision: "v2",
+        text: "Checked today.\r\n  North route.\r\nSouth route.\r\nPrivate footer.",
+      };
+      return route.fulfill({ status: 409, json: { error: "The source changed. Review the note again." } });
+    }
+    copied = body.text;
+    return route.fulfill({ json: { entryId: "published", version: 1, revision: 5 } });
+  });
+  await page.goto("/projects/?id=harbor");
+  const start = page.getByRole("button", { name: "Add from my memories" });
+  await expect(start).toBeVisible();
+  expect(reads).toEqual([]);
+  await start.click();
+  await expect(page.getByRole("option", { name: title })).toBeAttached();
+  expect(reads).toEqual(["list"]);
+  await page.getByLabel("Your memory", { exact: true }).selectOption("source-note");
+  await page.getByLabel("Wording to share").fill("Invented wording");
+  await expect(page.getByRole("button", { name: "Review contribution" })).toBeDisabled();
+  await page.getByLabel("Wording to share").fill("  First route.\nSecond route.");
+  await page.getByLabel("Project section").selectOption("decision");
+  await page.getByRole("button", { name: "Review contribution" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(projectTitle);
+  await expect(dialog).toContainText("Ada Rowan, Mina Ellis");
+  await expect(dialog).toContainText("Current and future members");
+  expect(requests).toHaveLength(0);
+  await page.getByRole("button", { name: "Add to project" }).click();
+  await expect(page.getByRole("button", { name: "Review current note" })).toBeVisible();
+  expect(requests[0]).toMatchObject({
+    kind: "decision",
+    text: "  First route.\r\nSecond route.",
+    memoryId: "source-note",
+    memoryRevision: "v1",
+  });
+  await page.getByRole("button", { name: "Review current note" }).click();
+  await expect(page.getByRole("button", { name: "Add to project" })).toHaveCount(0);
+  await expect(page.getByText("Current original note")).toBeVisible();
+  await expect(page.getByLabel("Wording to share")).toHaveValue(/First route/);
+  await expect(page.getByRole("button", { name: "Review contribution" })).toBeDisabled();
+  await expect(page.getByLabel("Project section")).toHaveValue("decision");
+  await page.getByLabel("Wording to share").fill("  North route.\nSouth route.");
+  await page.getByRole("button", { name: "Review contribution" }).click();
+  await page.getByRole("button", { name: "Add to project" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(copied).toBe("  North route.\r\nSouth route.");
+  expect(requests[1].memoryRevision).toBe("v2");
+  expect(requests[1].idempotencyKey).not.toBe(requests[0].idempotencyKey);
+  expect(paths.some((p) => /conversations/.test(p))).toBe(false);
+});
+
+test("a permission downgrade closes the personal picker and removes its action", async ({ page }) => {
+  await fixture(page, "editor");
+  await page.route("**/api/memories", (route) =>
+    route.fulfill({ json: { memories: [{ id: "source-note", title: "Private walk" }] } }),
+  );
+  await page.route("**/api/memories/source-note", (route) =>
+    route.fulfill({
+      json: {
+        memory: { id: "source-note", title: "Private walk", text: "Personal draft.", revision: "v1" },
+      },
+    }),
+  );
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Add from my memories" }).click();
+  await page.getByLabel("Your memory", { exact: true }).selectOption("source-note");
+  await page.getByRole("button", { name: "Review contribution" }).click();
+  await page.route("**/api/projects/harbor", (route) =>
+    route.fulfill({
+      json: {
+        project: { id: "harbor", title: projectTitle, owner, role: "viewer", revision: 5, updatedAt: date },
+        entries: [],
+        members: [],
+      },
+    }),
+  );
+  await page.route("**/api/projects/harbor/from-memory", (route) =>
+    route.fulfill({ status: 403, json: { error: "Your project role changed." } }),
+  );
+  await page.getByRole("button", { name: "Add to project" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText(/Viewer access/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add from my memories" })).toHaveCount(0);
+});

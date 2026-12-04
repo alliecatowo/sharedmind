@@ -74,7 +74,7 @@ export function ProjectDialog({
   );
 }
 
-function useWriteKey() {
+export function useWriteKey() {
   const last = useRef({ payload: "", key: "" });
   return (payload: unknown) => {
     const serialized = JSON.stringify(payload);
