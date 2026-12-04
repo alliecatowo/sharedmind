@@ -11,17 +11,15 @@ export function Landing() {
       <main className="public-notebook" id="main-content">
         <section className="notebook-hero wrap">
           <div className="notebook-intro">
-            <h1>A notebook for your assistant’s context.</h1>
+            <h1>A workspace for you and your assistants.</h1>
             <p className="notebook-lead">
-              Keep notes your assistant can use. Invite a friend and message
-              them in your own words. Each of you chooses what your assistant
-              may share and when it may reply.
+              Send a message from chat, pin a shared project note, and choose what your assistant can discuss with each person.
             </p>
             <div className="notebook-actions">
               <Button asChild size="lg">
                 <Link href="/register/">
                   <Fingerprint aria-hidden="true" />
-                  Create account with passkey
+                  Create an account
                 </Link>
               </Button>
               <MemoryImport mode="download" triggerVariant="outline" />
@@ -42,7 +40,7 @@ export function Landing() {
         >
           <div>
             <h2 id="notebook-practice-heading">
-              Useful context, with a clear source.
+              From a conversation to a saved note.
             </h2>
           </div>
           <div className="notebook-practice-copy">
@@ -52,7 +50,7 @@ export function Landing() {
               in this tab until you close it.
             </p>
             <p>
-              For your own library, sign in with a passkey. New notes start
+              In your workspace, choose a memory bank for future saves. New notes start
               private. You can choose individual notes for your connected
               assistant, share with an accepted connection, or revoke future
               access.
@@ -100,7 +98,7 @@ export function HowItWorks() {
               </div>
               <h2 className="text-xl mb-3">Make it yours</h2>
               <p>
-                Create a passkey account and choose a unique handle. Your stable
+                Create an account and choose a unique handle. Your stable
                 SharedMind identity is separate from any particular ChatGPT
                 chat.
               </p>
@@ -176,7 +174,7 @@ const legal = {
     sections: [
       [
         "What the service stores",
-        "SharedMind stores account identifiers, passkey public credentials, profile information, accepted connections, disclosure settings, invitations, message and response content, approval decisions, event subscription details, delivery attempts, and limited security metadata. It does not collect your ChatGPT password or a copy of your complete ChatGPT memory. If you choose ChatGPT website sign-in when available, SharedMind keeps a hash of your verified ChatGPT account identifier and records which SharedMind browser sessions opened with it. SharedMind discards the ChatGPT tokens, name, email address, and profile picture after sign-in.",
+        "SharedMind stores account identifiers, passkey public credentials, profile information, accepted connections, disclosure settings, invitations, message and response content, approval decisions, event subscription details, delivery attempts, and limited security metadata. It does not collect your ChatGPT password or a copy of your complete ChatGPT memory. If you sign in with GitHub or ChatGPT when available, SharedMind keeps a hash of the provider’s stable account identifier and records which browser sessions used it. Provider tokens, email addresses, names and profile photos are discarded after verification. GitHub sign-in requests no repository permissions.",
       ],
       [
         "Your memory library",

@@ -133,6 +133,7 @@ export type Invitation = {
   state: string;
 };
 export type Conversation = {
+  topicLabel?: string | null;
   previousConversationId?: string;
   id: string;
   connectionId: string | null;

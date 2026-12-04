@@ -12,7 +12,7 @@ import { type Connection, useResource } from "@/lib/api";
 function BoardContents() {
   const peers = useResource<{ connections: Connection[] }>("/connections", 30_000);
   const [selection, setSelection] = useState("");
-  const [opened, setOpened] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null>(() => typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("note") : null);
   const active = peers.data?.connections.filter(peer => peer.state === "active") ?? [];
   const path = "/memory-board" + (selection ? "?connectionId=" + encodeURIComponent(selection) : "");
   type PinSummary = { id: string; title: string; bankName?: string };
@@ -59,5 +59,5 @@ function BoardContents() {
 }
 
 export function BulletinBoard() {
-  return <AppShell active="Memories"><BoardContents /></AppShell>;
+  return <AppShell active="Bulletin board"><BoardContents /></AppShell>;
 }
