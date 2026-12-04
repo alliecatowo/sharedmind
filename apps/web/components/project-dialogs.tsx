@@ -291,11 +291,13 @@ export function EntryEditor({
 export function InviteMember({
   project,
   members,
+  onInviteByLink,
   onSaved,
   onClose,
 }: {
   project: Project;
   members: Member[];
+  onInviteByLink: () => void;
   onSaved: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -341,6 +343,8 @@ export function InviteMember({
             <p>{accepted.length
               ? "Every accepted connection is already a member or has a pending invitation."
               : "You don’t have an accepted connection yet."}</p>
+            <Button type="button" variant="outline" onClick={onInviteByLink}>Invite by link</Button>
+            <p>To add a personal connection first, follow these steps.</p>
             <ol className="list-decimal space-y-2 pl-5">
               <li>Open <a className="text-link" href="/connections/">Connections</a>, create a connection invitation, and send its link to the person you want to invite.</li>
               <li>After they accept, return to this project and choose <strong>Invite a connection</strong> to give them a role.</li>

@@ -11,6 +11,8 @@ export function safeReturnPath(value: string | null): string | null {
     /[\u0000-\u001f\u007f]/.test(value)
   )
     return null;
+  // A project invitation is a bearer. Auth flows only need its clean return page.
+  if (/^\/projects\/?(?:\?[^#]*)?#invite=/i.test(value)) return "/projects/";
   return value;
 }
 const subscribe = (onChange: () => void) => {

@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { api, useResource } from "@/lib/api";
+import { clearPendingProjectInvitation } from "@/lib/pending-project-invitation";
 import {
   useReturnPath,
   useCurrentReturnPath,
@@ -185,9 +186,11 @@ const nav = [
 export function AppShell({
   active,
   children,
+  signedOut,
 }: {
   active: string;
   children: React.ReactNode;
+  signedOut?: React.ReactNode;
 }) {
   const router = useRouter();
   const session = useResource<{
@@ -242,6 +245,7 @@ export function AppShell({
               onClick={async () => {
                 try {
                   await api("/auth/logout", {});
+                  clearPendingProjectInvitation();
                   router.replace("/login/");
                 } catch (e) {
                   toast.error(errorText(e));
@@ -269,7 +273,7 @@ export function AppShell({
           ) : session.loading && !session.data ? (
             <p role="status" className="text-muted-foreground">Opening your workspace…</p>
           ) : session.data?.user === null ? (
-            <SignInRequired projects={active === "Projects"} />
+            signedOut ?? <SignInRequired projects={active === "Projects"} />
           ) : (
             children
           )}
@@ -285,7 +289,7 @@ export function SignInRequired({ projects = false }: { projects?: boolean } = {}
       <Fingerprint />
       <h1 className="text-xl">{projects ? "Sign in to open Projects" : "Your connections are private."}</h1>
       <p>{projects
-        ? "Use your existing account or create one to start a project. Pending project invitations appear under Invitations in Projects."
+        ? "Use your existing account or create one to start a project. Pending project invitations from connections appear under Invitations in Projects. For a single-use link, open the link to review it."
         : "Sign in to open your workspace. If someone invited you, create an account to accept their invitation."}</p>
       <div className="flex flex-wrap justify-center gap-3">
         <Button asChild>

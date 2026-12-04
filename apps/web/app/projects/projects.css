@@ -402,3 +402,11 @@
 .project-form h3 {
   font: normal 1.2rem/1.4 var(--font-editorial);
 }
+
+.project-link-review { max-width: 40rem; padding: clamp(1.25rem,4vw,2.5rem); background: var(--paper); border-top: 3px solid var(--primary); }
+.project-link-review h1 { font: normal clamp(2rem,4vw,3rem)/1.1 var(--font-editorial); overflow-wrap: anywhere; }
+.project-link-review p { margin-block: 1rem; line-height: 1.6; overflow-wrap: anywhere; }
+.project-link-review .project-link-kicker { color: var(--muted-foreground); margin-top: 0; font: 12px var(--font-mono); }
+
+.project-invite-link-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:space-between; padding-block:8px; border-bottom:1px solid var(--border); font-size:14px; }
+.project-invite-link-row small { display:block; color:var(--muted-foreground); }

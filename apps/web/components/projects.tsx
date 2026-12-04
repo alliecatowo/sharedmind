@@ -22,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { dateText, ErrorBox, errorText } from "@/components/shared";
 import { ProjectMemory } from "@/components/project-memory";
+import { ProjectInviteLinks } from "@/components/project-invite-links";
 import { ProjectReaders } from "@/components/project-readers";
 import { DialogFooter } from "@/components/ui/dialog";
 import {
@@ -188,7 +189,7 @@ function ProjectLibrary() {
             <FolderOpen aria-hidden="true" size={34} strokeWidth={1.3} />
             <div>
               <h2>Start your first shared project</h2>
-              <p>Give the project a name, write a brief, and invite a connection to work with you.</p>
+              <p>Give the project a name, write a brief, and invite someone to work with you.</p>
               <button className="text-link" onClick={() => setCreating(true)}>
                 Create a project <ArrowRight size={15} />
               </button>
@@ -282,7 +283,7 @@ function ManageMember({
 type Panel =
   | { kind: "entry"; type: ProjectKind; entry?: ProjectEntry }
   | { kind: "member"; member: Member }
-  | { kind: "invite" | "handoff" | "leave" | "memory" }
+  | { kind: "invite" | "handoff" | "leave" | "memory" | "invite-link" }
   | { kind: "delete"; revision: number }
   | null;
 
@@ -457,10 +458,13 @@ function ProjectCanvas({ id }: { id: string }) {
             </div>
           ))}
           {owner ? (
-            <Button variant="outline" size="sm" onClick={() => setPanel({ kind: "invite" })}>
-              <UserPlus size={15} />
-              Invite a connection
-            </Button>
+            <div className="project-head-actions mt-3">
+              <Button size="sm" onClick={() => setPanel({ kind: "invite-link" })}>Invite by link</Button>
+              <Button variant="outline" size="sm" onClick={() => setPanel({ kind: "invite" })}>
+                <UserPlus size={15} />
+                Invite a connection
+              </Button>
+            </div>
           ) : (
             <button
               className="project-leave"
@@ -499,8 +503,9 @@ function ProjectCanvas({ id }: { id: string }) {
           onSaved={resource.reload}
         />
       )}
+      {panel?.kind === "invite-link" && owner && <ProjectInviteLinks project={project} onClose={close} />}
       {panel?.kind === "invite" && owner && (
-        <InviteMember project={project} members={members} onClose={close} onSaved={resource.reload} />
+        <InviteMember project={project} members={members} onClose={close} onSaved={resource.reload} onInviteByLink={() => setPanel({ kind: "invite-link" })} />
       )}
       {panel?.kind === "member" && owner && (
         <ManageMember projectId={id} member={panel.member} onClose={close} onSaved={resource.reload} />

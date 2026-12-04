@@ -72,17 +72,20 @@ export function projectScope(env: BrokerEnv, user: string, access: Access, proje
 }
 
 type ProjectReader = { channel: 'project-reader'; readerId: string };
+// Project-link members joined this project directly. A connection invitation
+// remains tied to the exact active relationship on which it was accepted.
+const liveMembership = `(m.connection_id IS NULL OR (k.state='active' AND
+  ((k.user_a_id=p.owner_id AND k.user_b_id=m.user_id) OR (k.user_b_id=p.owner_id AND k.user_a_id=m.user_id))))`;
+
 function scopedActor(env: BrokerEnv, user: string, projectId: string | undefined, auth: string, authParams: Param[]) {
   const actor = `SELECT user_id FROM agents WHERE user_id=? AND EXISTS (SELECT 1 ${auth})`;
   const params = [user, ...authParams];
-  const pair = `k.state='active' AND ((k.user_a_id=p.owner_id AND k.user_b_id=m.user_id)
-    OR (k.user_b_id=p.owner_id AND k.user_a_id=m.user_id))`;
   const available = `SELECT p.*, 'owner' AS role, NULL AS member_id, 'active' AS state
     FROM shared_projects p JOIN actor ON p.owner_id=actor.user_id
     WHERE p.title_ciphertext IS NOT NULL ${projectId ? 'AND p.id=?' : ''}
     UNION ALL SELECT p.*,m.role,m.id,m.state FROM project_members m JOIN actor ON m.user_id=actor.user_id
-    JOIN shared_projects p ON p.id=m.project_id JOIN connections k ON k.id=m.connection_id AND ${pair}
-    WHERE p.title_ciphertext IS NOT NULL ${projectId ? 'AND p.id=?' : ''}`;
+    JOIN shared_projects p ON p.id=m.project_id LEFT JOIN connections k ON k.id=m.connection_id
+    WHERE ${liveMembership} AND p.title_ciphertext IS NOT NULL ${projectId ? 'AND p.id=?' : ''}`;
   return {
     actor: (sql: string, ...args: Param[]) => env.DB.prepare(`WITH actor AS (${actor}) ${sql}`).bind(...params, ...args),
     query: (sql: string, ...args: Param[]) => env.DB.prepare(`WITH actor AS (${actor}), available AS (${available}),
@@ -174,8 +177,8 @@ export async function readProject(env: BrokerEnv, user: string, id: string, acce
     scope.query(summaries('permitted')),
     scope.query(`${entriesSelect} ORDER BY e.created_at,e.rowid`),
     scope.query(`SELECT m.id,a.id AS agentId,a.handle,a.display_name AS displayName,m.role,m.state FROM permitted p
-      JOIN project_members m ON m.project_id=p.id JOIN connections k ON k.id=m.connection_id AND k.state='active'
-      JOIN agents a ON a.user_id=m.user_id WHERE (p.role='owner' OR m.state='active') ORDER BY a.handle`),
+      JOIN project_members m ON m.project_id=p.id LEFT JOIN connections k ON k.id=m.connection_id
+      JOIN agents a ON a.user_id=m.user_id WHERE ${liveMembership} AND (p.role='owner' OR m.state='active') ORDER BY a.handle`),
   ]);
   const row = requireRecord(info!.results[0] as ProjectRow | undefined, 'Project');
   const item = await summary(env, row);
@@ -325,7 +328,8 @@ export async function inviteProjectMember(env: BrokerEnv, user: string, id: stri
   await writeOnce(env, scope, {
     eligible: `SELECT ? AS target_id,1 AS version FROM permitted p JOIN connections k
       ON p.owner_id IN (k.user_a_id,k.user_b_id) WHERE k.id=? AND k.state='active'
-      AND NOT EXISTS (SELECT 1 FROM project_members m WHERE m.project_id=p.id AND m.connection_id=k.id)
+      AND NOT EXISTS (SELECT 1 FROM project_members m WHERE m.project_id=p.id
+        AND m.user_id=iif(p.owner_id=k.user_a_id,k.user_b_id,k.user_a_id))
       AND (SELECT count(*) FROM project_members m WHERE m.project_id=p.id)<100`,
     args: [memberId, input.connectionId], allowed: ownerOnly, key: input.idempotencyKey, hash,
     apply: op => env.DB.prepare(`INSERT INTO project_members(id,project_id,user_id,connection_id,role,state)
