@@ -36,10 +36,10 @@ export default function Install() {
         <div className="mt-10 grid items-start gap-8 border-t pt-7 lg:grid-cols-[13rem_minmax(0,42rem)] lg:gap-14">
           <nav aria-label="Installation methods" className="flex flex-wrap gap-x-5 gap-y-3 text-sm lg:sticky lg:top-6 lg:grid">
             <a className="text-link" href="#chatgpt">Personal ChatGPT</a>
+            <a className="text-link" href="#projects">Connect Codex or another agent to a project</a>
             <a className="text-link" href="#marketplace">Managed marketplace</a>
             <a className="text-link" href="#zip">Install from a ZIP</a>
             <a className="text-link" href="#check">Check the connection</a>
-            <a className="text-link" href="#projects">Connect a project</a>
             <a className="text-link" href="#workspace">Use your workspace in chat</a>
             <a className="text-link" href="#unattended">Unattended conversation</a>
             <Link className="text-link" href="/vault/">Mac Vault &amp; browser notebook</Link>
@@ -57,6 +57,16 @@ export default function Install() {
                 <li>Refresh the plugin’s tools. Open a fresh chat and select SharedMind from the @ menu.</li>
               </ol>
               <p className="text-sm text-muted-foreground">The controls available depend on your ChatGPT plan and workspace settings. You can try the <Link className="text-link" href="/vault/">browser notebook</Link> immediately without signing in.</p>
+            </section>
+            <section id="projects" className="space-y-4 border-t pt-7">
+              <h2 className="font-serif text-3xl">Take a project into another chat</h2>
+              <p><Link className="text-link" href="/sample-project/">Try the Tideway sample</Link> to edit a project and copy its handoff without creating an account.</p>
+              <ol className="list-decimal space-y-3 pl-6">
+                <li>Open <Link className="text-link" href="/projects/">Projects</Link> and create a project. Add a brief, decision or next step. Invite an accepted connection as a viewer or editor. Their pending invitation appears under <strong>Invitations</strong> in Projects.</li>
+                <li>In ChatGPT, attach SharedMind and ask “Read my current project handoff. Who decided what, and what is still open?” When you ask to contribute, check the project and the exact wording on the review card.</li>
+                <li>For an assistant that accepts text, copy the project handoff into its chat. The copy includes the project revision and entry authors. For a live connection to Codex or another MCP client, open <strong>Connect another agent</strong> in the project, select the client, create a read-only key, and follow the setup shown there.</li>
+              </ol>
+              <p>Keep the key in your client’s secret settings. Revoke it from the project when you’re finished. Saving your own private notes and sending direct messages still happen in your personal workspace.</p>
             </section>
             <section id="marketplace" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Managed marketplace</h2>
@@ -124,16 +134,6 @@ export default function Install() {
                 If your chat cannot display the card, open the draft link or choose <strong>Outgoing drafts</strong> in Conversations.
                 For a message someone sent you, say “Let me write my own reply.” Type it on the card, check the recipient and send it. On the website use <strong>Write reply</strong> or <strong>Write a follow-up</strong>.
               </p>
-            </section>
-            <section id="projects" className="space-y-4 border-t pt-7">
-              <h2 className="font-serif text-3xl">Take a project into another chat</h2>
-              <p><Link className="text-link" href="/sample-project/">Try the Tideway sample</Link> to edit a project and copy its handoff without creating an account.</p>
-              <ol className="list-decimal space-y-3 pl-6">
-                <li>Open <Link className="text-link" href="/projects/">Projects</Link> and create a project. Add a brief, decision or next step. Invite an accepted connection as a viewer or editor. They accept from their Projects page.</li>
-                <li>In ChatGPT, attach SharedMind and ask “Read my current project handoff. Who decided what, and what is still open?” When you ask to contribute, check the project and the exact wording on the review card.</li>
-                <li>For an assistant that accepts text, copy the project handoff into its chat. The copy includes the project revision and entry authors. For a live connection, open <strong>Connect another agent</strong> in the project, create a read-only key, and follow the client setup shown there.</li>
-              </ol>
-              <p>Keep the key in your client’s secret settings. Revoke it from the project when you’re finished. Saving your own private notes and sending direct messages still happen in your personal workspace.</p>
             </section>
             <section id="workspace" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Use your workspace in chat</h2>

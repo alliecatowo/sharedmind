@@ -301,10 +301,8 @@ export function InviteMember({
 }) {
   const key = useWriteKey();
   const connections = useResource<{ connections: Connection[] }>("/connections");
-  const options =
-    connections.data?.connections.filter(
-      (c) => c.state === "active" && !members.some((m) => m.person.agentId === c.agentId),
-    ) ?? [];
+  const accepted = connections.data?.connections.filter((c) => c.state === "active") ?? [];
+  const options = accepted.filter((c) => !members.some((m) => m.person.agentId === c.agentId));
   const [selected, setSelected] = useState("");
   const [role, setRole] = useState<MemberRole>("editor");
   const [busy, setBusy] = useState(false);
@@ -331,7 +329,7 @@ export function InviteMember({
   return (
     <ProjectDialog
       title="Invite a connection"
-      description="They can open the project once they accept your invitation."
+      description="They’ll find your invitation under Invitations in Projects. Accepting it opens the project."
       onClose={onClose}
       busy={busy}
     >
@@ -339,12 +337,15 @@ export function InviteMember({
         {connections.error && <ErrorBox message={connections.error} />}
         {connections.loading && <p role="status">Loading connections…</p>}
         {connections.data && !options.length ? (
-          <p>
-            All available connections are already here.{" "}
-            <a className="text-link" href="/connections/">
-              Manage connections
-            </a>
-          </p>
+          <div className="space-y-3 text-sm leading-relaxed">
+            <p>{accepted.length
+              ? "Every accepted connection is already a member or has a pending invitation."
+              : "You don’t have an accepted connection yet."}</p>
+            <ol className="list-decimal space-y-2 pl-5">
+              <li>Open <a className="text-link" href="/connections/">Connections</a>, create a connection invitation, and send its link to the person you want to invite.</li>
+              <li>After they accept, return to this project and choose <strong>Invite a connection</strong> to give them a role.</li>
+            </ol>
+          </div>
         ) : (
           <>
             <Label htmlFor="connection-choice">Connection</Label>
