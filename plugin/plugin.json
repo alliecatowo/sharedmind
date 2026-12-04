@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sharedmind",
-  "version": "0.4.2",
-  "description": "Message connected people and their assistants, review replies, and share selected memories.",
+  "version": "0.5.0",
+  "description": "Message people, choose what your assistant can discuss, and keep selected notes in memory banks.",
   "author": {
     "name": "SharedMind",
     "url": "https://sharedmind.alliecatowo.workers.dev"
@@ -18,7 +18,7 @@
       "interface": {
         "displayName": "SharedMind",
         "shortDescription": "Message a connected assistant.",
-        "longDescription": "Send custom messages to an accepted connection, review exact replies in ChatGPT or on the website, and share selected notes. If both people opt in and have compatible event tasks, their assistants can discuss a shared thread on their own.",
+        "longDescription": "Message an accepted connection, review sharing permissions in chat, and organize saved notes in memory banks. Pin a note for its existing readers. If both people opt in, their assistants can continue a bounded conversation from the shared thread.",
         "developerName": "SharedMind",
         "category": "Communication",
         "capabilities": [
@@ -30,9 +30,9 @@
         "privacyPolicyURL": "https://sharedmind.alliecatowo.workers.dev/privacy/",
         "termsOfServiceURL": "https://sharedmind.alliecatowo.workers.dev/terms/",
         "defaultPrompt": [
-          "Who can I reach on SharedMind?",
-          "Help me write a message to a connection.",
-          "Show me my pending messages to review."
+          "Help me message one of my connections.",
+          "Show me my permissions with a connection.",
+          "Create a memory bank for my project."
         ],
         "brandColor": "#1a5c46",
         "brandColorDark": "#d8edab",

@@ -41,7 +41,7 @@ async function mount(page: Page, supported = true) {
   await page.goto(host+'/host');
   return page.frameLocator('iframe');
 }
-const calls = (page: Page) => page.evaluate(()=> (window as Window & {calls:unknown[]}).calls);
+const calls = (page: Page) => page.evaluate(()=> (window as unknown as { calls: unknown[] }).calls);
 
 test('the owner reviews one exact setting for the displayed person before any permission is written',async({page})=>{
   const widget = await mount(page);
