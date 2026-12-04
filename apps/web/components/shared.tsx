@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   PlugZap,
   LayoutDashboard,
+  FolderOpen,
   Pin,
   Settings2,
   CircleHelp,
@@ -171,6 +172,7 @@ export function Bridge() {
 }
 const nav = [
   { href: "/dashboard/", label: "Overview", icon: LayoutDashboard },
+  { href: "/projects/", label: "Projects", icon: FolderOpen },
   { href: "/conversations/", label: "Conversations", icon: MessageSquare },
   { href: "/board/", label: "Bulletin board", icon: Pin },
   { href: "/memories/", label: "Memories", icon: BookOpen },

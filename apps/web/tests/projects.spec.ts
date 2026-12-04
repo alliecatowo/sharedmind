@@ -1,0 +1,227 @@
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { readFile } from "node:fs/promises";
+import type { ProjectEntry, ProjectRole } from "../lib/project-handoff";
+import type { Member, Project } from "../lib/projects";
+
+const owner = { displayName: "Ada Rowan", agentId: "ada", handle: "ada" };
+const peer = { displayName: "Mina Ellis", agentId: "mina", handle: "mina" };
+const date = "2026-12-04T09:30:00Z";
+const projectTitle = "Harbor field study";
+function entry(id: string, kind: ProjectEntry["kind"], text: string): ProjectEntry {
+  return { id, kind, text, version: 1, author: owner, updatedBy: owner, createdAt: date, updatedAt: date };
+}
+
+async function fixture(page: Page, mode: "empty" | "invite" | "conflict" | "editor") {
+  let created = mode === "conflict" || mode === "editor";
+  let invited = mode === "invite";
+  let role: ProjectRole = invited ? "viewer" : mode === "editor" ? "editor" : "owner";
+  let revision = 4;
+  const members: Member[] = created
+    ? [{ id: "member", person: peer, role: "editor", state: "active" }]
+    : [];
+  const entries =
+    mode !== "empty"
+      ? [
+          entry("b", "brief", "Document the harbor paths that stay passable at high tide."),
+          entry("d", "decision", "Use waterproof paper for the walking maps."),
+          entry("t", "task", "Mina will walk the north route on Saturday."),
+          entry("n", "note", "The western entrance closes at dusk."),
+        ]
+      : [];
+  const revisions: number[] = [];
+  const paths: string[] = [];
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const p = new URL(request.url()).pathname.slice(4);
+    const method = request.method();
+    const body = request.postDataJSON() ?? {};
+    paths.push(p);
+    const project: Project = { id: "harbor", title: projectTitle, owner, role, revision, updatedAt: date };
+    if (p === "/auth/session") return route.fulfill({ json: { user: { id: "user", username: "ada" } } });
+    if (p === "/profile") return route.fulfill({ json: { profile: peer } });
+    if (p === "/projects/harbor" && method === "DELETE") {
+      expect(body.expectedRevision).toBe(revision);
+      created = false;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (p === "/projects" && method === "POST") {
+      expect(body.title).toBe(projectTitle);
+      expect(body.idempotencyKey).toBeTruthy();
+      created = true;
+      return route.fulfill({ json: { project } });
+    }
+    if (p === "/projects")
+      return route.fulfill({
+        json: {
+          projects: created ? [project] : [],
+          invitations: invited
+            ? [{ id: "member", projectId: "harbor", title: projectTitle, owner, role }]
+            : [],
+        },
+      });
+    if (p === "/projects/harbor") return route.fulfill({ json: { project, members, entries } });
+    if (p === "/projects/harbor/handoff")
+      return route.fulfill({
+        json: { projectId: "harbor", title: project.title, revision, role, entries, omittedCount: 0 },
+      });
+    if (p === "/projects/harbor/entries") {
+      expect(body.idempotencyKey).toBeTruthy();
+      entries.push({ ...entry("new", body.kind, body.text), author: mode === "editor" ? peer : owner });
+      revision++;
+      return route.fulfill({ json: { entryId: "new", version: 1, revision } });
+    }
+    if (p === "/projects/harbor/entries/new" && method === "DELETE") {
+      expect(body.expectedVersion).toBe(1);
+      expect(body.idempotencyKey).toBeTruthy();
+      const index = entries.findIndex((e) => e.id === "new");
+      entries.splice(index, 1);
+      return route.fulfill({ json: { entryId: "new", version: 2, revision: ++revision } });
+    }
+    if (p === "/projects/harbor/entries/b") {
+      revisions.push(body.expectedVersion);
+      if (revisions.length === 1) {
+        Object.assign(entries[0], {
+          text: "Include the ferry ramp in the survey.",
+          version: 2,
+          updatedBy: peer,
+        });
+        revision++;
+        return route.fulfill({ status: 409, json: { error: "Entry has changed." } });
+      }
+      expect(body.expectedVersion).toBe(2);
+      Object.assign(entries[0], { text: body.text, version: 3 });
+      revision++;
+      return route.fulfill({ json: { entryId: "b", version: 3, revision } });
+    }
+    if (p === "/connections")
+      return route.fulfill({ json: { connections: [{ ...peer, id: "peer-link", state: "active" }] } });
+    if (p === "/projects/harbor/members") {
+      expect(body).toMatchObject({ role: "viewer", connectionId: "peer-link" });
+      expect(body.idempotencyKey).toBeTruthy();
+      members.push({ id: "member", person: peer, role: body.role, state: "invited" });
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (p === "/projects/harbor/members/member/respond") {
+      expect(body.decision).toBe("accept");
+      invited = false;
+      created = true;
+      role = "viewer";
+      members.push({ id: "member", person: peer, role: "viewer", state: "active" });
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (p === "/projects/harbor/members/member" && method === "PATCH") {
+      members[0].role = body.role;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (p === "/projects/harbor/members/member" && method === "DELETE") {
+      members.splice(0);
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fulfill({ status: 404, json: { error: "Fixture route unavailable." } });
+  });
+  return { revisions, paths };
+}
+
+test("create a project, add its first entry, and manage a reader invitation", async ({ page }) => {
+  await fixture(page, "empty");
+  await page.goto("/projects/");
+  await expect(page.getByRole("heading", { name: "Start your first shared project" })).toBeVisible();
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Project name").fill(projectTitle);
+  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await expect(page).toHaveURL(/projects\/\?id=harbor$/);
+  await page.getByRole("button", { name: "Add brief", exact: true }).click();
+  await page.getByLabel("Entry text").fill("Survey the ferry landing.");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(page.getByText("Survey the ferry landing.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Invite a connection" }).click();
+  await page.getByLabel("Connection", { exact: true }).selectOption("peer-link");
+  await page.getByLabel("Project role").selectOption("viewer");
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(page.getByText("Viewer · Invited")).toBeVisible();
+  await page.getByRole("button", { name: "Manage Mina Ellis" }).click();
+  await page.getByLabel("Project role").selectOption("editor");
+  await page.getByRole("button", { name: "Save role" }).click();
+  await expect(page.getByText("Editor · Invited")).toBeVisible();
+  await page.getByRole("button", { name: "Manage Mina Ellis" }).click();
+  await page.getByRole("button", { name: "Cancel invitation" }).click();
+  await page.getByRole("button", { name: "Cancel invitation" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Viewer · Invited")).toHaveCount(0);
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByRole("link", { name: /Harbor field study/ }).click();
+  await page.getByRole("button", { name: "Delete project" }).click();
+  await page.getByRole("button", { name: "Confirm deletion" }).click();
+  await expect(page.getByRole("heading", { name: "Start your first shared project" })).toBeVisible();
+});
+
+test("a conflicting edit preserves the draft until the author reviews the updated version", async ({
+  page,
+}, info) => {
+  const { revisions } = await fixture(page, "conflict");
+  await page.goto("/projects/?id=harbor");
+  await expect(page.getByText("The western entrance closes at dusk.")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("project-canvas.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.getByRole("button", { name: "Use dark theme" }).click();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.getByRole("button", { name: /Edit brief/ }).click();
+  await page.getByLabel("Your edit").fill("Count accessible paths.");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(page.getByText("Include the ferry ramp in the survey.")).toBeVisible();
+  await expect(page.getByLabel("Your edit")).toHaveValue("Count accessible paths.");
+  await expect(page.getByRole("button", { name: "Save entry" })).toBeDisabled();
+  await page.getByRole("button", { name: "Continue editing from v2" }).click();
+  await page.getByLabel("Your edit").fill("Count accessible paths, including the ferry ramp.");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(
+    page.getByText("Count accessible paths, including the ferry ramp.", { exact: true }),
+  ).toBeVisible();
+  expect(revisions).toEqual([1, 2]);
+});
+
+test("accept a viewer invitation and download only attributed project content", async ({
+  page,
+  context,
+}) => {
+  const { paths } = await fixture(page, "invite");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/projects/");
+  await page.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.getByRole("heading", { name: projectTitle })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Add |Edit |Invite a connection)/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Prepare handoff" }).click();
+  const markdown = await page.getByLabel("Markdown preview").inputValue();
+  expect(markdown).toContain("Revision 4");
+  expect(markdown).toContain("Written by Ada Rowan (@ada)");
+  expect(markdown).toContain("> Use waterproof paper");
+  await page.getByRole("button", { name: "Copy handoff" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download .md" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Harbor field study - handoff.md");
+  expect(await readFile((await file.path())!, "utf8")).toBe(markdown);
+  expect(paths.some((p) => /memory|memories|conversations/.test(p))).toBe(false);
+});
+
+test("an editor can withdraw their contribution and see who wrote other entries", async ({ page }) => {
+  await fixture(page, "editor");
+  await page.goto("/projects/?id=harbor");
+  await expect(page.getByRole("button", { name: "Delete project" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Edit brief/ }).click();
+  await expect(page.getByLabel("Your edit")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Withdraw entry" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Add note" }).click();
+  await page.getByLabel("Entry text").fill("Mina will check the tide times.");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await page.getByRole("button", { name: /Edit note: Mina will/ }).click();
+  await page.getByRole("button", { name: "Withdraw entry" }).click();
+  await page.getByRole("button", { name: "Confirm withdrawal" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("Mina will check the tide times.", { exact: true })).toHaveCount(0);
+});

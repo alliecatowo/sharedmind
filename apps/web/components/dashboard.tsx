@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { ArrowUpRight, Mail, Pin } from "lucide-react";
+import { ArrowUpRight, FolderOpen, Mail, Pin } from "lucide-react";
 import { AppShell, dateText, ErrorBox, PageHeading, StatusBadge } from "@/components/shared";
 import { WriteMessageDialog } from "@/components/compose-message";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ export function Dashboard() {
       <div className="workspace-ui home-workspace">
         <div className="workspace-page-head">
           <PageHeading title={name ? `Welcome, ${name}.` : "Your workspace"}
-            description="Pick up a conversation or find a note you’ve pinned." action={<WriteMessageDialog />} />
+            description="Pick up a project, revisit a conversation, or find a note you’ve pinned." action={<WriteMessageDialog />} />
         </div>
         {approvals.error && <ErrorBox message={approvals.error} />}
         {pending.length > 0 && <Link className="workspace-review-link" href="/approvals/">
@@ -30,6 +30,11 @@ export function Dashboard() {
           <span>{pending.length} {pending.length === 1 ? "draft is" : "drafts are"} ready for your review</span>
           <ArrowUpRight size={16} aria-hidden="true" />
         </Link>}
+        <Link href="/projects/" className="dashboard-project-link">
+          <FolderOpen aria-hidden="true" size={23} />
+          <div><h2>Projects</h2><p>Open a shared brief, record a decision, or pick up the next task.</p></div>
+          <ArrowUpRight aria-hidden="true" size={18} />
+        </Link>
         <div className="workspace-columns">
           <section className="workspace-sheet">
             <div className="workspace-section-heading"><h2>Recent conversations</h2><Link className="text-link" href="/conversations/">Inbox</Link></div>
