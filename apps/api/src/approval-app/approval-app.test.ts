@@ -43,7 +43,7 @@ const send = (proof: string, overrides = {}) =>
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const migration of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0006_oauth_token_ledger.sql', '0010_local_reply.sql', '0014_outgoing_messages.sql','0016_unattended_channels.sql']) {
+  for (const migration of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0006_oauth_token_ledger.sql', '0010_local_reply.sql', '0014_outgoing_messages.sql','0016_unattended_channels.sql', '0018_message_topics.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${migration}`, import.meta.url), 'utf8'));
   }
   env = { DB: sqliteBinding(db), ORIGIN: 'https://sharedmind.example', QUEUE: { send: vi.fn() },
@@ -189,7 +189,7 @@ describe('MCP approval card', () => {
     expect(await send(newPeer)).toMatchObject({ isError: true });
     expect(resultItems(await open())).toHaveLength(0);
     await updatePolicy(env, 'owner', connectionId, {
-      food: 'approval', hobbies: 'approval', entertainment: 'approval', other: 'deny',
+      food: 'approval', hobbies: 'approval', entertainment: 'approval', other: 'approval',
     });
     const otherwiseLive = resultItems(await open())[0].proof;
     db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch() WHERE token_hash=?').run(statement.tokenHash);

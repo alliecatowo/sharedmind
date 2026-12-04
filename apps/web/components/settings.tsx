@@ -107,13 +107,13 @@ export function Permissions() {
                 authorized for unrestricted unattended disclosure.
               </p>
               <p>
-                Automatic sharing is limited to narrow low-risk preference
-                types. A model’s sensitivity label alone does not decide whether
-                a response is safe.
+                Preset preference questions can release a listed answer under your connection rule.
+                Ordinary automatic conversation requires both participants to opt in
+                and uses the shared transcript.
               </p>
               <p>
-                Free-form replies and non-preauthorized disclosures require you
-                to approve the exact proposed text.
+                Named topics and flagged messages require reviewed replies. Local pattern checks
+                can miss sensitive details. Choose human review for any message when it matters.
               </p>
               <Link className="text-link inline-block" href="/approvals/">
                 Open disclosure approvals

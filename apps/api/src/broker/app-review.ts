@@ -11,5 +11,8 @@ export type DraftReview = {
   revision: string;
   peer: { agentId: string; handle: string; displayName: string };
   text: string;
+  topicLabel?: string;
+  requireReview?: boolean;
+  authoring?: 'owner'|'assistant_draft'|null;
   expiresAt: number;
 };

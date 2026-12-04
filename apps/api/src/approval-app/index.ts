@@ -1,3 +1,4 @@
+import { messageReviewReasons } from '../../../../shared/message-review';
 import { McpError, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { appProof, proofInput, type AppSubject } from '../mcp-app/proof';
@@ -34,7 +35,7 @@ const adapters: Record<Proof['kind'], Adapter> = {
       const drafts = await listOutgoingDraftReviews(env, userId, oauth);
       return drafts.flatMap(draft => draft?.text ? [{
         id: draft.id, revision: draft.revision, peer: draft.recipient,
-        text: draft.text, expiresAt: Date.parse(draft.expiresAt) / 1000,
+        text: draft.text, topicLabel: draft.topicLabel, requireReview: draft.requireReview, authoring: draft.authoring, expiresAt: Date.parse(draft.expiresAt) / 1000,
       }] : []);
     },
     approve: confirmOutgoingDraft,
@@ -134,6 +135,7 @@ export async function callApprovalApp(
       const expiry = Math.min(draft.expiresAt, expiresAt);
       return {
         id: draft.id, kind: draft.kind, peer: draft.peer, text: draft.text, expiresAt: expiry,
+        topicLabel: draft.topicLabel, requireReview: draft.requireReview, authoring: draft.authoring, reviewReasons: messageReviewReasons([draft.topicLabel,draft.text].filter(Boolean).join(' ')),
         proof: await proofs.create(env.CONTENT_KEY, subject, {
           kind: draft.kind, id: draft.id, revision: draft.revision, expiresAt: expiry,
         }),

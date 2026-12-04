@@ -12,7 +12,7 @@ export type UnattendedSummary = {
 export async function getUnattendedSummary(env: BrokerEnv, owner: string, conversationId: string): Promise<UnattendedSummary | null> {
   const row = await env.DB.prepare(`SELECT r.max_turns,r.expires_at,last.seq,last.finished,
       latest.kind AS latest_kind,lc.state AS latest_state,
-      CASE WHEN r.expires_at>unixepoch() AND a.revision=r.revision_a AND b.revision=r.revision_b
+      CASE WHEN r.paused_for_review=0 AND r.expires_at>unixepoch() AND a.revision=r.revision_a AND b.revision=r.revision_b
         AND lc.retention_at>unixepoch() AND (lc.expires_at>unixepoch() OR lc.state IN ('responded','declined'))
         AND ((latest.kind='request' AND lc.response_key IS NULL AND lc.state IN ('queued','event_delivered','awaiting_response','failed'))
           OR (latest.kind='response' AND lc.state='responded'))

@@ -124,7 +124,29 @@ a{color:inherit;text-underline-offset:3px}
         status.focus();
       });
       actions.append(send, keep);
-      article.append(title, audience, preview, actions);
+      article.append(title, audience);
+      if (typeof item.topicLabel === "string") {
+        const topic = document.createElement("p");
+        topic.textContent = "Shared topic · " + item.topicLabel;
+        article.append(topic);
+      }
+      const origin = document.createElement("p");
+      origin.textContent = item.kind === "reply" || item.authoring === "assistant_draft" ? "Assistant draft for your approval" :
+        item.authoring === "owner" ? "Written on your account" : "Private draft";
+      article.append(origin,preview);
+      for (const reason of Array.isArray(item.reviewReasons) ? item.reviewReasons : []) {
+        if (typeof reason !== "string") continue;
+        const note = document.createElement("p");
+        note.textContent = reason;
+        article.append(note);
+      }
+      if (item.kind === "outgoing") {
+        const scope = document.createElement("p");
+        scope.textContent = item.topicLabel || item.requireReview || item.reviewReasons?.length ?
+          "Replies to this message require human review." : "Ordinary automatic replies require both people to opt in.";
+        article.append(scope);
+      }
+      article.append(actions);
       list.append(article);
       visible++;
     }

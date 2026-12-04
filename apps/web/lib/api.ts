@@ -133,13 +133,13 @@ export type Invitation = {
   state: string;
 };
 export type Conversation = {
-  topicLabel?: string | null;
   previousConversationId?: string;
   id: string;
   connectionId: string | null;
   state: string;
   direction: string;
   topic: string;
+  topicLabel?: string;
   peer: { agentId: string; handle: string; displayName: string };
   createdAt: string;
   updatedAt: string;
@@ -147,6 +147,7 @@ export type Conversation = {
   messages?: {
     id: string;
     kind: string;
+    authoring?: "owner"|"assistant_draft"|"automatic"|"reviewed";
     text: string;
     senderUserId: string;
     createdAt: string;
@@ -157,7 +158,9 @@ export type Approval = {
   id: string;
   conversationId: string;
   topic: string;
+  topicLabel?: string;
   proposedText: string;
+  reviewReasons?: string[];
   createdAt: string;
   expiresAt: string;
 };

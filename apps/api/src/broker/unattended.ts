@@ -1,3 +1,4 @@
+import { containsRestrictedMessage, messageReviewReasons } from '../../../../shared/message-review';
 import { z } from 'zod';
 import { currentAccessTokenCondition } from '../token-ledger';
 import { BrokerError, uid, userText } from './contracts';
@@ -63,7 +64,7 @@ export function startUnattendedRunStatements(env: BrokerEnv, conversationId: str
     SELECT c.id,k.id,a.revision,b.revision,min(a.max_turns,b.max_turns),min(coalesce(a.expires_at,c.expires_at),coalesce(b.expires_at,c.expires_at),c.retention_at,c.expires_at)
     FROM conversations c JOIN messages m ON m.conversation_id=c.id JOIN connections k ON k.id=c.connection_id
     ${settingJoins}
-    WHERE c.id=?1 AND m.id=?2 AND m.kind='request' AND c.request_format='custom' AND k.state='active'
+    WHERE c.id=?1 AND m.id=?2 AND m.kind='request' AND c.request_format='custom' AND c.review_only=0 AND k.state='active'
       AND a.revision IS NOT NULL AND b.revision IS NOT NULL`).bind(conversationId,messageId),
   env.DB.prepare('INSERT INTO unattended_steps (run_id,seq,message_id,finished) SELECT id,0,?,0 FROM unattended_runs WHERE id=?')
     .bind(messageId,conversationId)];
@@ -73,7 +74,7 @@ const participant = `FROM unattended_steps p JOIN unattended_runs r ON r.id=p.ru
   JOIN messages m ON m.id=p.message_id JOIN conversations c ON c.id=m.conversation_id
   JOIN connections k ON k.id=r.connection_id ${settingJoins}
   WHERE p.message_id=?1 AND ?2 IN (k.user_a_id,k.user_b_id) AND k.state='active' AND c.retention_at>unixepoch()`;
-const currentTurn = `p.finished=0 AND p.seq<r.max_turns AND r.expires_at>unixepoch()
+const currentTurn = `r.paused_for_review=0 AND p.finished=0 AND p.seq<r.max_turns AND r.expires_at>unixepoch()
   AND r.revision_a=a.revision AND r.revision_b=b.revision AND m.sender_user_id<>?2
   AND p.seq=(SELECT max(last.seq) FROM unattended_steps last WHERE last.run_id=r.id)
   AND NOT EXISTS (SELECT 1 FROM unattended_steps h JOIN messages hm ON hm.id=h.message_id
@@ -102,12 +103,17 @@ export async function getChannelContext(env: BrokerEnv, owner: string, id: strin
     })));
   }
   const live = state.can_reply ? await channelState(env,owner,id) : state;
-  const canReply = !!live?.can_reply;
+  const canReply = !!live?.can_reply && !transcript.some(({text}) => containsRestrictedMessage(text) || messageReviewReasons(text).length);
   return { canReply, remainingTurns: canReply ? state.max_turns-state.seq : 0,
     expiresAt: new Date(state.expires_at*1000).toISOString(), transcript: canReply ? transcript : [] };
 }
 
 export type ChannelTurn = { parentId: string; finish: boolean; owner: string; oauth: AssistantReadProof };
+
+export async function stopChannelForReview(env: BrokerEnv, turn: ChannelTurn) {
+  await env.DB.prepare(`UPDATE unattended_runs SET paused_for_review=1 WHERE id IN (SELECT r.id ${participant} AND ${currentTurn} AND ${currentAccessTokenCondition('?2','?3','?4')})`)
+    .bind(turn.parentId,turn.owner,turn.oauth.generation,turn.oauth.tokenHash).run();
+}
 
 // This statement shares the transaction with the encrypted message and its outbox row.
 // A consent change, stale parent or revoked token invalidates the entire transaction.

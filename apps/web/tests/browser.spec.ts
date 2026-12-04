@@ -150,7 +150,7 @@ test("authenticated synthetic workflow renders and approvals submit exact decisi
   await expect(
     page.getByRole("dialog").getByText("General messages"),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Review every reply" }).click();
+  await page.getByRole("button", { name: "Review general and preset replies" }).click();
   const save = page.waitForRequest(r => r.url().endsWith("/policy") && r.method() === "PATCH");
   await page.getByRole("button", { name: "Save permissions" }).click();
   expect((await save).postDataJSON()).toEqual(policy);

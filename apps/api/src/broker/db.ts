@@ -15,11 +15,13 @@ export const activeRelationship = `(
         OR (k.user_b_id = c.requester_user_id AND k.user_a_id = c.recipient_user_id))
   )
 )`;
-export const currentPolicy = `COALESCE((
-  SELECT CASE c.topic WHEN 'food' THEN p.food WHEN 'hobbies' THEN p.hobbies
-    WHEN 'entertainment' THEN p.entertainment ELSE p.other END
+export const currentPolicy = `COALESCE((SELECT NULLIF(p.mode,'inherit') FROM message_topic_policies p
+  WHERE p.topic_id=c.named_topic_id AND p.owner_id=c.recipient_user_id), (
+  SELECT CASE WHEN c.request_format='custom' AND p.other='deny' THEN 'deny'
+    ELSE CASE c.topic WHEN 'food' THEN p.food WHEN 'hobbies' THEN p.hobbies
+      WHEN 'entertainment' THEN p.entertainment ELSE p.other END END
   FROM connection_policies p WHERE p.connection_id = c.connection_id AND p.owner_user_id = c.recipient_user_id
-), CASE c.topic WHEN 'other' THEN 'deny' ELSE 'approval' END)`;
+), CASE WHEN c.request_format='custom' OR c.topic='other' THEN 'deny' ELSE 'approval' END)`;
 
 // The caller matches the predecessor to the current accepted pair and connection.
 export const readablePredecessor = `p.kind='exchange' AND p.retention_at>unixepoch()

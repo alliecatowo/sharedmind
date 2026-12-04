@@ -28,7 +28,7 @@ const stateWords: Record<Summary['state'], string> = {
   cancelled: 'cancelled canceled',
 };
 function title(conversation: Summary) {
-  return `SharedMind ${conversation.topic} exchange with ${conversation.peer.displayName} (@${conversation.peer.handle}) — ${conversation.state.replaceAll('_', ' ')}`;
+  return `SharedMind ${conversation.topicLabel ?? (conversation.topic === 'other' ? 'general' : conversation.topic)} exchange with ${conversation.peer.displayName} (@${conversation.peer.handle}) — ${conversation.state.replaceAll('_', ' ')}`;
 }
 function citation(env: BrokerEnv, id: string) {
   const url = new URL('/conversation/', env.ORIGIN);
@@ -36,7 +36,7 @@ function citation(env: BrokerEnv, id: string) {
   return url.href;
 }
 function metadataText(conversation: Summary) {
-  return [conversation.topic, conversation.peer.displayName, conversation.peer.handle,
+  return [conversation.topicLabel ?? '', conversation.topic === 'other' ? 'general other' : conversation.topic, conversation.peer.displayName, conversation.peer.handle,
     conversation.direction, conversation.direction === 'incoming' ? 'request requests received' : 'request requests sent', conversation.state, stateWords[conversation.state]].join(' ').normalize('NFKC').toLowerCase();
 }
 
@@ -67,7 +67,7 @@ export async function fetchConversation(env: BrokerEnv, userId: string, id: stri
     id: conversation.id,
     title: title(conversation),
     text: [
-      `Topic: ${conversation.topic}`,
+      `Topic: ${conversation.topicLabel ?? (conversation.topic === 'other' ? 'general' : conversation.topic)}`,
       `State: ${conversation.state.replaceAll('_', ' ')}`,
       `Direction: ${conversation.direction}`,
       ...conversation.messages.map(message => `\n${message.kind === 'request' ? 'Request' : 'Released response'} (${message.createdAt}):\n${message.text}`),

@@ -18,11 +18,21 @@ async function mocks(page: Page) {
   let previous: string | null = null;
   let humanReply: string | null = null;
   let complete = false;
+  const topics: {id:string;label:string;policy:string;shared:boolean}[] = [];
+  let topicLabel: string|undefined;
   const actions: { path: string; payload: unknown }[] = [];
   await page.route("**/api/**", async route => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/api/auth/session") return route.fulfill({ json: { user: { id: "fixture-owner-id", username: "fixture-owner" } } });
     if (path === "/api/connections") return route.fulfill({ json: { connections: [{ ...contact, id: "fixture-connection", state: "active" }] } });
+    if (path === "/api/connections/fixture-connection/topics") {
+      if (route.request().method() === "POST") {
+        const topic = {id:"4edaad76-11c8-4e7c-8c58-3a89c25ecc18",label:route.request().postDataJSON().label,policy:"inherit",shared:false};
+        topics.push(topic);
+        return route.fulfill({json:{topic}});
+      }
+      return route.fulfill({json:{topics}});
+    }
     if (path === "/api/conversations") return route.fulfill({ json: { conversations: [parent] } });
     if (path === `/api/conversations/${parentId}`) return route.fulfill({ json: { conversation: humanReply ? {
       ...parent, state: "responded", messages: [...parent.messages, { kind: "response", id: "reply", text: humanReply, createdAt: recent }],
@@ -34,12 +44,14 @@ async function mocks(page: Page) {
       const payload = route.request().postDataJSON();
       actions.push({ path, payload });
       body = payload.text;
+      topicLabel = topics.find(topic=>topic.id===payload.topicId)?.label;
       previous = payload.previousConversationId ?? null;
       return route.fulfill({ json: { draft: { id: draftId } } });
     }
     if (path === "/api/outgoing-drafts") return route.fulfill({ json: { drafts: [] } });
     if (path === `/api/outgoing-drafts/${draftId}`) return route.fulfill({ json: { draft: {
-      id: draftId, recipient: contact, text: body, previousConversationId: previous, revision, expiresAt: expires,
+      id: draftId, recipient: contact, topicLabel, text: body, authoring:"owner",
+      reviewReasons: body.includes("biopsy") ? ["The wording may include personal health information."] : [], previousConversationId: previous, revision, expiresAt: expires,
       state: complete ? "sent" : "pending", conversationId: complete ? childId : null,
     } } });
     if (path === `/api/outgoing-drafts/${draftId}/send`) {
@@ -70,7 +82,7 @@ test("reviews an exact statement with an accepted recipient before sending", asy
   await page.getByLabel("Recipient", { exact: true }).click();
   await page.getByRole("option", { name: "Synthetic Sam · @synthetic_sam" }).click();
   await page.getByLabel("Message", { exact: true }).fill(wording);
-  await expect(page.getByLabel("Topic", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Topic", { exact: true })).toHaveValue("");
   await page.getByRole("button", { name: "Review message", exact: true }).click();
   await expect(page.getByRole("heading", { name: "To Synthetic Sam · @synthetic_sam" })).toBeVisible();
   expect(await page.getByLabel("Exact outgoing message").textContent()).toBe(wording);
@@ -114,4 +126,21 @@ test("refreshing an open conversation reveals a newly released follow-up", async
   remote.released = true;
   await page.getByRole("button", {name: "Refresh status"}).click();
   await expect(page.getByRole("link", {name: /^Follow-up on/})).toHaveAttribute("href", `/conversation/?id=${childId}`);
+});
+
+test("creates a reusable topic and reviews a sensitive message and its shared label", async ({page}) => {
+  const actions = await mocks(page);
+  await page.goto("/conversations/");
+  await page.getByRole("button",{name:"New message",exact:true}).click();
+  await page.getByLabel("Recipient",{exact:true}).click();
+  await page.getByRole("option",{name:"Synthetic Sam · @synthetic_sam"}).click();
+  await page.getByText("Create a topic",{exact:true}).click();
+  await page.getByLabel("New topic name").fill("Friday pickup");
+  await page.getByRole("button",{name:"Create topic",exact:true}).click();
+  await expect(page.getByLabel("Topic",{exact:true})).toHaveValue("4edaad76-11c8-4e7c-8c58-3a89c25ecc18");
+  await page.getByLabel("Message",{exact:true}).fill("I have a biopsy on Friday. Can you pick me up?");
+  await page.getByRole("button",{name:"Review message",exact:true}).click();
+  await expect(page.getByText("Shared topic · Friday pickup")).toBeVisible();
+  await expect(page.getByText("The wording may include personal health information.")).toBeVisible();
+  expect(actions).toMatchObject([{path:"/api/outgoing-drafts",payload:{topicId:"4edaad76-11c8-4e7c-8c58-3a89c25ecc18"}}]);
 });

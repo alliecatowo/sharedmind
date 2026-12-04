@@ -95,7 +95,7 @@ export function Conversations() {
                   <h3>
                     {t.peer?.displayName ?? "Your assistant"}
                     <span className="ml-2 text-muted-foreground font-normal">
-                      · {t.topic === "other" ? "General" : t.topic}
+                      · {t.topicLabel ?? (t.topic === "other" ? "General" : t.topic)}
                     </span>
                   </h3>
                   <p>
@@ -176,7 +176,7 @@ export function ConversationDetail() {
             {detail.data?.unattended && <span className="text-xs text-muted-foreground">Message delivery:</span>}
             <StatusBadge state={c.state} />
             <span className="text-xs text-muted-foreground capitalize">
-              {c.topic === "other" ? "General" : c.topic} · Expires {dateText(c.expiresAt)}
+              {c.topicLabel ?? (c.topic === "other" ? "General" : c.topic)} · Expires {dateText(c.expiresAt)}
             </span>
           </div>
           {c.direction === "incoming" && c.state === "queued" && c.messages?.some(message => message.kind === "request") && (
@@ -189,6 +189,7 @@ export function ConversationDetail() {
                   <strong className="font-medium text-foreground capitalize">
                     {m.kind === "request" ? "Message" : "Reply"}
                   </strong>
+                  {m.authoring && <span>{{owner:"Written by the sender",assistant_draft:"Owner-approved assistant draft",automatic:"Automatic send",reviewed:"Owner-reviewed message"}[m.authoring]}</span>}
                   <span>{dateText(m.createdAt)}</span>
                 </div>
                 <p>{m.text}</p>
@@ -301,7 +302,7 @@ export function Approvals() {
                   <div>
                     <CardTitle>{a.peerHandle ? `Reply to @${a.peerHandle}` : "Proposed outgoing response"}</CardTitle>
                     <CardDescription className="mt-2 capitalize">
-                      {a.topic} · Expires {dateText(a.expiresAt)}
+                      {a.topicLabel ?? (a.topic === "other" ? "General" : a.topic)} · Expires {dateText(a.expiresAt)}
                     </CardDescription>
                   </div>
                   <StatusBadge state="awaiting_approval" />
@@ -311,6 +312,7 @@ export function Approvals() {
                 <div className="prompt !font-sans !text-sm">
                   {a.proposedText}
                 </div>
+                {a.reviewReasons?.map(reason => <p key={reason} className="notice">{reason}</p>)}
                 <Link
                   className="text-link !text-xs inline-block mt-4"
                   href={`/conversation/?id=${encodeURIComponent(a.conversationId)}`}
