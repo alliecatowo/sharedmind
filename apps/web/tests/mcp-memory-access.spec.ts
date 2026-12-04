@@ -34,7 +34,7 @@ test('a freshly saved note stays private until the owner chooses and confirms an
   await expect(card.getByText(/Access is currently off for Juniper \(@juniper\) and their connected assistant/)).toBeVisible();
   const grant=card.getByRole('button',{name:'Grant this reader access'});
   await grant.evaluate(el=>(el as HTMLButtonElement).click());
-  const calls=()=>page.evaluate(()=>(window as Window & {calls:unknown[]}).calls);
+  const calls=()=>page.evaluate(()=>(window as unknown as { calls: unknown[] }).calls);
   expect(await calls()).toEqual([]);
   await grant.click();
   await expect(card.getByRole('status')).toContainText('Granted access to Juniper (@juniper)');
