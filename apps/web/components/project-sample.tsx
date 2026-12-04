@@ -11,7 +11,7 @@ const ellis: ProjectPerson = {agentId:"sample-ellis",displayName:"Ellis",handle:
 const maya: ProjectPerson = {agentId:"sample-maya",displayName:"Maya",handle:"maya"};
 const seedTime = "2026-12-01T10:00:00.000Z";
 function entry(id:string, kind:ProjectEntry["kind"], text:string, person:ProjectPerson, when=seedTime):ProjectEntry {
-  return {id,kind,text,version:1,author:person,updatedBy:person,createdAt:when,updatedAt:when,authoringChannel:"website",updatedVia:"website"} as ProjectEntry;
+  return {id,kind,text,version:1,author:person,updatedBy:person,createdAt:when,updatedAt:when,authoringChannel:"website",updatedVia:"website"};
 }
 const initial = [
   entry("sample-brief","brief","Make a pocket field guide for a rainy walk along the Tideway marsh. It should fit a jacket pocket and work without a phone.",ellis),

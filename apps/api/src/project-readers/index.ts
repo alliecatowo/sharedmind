@@ -7,6 +7,7 @@ import { BrokerError, parse, uid } from '../broker/contracts';
 import { date, type BrokerEnv } from '../broker/db';
 import { getProjectHandoff, projectHandoffOutput, projectCursor, projectScope } from '../broker/projects';
 import type { Env } from '../env';
+import { isDirectoryReviewer } from '../directory-review';
 
 const readerInput = z.strictObject({ client: z.enum(['codex', 'claude-code', 'other']), days: z.union([z.literal(1), z.literal(7), z.literal(30)]) });
 const secretPattern = /^Bearer (smpr_[A-Za-z0-9_-]{43})$/;
@@ -23,7 +24,7 @@ function websiteScope(env: BrokerEnv, owner: string, sessionId: string | undefin
 projectReaderRoutes.get('/projects/:projectId/readers', async c => {
   const owner = c.get('userId');
   const scope = websiteScope(c.env, owner, c.get('sessionId'), c.req.param('projectId'));
-  const [access, list] = await c.env.DB.batch([
+  const [access, list] = await c.env.DB.batch<{id:string;client:string;handle:string;expires_at:number}>([
     scope.query('SELECT 1 FROM permitted'),
     scope.query(`SELECT r.id,r.client,r.expires_at,a.handle FROM permitted p
       JOIN project_readers r ON r.project_id=p.id JOIN agents a ON a.user_id=r.sponsor_user_id
@@ -35,6 +36,7 @@ projectReaderRoutes.get('/projects/:projectId/readers', async c => {
 
 projectReaderRoutes.post('/projects/:projectId/readers', async c => {
   const owner = c.get('userId');
+  if (isDirectoryReviewer(owner)) throw new BrokerError(403, 'reviewer_restricted', 'Demo review accounts cannot issue independent reader keys.');
   const scope = websiteScope(c.env, owner, c.get('sessionId'), c.req.param('projectId'));
   const {client,days} = parse(readerInput, await c.req.json());
   const secret = 'smpr_' + Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
@@ -66,7 +68,7 @@ export async function projectMcp(request: Request, env: Env) {
   const secret = secretPattern.exec(request.headers.get('Authorization') ?? '')?.[1];
   const reader = secret && await env.DB.prepare(`SELECT r.id,r.project_id,r.sponsor_user_id FROM project_readers r
     WHERE r.token_hash=? AND ${active}`).bind(await hash(secret)).first<{id:string;project_id:string;sponsor_user_id:string}>();
-  if (!reader) return new Response(null,{status:401,headers});
+  if (!reader || isDirectoryReviewer(reader.sponsor_user_id)) return new Response(null,{status:401,headers});
   const tool = 'get_project_context';
   const input = z.strictObject({cursor:projectCursor.optional()});
   const server = new Server({ name:'sharedmind-project',version:'0.6.0' },{capabilities:{tools:{}},

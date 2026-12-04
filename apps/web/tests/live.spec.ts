@@ -85,7 +85,7 @@ async function verifyFreshProductionLanding(page: Page, info: TestInfo) {
   });
   try {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("One project.");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("A shared project");
     await expect(page.getByRole("button", { name: "Use dark theme" })).toBeEnabled();
   } catch (failure) {
     const browser = await page.evaluate(nonce => ({
@@ -145,7 +145,7 @@ test("deployed static assets, CSP hydration, private reviewer dashboard and them
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "One project.",
+    "A shared project",
   );
   await page.getByRole("button", { name: "Use dark theme" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);

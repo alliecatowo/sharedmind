@@ -12,7 +12,7 @@ export function Landing() {
       <main className="public-notebook" id="main-content">
         <section className="notebook-hero wrap">
           <div className="notebook-intro">
-            <h1>One project. Pick it up in any chat.</h1>
+            <h1>A shared project your next assistant can pick up.</h1>
             <p className="notebook-lead">
               Keep decisions, notes, and next steps in a shared project. Invite a collaborator, then give another assistant the current handoff. You choose what leaves your personal memory.
             </p>
@@ -190,7 +190,7 @@ const legal = {
       ],
       [
         "Shared projects and agent handoffs",
-        "Project members can read entries deliberately added to their project. Editors and the owner can contribute. A handoff lists the current project entries with their authors and revision. A member can create an expiring project reader key for a compatible agent. The service stores a hash of the key. Revoking the key or membership stops future reads. People or assistants can retain a copy of a handoff they already received. Private memories and direct messages stay in their original locations unless someone chooses project wording to publish.",
+        "Project members can read entries deliberately added to their project. Editors and the owner can contribute. A handoff lists the current project entries with their authors and revision. A member can create an expiring project reader key for a compatible agent. The service stores a hash of the key. Revoking the key or membership stops future reads. People or assistants can retain a copy of a handoff they already received. Private memories and direct messages stay in their original locations unless someone chooses project wording to publish. Deleting an account removes the projects that account owns. Published contributions to other people’s projects remain, with the deleted contributor’s account attribution cleared. Withdraw an entry before leaving if you want its wording removed from the live project.",
       ],
       [
         "Private message drafts",

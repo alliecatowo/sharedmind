@@ -188,3 +188,40 @@ it('paginates the handoff at an exact revision and removes content on owner dele
   expect(db.prepare('SELECT COUNT(*) AS n FROM project_operations').get()!.n).toBe(0);
   expect(db.prepare('SELECT title_ciphertext FROM shared_projects').get()!.title_ciphertext).toBeNull();
 });
+
+it('issues isolated read-only credentials, fences membership and rejects cross-project use', async () => {
+  const { projectMcp } = await import('../project-readers');
+  await join('viewer');
+  await addProjectEntry(env,'alice',id,add,web('alice'));
+  const readers = path()+'/readers';
+  const issue = (user:string) => req(user,'POST',readers,{client:'codex',days:1});
+  expect((await issue('casey')).status).toBe(409);
+  const issued = await issue('bob');
+  expect(issued.status).toBe(201);
+  const {secret,id:readerId} = await issued.json() as {secret:string;id:string};
+  const owner = await req('alice','GET',readers);
+  const listed = await owner.text();
+  expect(listed).toContain(readerId);
+  expect(listed).not.toContain(secret);
+  expect((await issue('bob')).status).toBe(409);
+  const stored = db.prepare('SELECT token_hash FROM project_readers WHERE id=?').get(readerId);
+  expect(stored?.token_hash).toHaveLength(64);
+  expect(stored?.token_hash).not.toBe(secret);
+  async function rpc(bearer:string, method:string, params:object) {
+    return projectMcp(new Request(env.ORIGIN+'/project-mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream',Authorization:'Bearer '+bearer},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),env);
+  }
+  const tools = await (await rpc(secret,'tools/list',{})).json() as {result:{tools:{name:string}[]}};
+  expect(tools.result.tools.map(t=>t.name)).toEqual(['get_project_context']);
+  const read = {name:'get_project_context',arguments:{}};
+  const result = await (await rpc(secret,'tools/call',read)).json() as {result:{structuredContent:{projectId:string;role:string;entries:{text:string}[]}}};
+  expect(result.result.structuredContent).toMatchObject({projectId:id,role:'viewer',entries:[{text:add.text}]});
+  expect(await (await rpc(secret,'tools/call',{name:'get_my_memories',arguments:{}})).text()).toContain('Unknown project reader tool');
+  const other = await createProject(env,'alice',{title:'Another private space',idempotencyKey:'other-project-space'},web('alice'));
+  expect(await (await rpc(secret,'tools/call',{name:'get_project_context',arguments:{projectId:other.project.id}})).text()).toContain('Supply only the cursor');
+  expect((await req('casey','DELETE',readers+'/'+readerId)).status).toBe(404);
+  expect((await req('alice','DELETE',readers+'/'+readerId)).status).toBe(200);
+  expect((await rpc(secret,'tools/list',{})).status).toBe(401);
+  const renewed = await (await issue('bob')).json() as {secret:string};
+  db.prepare("UPDATE connections SET state='revoked' WHERE id=?").run(connectionId);
+  expect((await rpc(renewed.secret,'tools/call',read)).status).toBe(401);
+});

@@ -244,6 +244,7 @@ export default {
       env.DB.prepare(
         "DELETE FROM auth_challenge WHERE expires_at<=unixepoch()",
       ),
+      env.DB.prepare("DELETE FROM project_readers WHERE expires_at<=unixepoch() OR revoked_at IS NOT NULL"),
       env.DB.prepare("DELETE FROM auth_chatgpt_flow WHERE expires_at<=unixepoch()"),
       env.DB.prepare("DELETE FROM auth_session WHERE expires_at<=unixepoch()"),
       env.DB.prepare(
