@@ -455,7 +455,7 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
                     "create_memory_bank", "file_memory", "set_default_memory_bank", "save_memory", "pin_memory",
                     "review_connection_permissions", "apply_connection_permission", "write_personal_reply",
                     "send_personal_reply", "create_message_topic", "list_message_topics",
-                    "review_memory_access", "apply_memory_access"}
+                    "review_memory_access", "apply_memory_access", "list_topic_memory_banks", "set_topic_memory_bank"}
         assert required <= names, f"Missing MCP tools: {sorted(required - names)}"
         for tool in catalog:
             check_schema_patterns(tool["inputSchema"])

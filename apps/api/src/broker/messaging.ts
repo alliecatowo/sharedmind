@@ -503,7 +503,7 @@ export async function getOwnerReplyOptions(env: BrokerEnv, userId: string, id: s
   if (!authority) throw new BrokerError(401, 'session_required', 'Sign in to write a personal reply.');
   const web = typeof authority === 'string';
   const permitted = web ? 'EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?3 AND s.user_id=?2 AND s.expires_at>unixepoch())'
-    : `c.request_format='custom' AND ${currentAccessTokenCondition('?2','?3','?4')} AND unixepoch()<?5`;
+    : `${currentAccessTokenCondition('?2','?3','?4')} AND unixepoch()<?5`;
   const row = await env.DB.prepare(`SELECT a.id AS approval_id FROM conversations c
     LEFT JOIN approvals a ON a.id=c.response_operation_id AND a.owner_user_id=?2 AND a.state='pending'
     WHERE c.id=?1 AND c.recipient_user_id=?2 AND c.kind='exchange' AND ${activeRelationship}
@@ -558,7 +558,7 @@ async function writeResponse(env: BrokerEnv, userId: string, input: ResponseInpu
   const openReply = `c.state IN ${replyStates} AND c.response_key IS NULL`;
   const app = ownerReply && typeof ownerReply.authority !== 'string' ? ownerReply.authority : null;
   const ownerFence = app
-    ? `c.request_format='custom' AND ${currentAccessTokenCondition('?7','?9','?11')} AND unixepoch() < ?12
+    ? `${currentAccessTokenCondition('?7','?9','?11')} AND unixepoch() < ?12
       AND EXISTS (SELECT 1 FROM agents peer WHERE peer.user_id=c.requester_user_id AND peer.id=?13 AND peer.handle=?14 AND peer.display_name=?15)`
     : 'EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?9 AND s.user_id=?7 AND s.expires_at>unixepoch())';
   const stateFence = ownerReply ? `((?10 IS NULL AND ${openReply}) OR (

@@ -130,7 +130,7 @@ export default function Install() {
               <ul className="list-disc space-y-3 pl-6">
                 <li>“Create a topic called Studio with Alex. Show me my permissions for that topic.” Review the change on the private card.</li>
                 <li>“Show my pending messages.” Open a draft to see the recipient and exact wording before sending.</li>
-                <li>“Create a memory bank called Field notes and use it for future saves.” Then try “Save this in Field notes: Pack a spare sketchbook.” You choose which details become notes. Ask who can read a saved note and review any change on its access card.</li>
+                <li>“Create a memory bank called Field notes and use it for future saves.” Then try “Save this in Field notes: Pack a spare sketchbook.” You can also say “File new notes I save from Studio in Field notes.” Ask who can read a saved note and review any change on its access card.</li>
                 <li>“Show me Alex’s bulletin board.” You’ll see the pinned notes Alex has shared with you. Pinning and filing a note preserve its audience.</li>
               </ul>
               <p>If your attached app still shows the older tools, refresh its tools in ChatGPT and select it in a fresh chat. ZIP installations can use the current <a className="text-link" href="#zip">plugin package</a>.</p>

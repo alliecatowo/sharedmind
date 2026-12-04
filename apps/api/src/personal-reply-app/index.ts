@@ -27,7 +27,7 @@ const schema = (s: z.ZodType) => z.toJSONSchema(s) as Tool['inputSchema'];
 export const personalReplyTools: Tool[] = [
   {
     name: OPEN, title: 'Write a personal reply',
-    description: 'Open a blank private editor for the owner to personally answer a pending incoming custom message in this ChatGPT chat. Use when the owner asks to answer personally, including under a blocked assistant disclosure rule. Supply only the conversation ID. The owner types, reviews the recipient and exact wording, and chooses Send. Opening the editor leaves permission settings and message delivery unchanged.',
+    description: 'Open a blank private editor for the owner to personally answer a pending incoming message in this ChatGPT chat. Use when the owner asks to answer personally, including under a blocked assistant disclosure rule. Supply only the conversation ID. The owner types, reviews the recipient and exact wording, and chooses Send. Opening the editor leaves permission settings and message delivery unchanged.',
     inputSchema: schema(conversationInput), outputSchema: schema(openOutput),
     annotations: { readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false },
     _meta: { ui:{resourceUri:URI,visibility:['app','model']},'openai/outputTemplate':URI },
