@@ -53,7 +53,7 @@ test("installation leads to two scoped event tasks and an honest connection test
   await expect(guide).toContainText(
     "Each person must use their own ChatGPT and SharedMind accounts.",
   );
-  await expect(page.locator("#chatgpt")).toContainText("with a passkey");
+  await expect(page.locator("#chatgpt")).toContainText("choose an available sign-in method");
   await expect(page.locator("#marketplace")).toContainText(
     "CLI installation and updates are verified.",
   );

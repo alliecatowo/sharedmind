@@ -956,6 +956,9 @@ describe("OAuth-backed MCP connection permissions", () => {
       const {result}=await response.json<{result:{isError?:boolean;structuredContent:{status:string};_meta?:{"sharedmind/personal-reply":{proof:string;text:string;reasons:string[]}}}}>();
       return result;
     }
+    const preset = await sendRequest(env,"juniper",{agentId:(await getProfile(env,"alice"))!.agentId,topic:"food",
+      idempotencyKey:"personal-reply-legacy-preset"});
+    expect((await replyAction("write_personal_reply",{conversationId:preset.conversationId})).structuredContent.status).toBe("ready");
     const editor = await replyAction("write_personal_reply",{conversationId:incoming.conversationId});
     expect(editor.structuredContent.status).toBe("ready");
     const editorProof = editor._meta!["sharedmind/personal-reply"].proof;
