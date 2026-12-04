@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Download } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Copy, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,7 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CopyButton, ErrorBox, errorText } from "@/components/shared";
+import { ErrorBox, errorText } from "@/components/shared";
 import { api, ApiError, useResource, type Connection, type Profile } from "@/lib/api";
 import {
   formatProjectHandoff,
@@ -24,6 +24,7 @@ import {
 } from "@/lib/project-handoff";
 import {
   projectPath,
+  readFullHandoff,
   type Member,
   type MemberRole,
   type Project,
@@ -391,39 +392,85 @@ export function RoleSelect({
 }
 
 export function Handoff({ project, onClose }: { project: Project; onClose: () => void }) {
-  const handoff = useResource<ProjectHandoff>(projectPath(project.id) + "/handoff");
-  const markdown = handoff.data && formatProjectHandoff(handoff.data);
-  function download() {
-    if (!markdown) return;
-    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = (project.title.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "Project") + " - handoff.md";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const resource = useResource<ProjectHandoff>(projectPath(project.id) + "/handoff");
+  const snapshot = resource.data;
+  const preview = snapshot && formatProjectHandoff(snapshot, window.location.origin);
+  const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  async function exportFull(action: "download" | "copy") {
+    if (!snapshot || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const full = await readFullHandoff(project.id, snapshot.revision);
+      if (!open.current) return;
+      const text = formatProjectHandoff(full, window.location.origin);
+      if (action === "copy") {
+        try {
+          await navigator.clipboard.writeText(text);
+          setNotice("Full handoff copied.");
+        } catch {
+          setError("Clipboard access is unavailable. Download the full handoff to keep all entries.");
+        }
+      } else {
+        const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download =
+          (project.title.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "Project") + " - handoff.md";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    } catch (e) {
+      if (!open.current) return;
+      if (e instanceof ApiError && e.status === 409) {
+        setError("The project changed while preparing the handoff. Refresh the preview before exporting.");
+        setStale(true);
+      } else {
+        setError(errorText(e));
+        if (e instanceof ApiError && [401, 403, 404, 410].includes(e.status)) await resource.reload();
+      }
+    } finally {
+      if (open.current) setBusy(false);
+    }
+  }
+  async function refresh() {
+    setError("");
+    setNotice("");
+    await resource.reload();
+    setStale(false);
   }
   return (
     <ProjectDialog
       title="Project handoff"
-      description="Review the latest shared entries before passing them along. Anyone with a copy can keep it after their project access ends."
+      description="Export the shared entries and their authors as Markdown. Anyone with a copy can keep it after their project access ends."
       onClose={onClose}
+      busy={busy}
     >
-      {handoff.loading && <p role="status">Preparing handoff…</p>}
-      {handoff.error && (
-        <>
-          <ErrorBox message={handoff.error} />
-          <Button variant="outline" onClick={handoff.reload}>
-            Try again
-          </Button>
-        </>
+      {resource.loading && <p role="status">Preparing handoff…</p>}
+      {resource.error && <ErrorBox message={resource.error} />}
+      {error && <ErrorBox message={error} />}
+      {(resource.error || stale) && (
+        <Button variant="outline" disabled={resource.loading} onClick={refresh}>
+          Refresh preview
+        </Button>
       )}
-      {markdown && (
+      {preview && snapshot && (
         <>
-          {!!handoff.data?.omittedCount && (
+          {!!snapshot.omittedCount && (
             <p className="text-sm">
-              Includes the {handoff.data.entries.length} most recently updated entries.{" "}
-              {handoff.data.omittedCount} older{" "}
-              {handoff.data.omittedCount === 1 ? "entry remains" : "entries remain"} in the project.
+              Previewing the {snapshot.entries.length} most recently updated entries. The full handoff
+              includes all {snapshot.entries.length + snapshot.omittedCount} entries.
             </p>
           )}
           <Label htmlFor="project-handoff">Markdown preview</Label>
@@ -432,14 +479,26 @@ export function Handoff({ project, onClose }: { project: Project; onClose: () =>
             className="project-handoff-preview"
             rows={10}
             readOnly
-            value={markdown}
+            value={preview}
           />
+          {notice && <p role="status">{notice}</p>}
+          {busy && <p role="status">Collecting all entries…</p>}
           <DialogFooter>
-            <Button variant="outline" onClick={download}>
+            <Button
+              variant="outline"
+              disabled={busy || stale || resource.loading || !!resource.error}
+              onClick={() => exportFull("download")}
+            >
               <Download />
-              Download .md
+              Download full handoff
             </Button>
-            <CopyButton label="Copy handoff" text={markdown} />
+            <Button
+              disabled={busy || stale || resource.loading || !!resource.error}
+              onClick={() => exportFull("copy")}
+            >
+              <Copy />
+              Copy full handoff
+            </Button>
           </DialogFooter>
         </>
       )}

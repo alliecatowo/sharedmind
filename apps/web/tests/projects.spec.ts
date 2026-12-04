@@ -198,10 +198,11 @@ test("accept a viewer invitation and download only attributed project content", 
   expect(markdown).toContain("Revision 4");
   expect(markdown).toContain("Written by Ada Rowan (@ada)");
   expect(markdown).toContain("> Use waterproof paper");
-  await page.getByRole("button", { name: "Copy handoff" }).click();
+  await page.getByRole("button", { name: "Copy full handoff" }).click();
+  await expect(page.getByText("Full handoff copied.")).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown);
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download .md" }).click();
+  await page.getByRole("button", { name: "Download full handoff" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("Harbor field study - handoff.md");
   expect(await readFile((await file.path())!, "utf8")).toBe(markdown);
@@ -224,4 +225,72 @@ test("an editor can withdraw their contribution and see who wrote other entries"
   await page.getByRole("button", { name: "Confirm withdrawal" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("Mina will check the tide times.", { exact: true })).toHaveCount(0);
+});
+
+test("the bounded preview can export every page at one revision and refuses mixed revisions", async ({
+  page,
+  context,
+}) => {
+  await fixture(page, "conflict");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const entries = Array.from({ length: 27 }, (_, i) =>
+    entry("record-" + i, "note", "Log for walking route " + i + "."),
+  );
+  let stale = true;
+  let revision = 31;
+  const pages: number[] = [];
+  await page.route("**/api/projects/harbor/handoff*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const offset = query.has("beforeRevision") ? 40 - Number(query.get("beforeRevision")) : 0;
+    if (offset) {
+      expect(query.get("atRevision")).toBe(String(revision));
+      pages.push(offset);
+      if (stale) {
+        revision++;
+        stale = false;
+        return route.fulfill({ status: 409, json: { error: "This project changed." } });
+      }
+    }
+    const chunk = entries.slice(offset, offset + 12);
+    const end = offset + chunk.length;
+    return route.fulfill({
+      json: {
+        projectId: "harbor",
+        title: projectTitle,
+        role: "owner",
+        revision,
+        entries: chunk,
+        omittedCount: entries.length - end,
+        nextCursor: end < entries.length ? { atRevision: revision, beforeRevision: 40 - end } : null,
+      },
+    });
+  });
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Prepare handoff" }).click();
+  const preview = page.getByLabel("Markdown preview");
+  await expect(preview).toContainText("Revision 31");
+  expect(await preview.inputValue()).not.toContain("Log for walking route 26.");
+  await expect(page.getByText(/full handoff includes all 27 entries/)).toBeVisible();
+  await page.evaluate(() => navigator.clipboard.writeText("previous value"));
+  await page.getByRole("button", { name: "Copy full handoff" }).click();
+  await expect(page.getByText(/project changed while preparing/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download full handoff" })).toBeDisabled();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("previous value");
+  await page.getByRole("button", { name: "Refresh preview" }).click();
+  await expect(preview).toContainText("Revision 32");
+  await page.getByRole("button", { name: "Copy full handoff" }).click();
+  await expect(page.getByText("Full handoff copied.")).toBeVisible();
+  const full = await page.evaluate(() => navigator.clipboard.readText());
+  expect(full).toContain("Revision 32");
+  expect(full).toContain("Project ID: harbor");
+  expect(full).toContain(new URL("/projects/?id=harbor", page.url()).href);
+  for (const e of entries) {
+    expect(full).toContain("Entry ID: " + e.id + "\n");
+    expect(full).toContain(e.text);
+  }
+  expect(full).not.toContain("older entries omitted");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download full handoff" }).click();
+  expect(await readFile((await (await download).path())!, "utf8")).toBe(full);
+  expect(pages).toEqual([12, 12, 24, 12, 24]);
 });
