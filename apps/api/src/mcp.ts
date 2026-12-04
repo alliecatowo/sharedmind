@@ -12,6 +12,7 @@ import { OAuthResourceServer } from "@cloudflare/workers-oauth-provider";
 import { listBrokerTools, executeBrokerTool } from "./broker";
 import { scopes, validateMcpToken, type AuthenticatedPrincipal } from "./oauth";
 import type { Env } from "./env";
+import { callPersonalReplyApp, personalReplyResource, personalReplyTools, readPersonalReplyResource } from "./personal-reply-app";
 import { callPermissionApp, permissionAppResource, permissionAppTools, readPermissionAppResource } from "./permission-app";
 import { approvalAppResource, approvalAppTools, callApprovalApp, readApprovalAppResource } from "./approval-app";
 import {
@@ -20,6 +21,13 @@ import {
   EventUnsubscribeRequestSchema,
   handleEventMethod,
 } from "./events/protocol";
+
+const apps = [
+  { resource: approvalAppResource, tools: approvalAppTools, call: callApprovalApp,
+    read: (origin: string) => readApprovalAppResource(approvalAppResource.uri, origin) },
+  { resource: permissionAppResource, tools: permissionAppTools, call: callPermissionApp, read: readPermissionAppResource },
+  { resource: personalReplyResource, tools: personalReplyTools, call: callPersonalReplyApp, read: readPersonalReplyResource },
+];
 
 function requiredScope(readOnly: boolean | undefined) {
   return readOnly ? "sharedmind:read" : "sharedmind:write";
@@ -54,7 +62,7 @@ export function resourceServer(env: Env) {
             status: 405,
             headers: { Allow: "POST" },
           });
-        const tools = [...listBrokerTools(), ...approvalAppTools, ...permissionAppTools];
+        const tools = [...listBrokerTools(), ...apps.flatMap(app => app.tools)];
         const resourceMetadata =
           bindings.ORIGIN + "/.well-known/oauth-protected-resource/mcp";
         const principal = {
@@ -78,11 +86,13 @@ export function resourceServer(env: Env) {
           tools: tools.map(publishedTool),
         }));
         server.setRequestHandler(ListResourcesRequestSchema, async () => ({
-          resources: [approvalAppResource, permissionAppResource],
+          resources: apps.map(app => app.resource),
         }));
-        server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) =>
-          params.uri === permissionAppResource.uri ? readPermissionAppResource(bindings.ORIGIN) : readApprovalAppResource(params.uri, bindings.ORIGIN),
-        );
+        server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
+          const app = apps.find(app => app.resource.uri === params.uri);
+          if (!app) throw new McpError(-32602, "Unknown resource");
+          return app.read(bindings.ORIGIN);
+        });
         server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const tool = tools.find((t) => t.name === request.params.name);
           if (!tool) throw new McpError(-32602, "Unknown tool");
@@ -102,7 +112,7 @@ export function resourceServer(env: Env) {
                 ],
               },
             };
-          const appHandler = approvalAppTools.includes(tool) ? callApprovalApp : permissionAppTools.includes(tool) ? callPermissionApp : null;
+          const appHandler = apps.find(app => app.tools.includes(tool))?.call;
           if (appHandler) {
             return appHandler(bindings, {
               userId: principal.userId,

@@ -1,4 +1,5 @@
 import { messageReviewReasons } from '../../../../shared/message-review';
+import { appMimeType, inlineResource } from '../mcp-app/resource';
 import { McpError, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { appProof, proofInput, type AppSubject } from '../mcp-app/proof';
@@ -11,7 +12,6 @@ import type { Env } from '../env';
 import { approvalCard } from './card';
 
 const APP_META = 'sharedmind/review';
-const MIME_TYPE = 'text/html;profile=mcp-app';
 const RESOURCE_URI = 'ui://sharedmind/review-pending-messages-v1.html';
 const OPEN_TOOL = 'review_pending_messages';
 const DECIDE_TOOL = 'approve_private_message';
@@ -83,25 +83,12 @@ export const approvalAppResource = {
   uri: RESOURCE_URI,
   name: 'sharedmind-private-review',
   title: 'SharedMind private message review',
-  mimeType: MIME_TYPE,
+  mimeType: appMimeType,
 };
 
 export function readApprovalAppResource(uri: string, origin: string) {
   if (uri !== RESOURCE_URI) throw new McpError(-32602, 'Unknown resource');
-  return {
-    contents: [{
-      uri,
-      mimeType: MIME_TYPE,
-      text: approvalCard(DECIDE_TOOL, origin),
-      _meta: {
-        ui: { domain: origin, prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } },
-        'openai/ui': { availableDisplayModes: ['inline'] },
-        'openai/widgetDomain': origin,
-        'openai/widgetPrefersBorder': true,
-        'openai/widgetCSP': { connect_domains: [], resource_domains: [], redirect_domains: [origin] },
-      },
-    }],
-  };
+  return inlineResource(uri, origin, approvalCard(DECIDE_TOOL, origin));
 }
 
 function currentAccess(env: ReviewEnv, subject: AppSubject) {

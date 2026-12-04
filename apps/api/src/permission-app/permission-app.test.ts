@@ -102,3 +102,36 @@ it('changes only the chosen visible topic and does not reveal a private label to
   expect((await getConnection(env,'owner',connectionId)).policy.other).toBe('approval');
   expect(await open({...mode,topicId:crypto.randomUUID()})).toMatchObject({isError:true});
 });
+
+it('a personal reply under a blocked disclosure rule needs exact, current audience and wording',async()=>{
+  const { callPersonalReplyApp } = await import('../personal-reply-app');
+  const { getProfile } = await import('../broker/account');
+  const { getConversation, sendRequest } = await import('../broker/messaging');
+  const owner = (await getProfile(env,'owner'))!;
+  const incoming = await sendRequest(env,'juniper',{agentId:owner.agentId,topic:'other',question:'What would you like to say?',idempotencyKey:'fixture-typed-message'});
+  const connection = await getConnection(env,'owner',connectionId);
+  await updatePolicy(env,'owner',connectionId,{...connection.policy,other:'deny'});
+  const arg = {conversationId:incoming.conversationId};
+  const open=()=>callPersonalReplyApp(env,me,'write_personal_reply',arg,true);
+  const decide=(action:string,proof:string,text:string,subject:AppSubject=me)=>
+    callPersonalReplyApp(env,subject,'send_personal_reply',{action,proof,text},true);
+  const view=await open();
+  expect(JSON.stringify(view.structuredContent)).not.toContain('What would you like');
+  const meta='sharedmind/personal-reply';
+  const compose=(view._meta![meta] as {proof:string}).proof;
+  const typed='I want to talk about the medication myself.';
+  expect(await decide('send',compose,typed)).toMatchObject({isError:true});
+  const draft=await decide('review',compose,typed);
+  const checked=draft._meta![meta] as {proof:string;reasons:string[]};
+  expect(checked.reasons.join(' ')).toMatch(/health/i);
+  expect(JSON.stringify(draft.structuredContent)).not.toContain(typed);
+  expect(await decide('send',checked.proof,typed,{...me,clientId:'different-client'})).toMatchObject({isError:true});
+  expect(await decide('send',checked.proof,'different wording')).toMatchObject({isError:true});
+  await setProfile(env,'juniper',{handle:'new-handle',displayName:'Renamed fixture'});
+  expect(await decide('send',checked.proof,typed)).toMatchObject({isError:true});
+  const fresh=(await open())._meta![meta] as {proof:string};
+  const ready=(await decide('review',fresh.proof,typed))._meta![meta] as {proof:string};
+  db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch()').run();
+  expect(await decide('send',ready.proof,typed)).toMatchObject({isError:true});
+  expect((await getConversation(env,'juniper',incoming.conversationId)).messages).toHaveLength(1);
+});

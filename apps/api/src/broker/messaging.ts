@@ -495,26 +495,31 @@ export function submitResponse(env: BrokerEnv, userId: string, input: ResponseIn
   return writeResponse(env, userId, input, localGrant);
 }
 
-type OwnerReply = { sessionId: string; expectedApprovalId: string | null };
+type ReplyPeer = { agentId: string; handle: string; displayName: string };
+type PersonalAuthority = AppReviewAuthority & { peer: ReplyPeer };
+type OwnerReply = { authority: string | PersonalAuthority; expectedApprovalId: string | null };
 
-export async function getOwnerReplyOptions(env: BrokerEnv, userId: string, id: string, sessionId?: string) {
-  if (!sessionId) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+export async function getOwnerReplyOptions(env: BrokerEnv, userId: string, id: string, authority?: string | AppReviewAuthority) {
+  if (!authority) throw new BrokerError(401, 'session_required', 'Sign in to write a personal reply.');
+  const web = typeof authority === 'string';
+  const permitted = web ? 'EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?3 AND s.user_id=?2 AND s.expires_at>unixepoch())'
+    : `c.request_format='custom' AND ${currentAccessTokenCondition('?2','?3','?4')} AND unixepoch()<?5`;
   const row = await env.DB.prepare(`SELECT a.id AS approval_id FROM conversations c
     LEFT JOIN approvals a ON a.id=c.response_operation_id AND a.owner_user_id=?2 AND a.state='pending'
     WHERE c.id=?1 AND c.recipient_user_id=?2 AND c.kind='exchange' AND ${activeRelationship}
       AND c.expires_at>unixepoch() AND c.retention_at>unixepoch()
       AND ((c.state IN ${replyStates} AND c.response_key IS NULL)
         OR (c.state='awaiting_approval' AND a.id IS NOT NULL))
-      AND EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?3 AND s.user_id=?2 AND s.expires_at>unixepoch())`)
-    .bind(id, userId, sessionId).first<{ approval_id: string | null }>();
+      AND ${permitted}`)
+    .bind(id, userId, ...(web ? [authority] : [authority.generation,authority.tokenHash,authority.expiresAt])).first<{ approval_id: string | null }>();
   return { available: !!row, expectedApprovalId: row?.approval_id ?? null };
 }
 
-export function sendOwnerReply(env: BrokerEnv, userId: string, id: string, input: z.output<typeof ownerReplyInput>, sessionId?: string) {
-  if (!sessionId) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+export function sendOwnerReply(env: BrokerEnv, userId: string, id: string, input: z.output<typeof ownerReplyInput>, authority?: string | PersonalAuthority) {
+  if (!authority) throw new BrokerError(401, 'session_required', 'Sign in to write a personal reply.');
   assertMessageAllowed(input.text);
   return writeResponse(env, userId, { conversationId: id, decision: 'respond', answer: input.text,
-    idempotencyKey: input.idempotencyKey }, undefined, { sessionId, expectedApprovalId: input.expectedApprovalId });
+    idempotencyKey: input.idempotencyKey }, undefined, { authority, expectedApprovalId: input.expectedApprovalId });
 }
 
 async function writeResponse(env: BrokerEnv, userId: string, input: ResponseInput, localGrant?: LocalReplyGrant, ownerReply?: OwnerReply, turn?: ChannelTurn) {
@@ -551,11 +556,16 @@ async function writeResponse(env: BrokerEnv, userId: string, input: ResponseInpu
     SELECT 1 FROM local_reply_grants g WHERE g.id=?9 AND g.access_hash=?10 AND ${localReplyGrantActive}
   )` : '';
   const openReply = `c.state IN ${replyStates} AND c.response_key IS NULL`;
+  const app = ownerReply && typeof ownerReply.authority !== 'string' ? ownerReply.authority : null;
+  const ownerFence = app
+    ? `c.request_format='custom' AND ${currentAccessTokenCondition('?7','?9','?11')} AND unixepoch() < ?12
+      AND EXISTS (SELECT 1 FROM agents peer WHERE peer.user_id=c.requester_user_id AND peer.id=?13 AND peer.handle=?14 AND peer.display_name=?15)`
+    : 'EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?9 AND s.user_id=?7 AND s.expires_at>unixepoch())';
   const stateFence = ownerReply ? `((?10 IS NULL AND ${openReply}) OR (
       ?10 IS NOT NULL AND c.state='awaiting_approval' AND c.response_operation_id=?10
       AND EXISTS (SELECT 1 FROM approvals a WHERE a.id=?10 AND a.conversation_id=c.id AND a.owner_user_id=?7 AND a.state='pending')
     )) AND c.kind='exchange'
-    AND EXISTS (SELECT 1 FROM auth_session s WHERE s.id=?9 AND s.user_id=?7 AND s.expires_at>unixepoch())` : openReply;
+    AND ${ownerFence}` : openReply;
   const update = env.DB.prepare(`
     UPDATE conversations AS c SET state = ?1, response_operation_id = ?2, response_key = ?3,
       response_fingerprint = ?4, updated_at = ?5
@@ -568,7 +578,9 @@ async function writeResponse(env: BrokerEnv, userId: string, input: ResponseInpu
       ${localFence}
   `).bind(
     nextState, operationId, input.idempotencyKey, contentHash, now, row.id, userId, policy,
-    ...(localGrant ? [localGrant.id, localGrant.accessHash] : ownerReply ? [ownerReply.sessionId, ownerReply.expectedApprovalId] : []),
+    ...(localGrant ? [localGrant.id, localGrant.accessHash] : []),
+    ...(ownerReply && typeof ownerReply.authority === 'string' ? [ownerReply.authority,ownerReply.expectedApprovalId] : []),
+    ...(app ? [app.generation,ownerReply!.expectedApprovalId,app.tokenHash,app.expiresAt,app.peer.agentId,app.peer.handle,app.peer.displayName] : []),
   );
   const effect = nextState === 'awaiting_approval'
     ? env.DB.prepare(`

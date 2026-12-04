@@ -1,3 +1,4 @@
+import { appMimeType, inlineResource } from '../mcp-app/resource';
 import { McpError, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { getConnection, updatePolicy } from '../broker/account';
@@ -13,7 +14,6 @@ import { permissionCard } from './card';
 const OPEN = 'review_connection_permissions';
 const APPLY = 'apply_connection_permission';
 const URI = 'ui://sharedmind/connection-permissions-v1.html';
-const MIME = 'text/html;profile=mcp-app';
 const META = 'sharedmind/permissions';
 
 const changeInput = z.discriminatedUnion('kind', [
@@ -51,14 +51,9 @@ export const permissionAppTools: Tool[] = [
     _meta: { ui: { resourceUri: URI, visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
   },
 ];
-export const permissionAppResource = { uri: URI, name: 'sharedmind-connection-permissions', title: 'SharedMind connection permissions', mimeType: MIME };
+export const permissionAppResource = { uri: URI, name: 'sharedmind-connection-permissions', title: 'SharedMind connection permissions', mimeType: appMimeType };
 export function readPermissionAppResource(origin: string) {
-  return { contents: [{
-    uri: URI, mimeType: MIME, text: permissionCard(OPEN, APPLY, origin),
-    _meta: { ui: { domain: origin, prefersBorder: true, csp: { connectDomains: [], resourceDomains: [] } },
-      'openai/widgetDomain': origin, 'openai/widgetPrefersBorder': true,
-      'openai/widgetCSP': { connect_domains: [], resource_domains: [], redirect_domains: [origin] } },
-  }] };
+  return inlineResource(URI, origin, permissionCard(OPEN, APPLY, origin));
 }
 
 async function liveRevision(env: BrokerEnv, subject: AppSubject, connectionId: string) {

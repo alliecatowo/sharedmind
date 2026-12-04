@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
@@ -883,8 +883,10 @@ describe("directory reviewer authentication boundary", () => {
 
 describe("OAuth-backed MCP connection permissions", () => {
   it("serves a permission card and applies its reviewed decision for the exact token", async () => {
-    for (const migration of ["0002_broker.sql","0014_outgoing_messages.sql","0016_unattended_channels.sql","0018_message_topics.sql","0020_permission_review_index.sql"]) {
-      db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), "utf8"));
+    const migrations = new URL("../migrations/",import.meta.url);
+    const existing = ["0001_auth.sql","0006_oauth_token_ledger.sql","0007_oauth_grant_state.sql"];
+    for (const migration of readdirSync(migrations).filter(file => file.endsWith(".sql") && !existing.includes(file)).sort()) {
+      db.exec(readFileSync(new URL(migration,migrations),"utf8"));
     }
     const app = await client();
     const token = (await exchange(await approve("alice", app))).access_token;
@@ -922,6 +924,33 @@ describe("OAuth-backed MCP connection permissions", () => {
     expect(db.prepare("SELECT other FROM connection_policies WHERE connection_id=? AND owner_user_id='alice'").get(connectionId)).toMatchObject({other:"approval"});
     expect(await (await rpc("tools/call",apply)).json()).toMatchObject({result:{isError:true}});
     expect(db.prepare("SELECT COUNT(*) AS n FROM broker_audit WHERE action='policy.updated'").get()?.n).toBe(1);
+    // Alice chooses owner-only replies; the real MCP path can still deliver her own exact words.
+    const { sendRequest,getConversation } = await import("./broker/messaging");
+    const { getProfile,updatePolicy,getConnection } = await import("./broker/account");
+    const current = await getConnection(env,"alice",connectionId);
+    await updatePolicy(env,"alice",connectionId,{...current.policy,other:"deny"});
+    env.QUEUE = { send:async()=>{} } as unknown as Env["QUEUE"];
+    const incoming = await sendRequest(env,"juniper",{agentId:(await getProfile(env,"alice"))!.agentId,topic:"other",
+      question:"Can you bring the notebook?",idempotencyKey:"personal-reply-test"});
+    async function replyAction(name: string,args: object) {
+      const response=await rpc("tools/call",{name,arguments:args});
+      const {result}=await response.json<{result:{isError?:boolean;structuredContent:{status:string};_meta?:{"sharedmind/personal-reply":{proof:string;text:string;reasons:string[]}}}}>();
+      return result;
+    }
+    const editor = await replyAction("write_personal_reply",{conversationId:incoming.conversationId});
+    expect(editor.structuredContent.status).toBe("ready");
+    const editorProof = editor._meta!["sharedmind/personal-reply"].proof;
+    const text = "Yes, I can bring my notebook.";
+    expect((await replyAction("send_personal_reply",{action:"send",proof:editorProof,text})).isError).toBe(true);
+    const preview = await replyAction("send_personal_reply",{action:"review",proof:editorProof,text});
+    expect(preview.structuredContent).toEqual({status:"review"});
+    const reviewed = preview._meta!["sharedmind/personal-reply"];
+    expect(reviewed.text).toBe(text);
+    expect((await getConversation(env,"juniper",incoming.conversationId)).messages).toHaveLength(1);
+    expect((await replyAction("send_personal_reply",{action:"send",proof:reviewed.proof,text:"Different wording"})).isError).toBe(true);
+    expect((await replyAction("send_personal_reply",{action:"send",proof:reviewed.proof,text})).structuredContent).toEqual({status:"sent"});
+    expect((await getConversation(env,"juniper",incoming.conversationId)).messages.map(m=>m.text)).toEqual(["Can you bring the notebook?",text]);
+    expect((await getConnection(env,"alice",connectionId)).policy.other).toBe("deny");
     expect((await revoke(app.clientId,token,"access_token")).ok).toBe(true);
     expect((await rpc("tools/call",open)).status).toBe(401);
   });
