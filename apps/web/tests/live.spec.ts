@@ -85,7 +85,7 @@ async function verifyFreshProductionLanding(page: Page, info: TestInfo) {
   });
   try {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("A workspace for");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("One project.");
     await expect(page.getByRole("button", { name: "Use dark theme" })).toBeEnabled();
   } catch (failure) {
     const browser = await page.evaluate(nonce => ({
@@ -145,7 +145,7 @@ test("deployed static assets, CSP hydration, private reviewer dashboard and them
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
-    "A workspace for",
+    "One project.",
   );
   await page.getByRole("button", { name: "Use dark theme" }).click();
   await expect(page.locator("html")).toHaveClass(/dark/);
@@ -237,8 +237,10 @@ test("production public pages render with working themes and usable registration
     fullPage: true,
   });
   await page
-    .getByRole("main").getByRole("link", { name: "Create an account", exact: true })
+    .getByRole("main").getByRole("link", { name: "Open your projects", exact: true })
     .click();
+  await expect(page).toHaveURL(/projects/);
+  await page.getByRole("main").getByRole("link", { name: "Create an account",exact:true }).click();
   await expect(page).toHaveURL(/register/);
   await expect(page.getByLabel("Account username")).toBeVisible();
   await expect(

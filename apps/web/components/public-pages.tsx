@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Image from "next/image";
 import { MemoryImport } from "@/components/memory-import";
 import { SupportForm } from "@/components/support";
 import { Fingerprint, Link2, PlugZap } from "lucide-react";
@@ -11,28 +12,33 @@ export function Landing() {
       <main className="public-notebook" id="main-content">
         <section className="notebook-hero wrap">
           <div className="notebook-intro">
-            <h1>A workspace for you and your assistants.</h1>
+            <h1>One project. Pick it up in any chat.</h1>
             <p className="notebook-lead">
-              Send a message from chat, pin a shared project note, and choose what your assistant can discuss with each person.
+              Keep decisions, notes, and next steps in a shared project. Invite a collaborator, then give another assistant the current handoff. You choose what leaves your personal memory.
             </p>
             <div className="notebook-actions">
               <Button asChild size="lg">
-                <Link href="/register/">
-                  <Fingerprint aria-hidden="true" />
-                  Create an account
+                <Link href="/projects/">
+                  <Link2 aria-hidden="true" />
+                  Open your projects
                 </Link>
               </Button>
-              <MemoryImport mode="download" triggerVariant="outline" />
+              <Button asChild variant="outline" size="lg"><Link href="/sample-project/">Try a sample project</Link></Button>
             </div>
             <p className="notebook-action-note">
-              The browser notebook uses a fictional sample. No account or
-              installation needed.
+              Explore the sample and take a handoff with you. No account required.
             </p>
             <Link className="notebook-guide-link" href="/vault/">
               Local Vault guide <span aria-hidden="true">↗</span>
             </Link>
           </div>
-          <Bridge />
+          <Link href="/sample-project/" className="notebook-example project-teaser" aria-label="Explore the Tideway sample project">
+            <Image unoptimized src="/tideway.webp" width={1400} height={467} alt="A footbridge crossing the Tideway marsh" />
+            <div><small>Sample project</small><h2>Tideway field guide</h2>
+              <p><span>Decision · Maya</span>Start at the footbridge and finish at the bird hide.</p>
+              <p><span>Next step · Ellis</span>Check the paper proof in daylight.</p>
+              <strong>Open the canvas <span aria-hidden="true">↗</span></strong></div>
+          </Link>
         </section>
         <section
           className="notebook-practice wrap"
@@ -42,6 +48,7 @@ export function Landing() {
             <h2 id="notebook-practice-heading">
               From a conversation to a saved note.
             </h2>
+            <Bridge/>
           </div>
           <div className="notebook-practice-copy">
             <p>
@@ -55,6 +62,7 @@ export function Landing() {
               assistant, share with an accepted connection, or revoke future
               access.
             </p>
+            <MemoryImport mode="download" triggerVariant="outline" />
             <div className="notebook-text-links">
               <Link className="text-link" href="/how-it-works/">
                 How connections work
@@ -179,6 +187,10 @@ const legal = {
       [
         "Your memory library",
         "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. You can grant access to your connected assistant or to specific people, or attach an exact version to one exchange. The other participant and their connected assistant can read its title and text in that exchange. Source details remain visible only to you. Editing the wording clears grants and attachments.",
+      ],
+      [
+        "Shared projects and agent handoffs",
+        "Project members can read entries deliberately added to their project. Editors and the owner can contribute. A handoff lists the current project entries with their authors and revision. A member can create an expiring project reader key for a compatible agent. The service stores a hash of the key. Revoking the key or membership stops future reads. People or assistants can retain a copy of a handoff they already received. Private memories and direct messages stay in their original locations unless someone chooses project wording to publish.",
       ],
       [
         "Private message drafts",
