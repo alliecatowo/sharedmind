@@ -54,12 +54,10 @@ test("installation leads to two scoped event tasks and an honest connection test
     "Each person must use their own ChatGPT and SharedMind accounts.",
   );
   await expect(page.locator("#chatgpt")).toContainText("choose an available sign-in method");
-  await expect(page.locator("#marketplace")).toContainText(
-    "CLI installation and updates are verified.",
-  );
-  await expect(page.locator("#marketplace")).toContainText(
-    "hosted OAuth accepts ChatGPT’s callback",
-  );
+  const catalog = page.locator("#marketplace");
+  await expect(catalog).toContainText("codex plugin marketplace upgrade sharedmind-marketplace");
+  await expect(catalog.getByRole("link", { name: "connect a project key" })).toHaveAttribute("href", "#projects");
+  await expect(catalog.getByRole("link", { name: "connect your account in ChatGPT" })).toHaveAttribute("href", "#chatgpt");
   await guide.getByRole("link", { name: "ChatGPT setup", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Connect your assistant",

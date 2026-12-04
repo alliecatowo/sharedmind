@@ -152,12 +152,17 @@ def main():
     path = Path(os.getenv("SHAREDMIND_REVIEW_SECRETS", ROOT / ".sharedmind/staging-secrets.json"))
     creds = json.loads(path.read_text())
     owner, peer = Client(), Client()
-    try:
-        owner.login(creds["PROBE_CREDENTIAL_A"], "probe-alpha")
-        peer.login(creds["PROBE_CREDENTIAL_B"], "probe-beta")
-    except Exception:
-        raise RuntimeError("Dedicated staging probe sign-in failed") from None
-    verify(owner, peer)
+    with ExitStack() as sessions:
+        try:
+            for client, credential, account in (
+                (owner, creds["PROBE_CREDENTIAL_A"], "probe-alpha"),
+                (peer, creds["PROBE_CREDENTIAL_B"], "probe-beta"),
+            ):
+                client.login(credential, account)
+                sessions.callback(call, client, "/api/auth/logout", {})
+        except Exception:
+            raise RuntimeError("Dedicated staging probe sign-in failed") from None
+        verify(owner, peer)
 
 
 if __name__ == "__main__":
