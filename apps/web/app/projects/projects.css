@@ -410,3 +410,26 @@
 
 .project-invite-link-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:space-between; padding-block:8px; border-bottom:1px solid var(--border); font-size:14px; }
 .project-invite-link-row small { display:block; color:var(--muted-foreground); }
+
+.project-entry:target { outline: 2px solid var(--primary); outline-offset: -2px; scroll-margin-top: 5rem; }
+.project-prose { line-height: 1.55; overflow-wrap: anywhere; }
+.project-prose > * + * { margin-top: .65rem; }
+.project-prose h3, .project-prose h4, .project-prose h5, .project-prose h6 { font-weight: 650; font-size: 1.1em; }
+.project-prose ul, .project-prose ol { padding-left: 1.45rem; }
+.project-prose ul { list-style: disc; }
+.project-prose ol { list-style: decimal; }
+.project-prose .project-check-item { list-style: none; margin-left: -1.35rem; }
+.project-prose input[type=checkbox] { accent-color: var(--primary); margin-right: .4rem; }
+.project-prose blockquote { padding-left: .8rem; border-left: 2px solid var(--border); }
+.project-prose a { text-decoration: underline; text-underline-offset: .17em; }
+.project-prose pre, .project-prose table { max-width: 100%; overflow-x: auto; display: block; }
+.project-prose pre { padding: .7rem; background: var(--muted); }
+.project-prose th, .project-prose td { border: 1px solid var(--border); padding: .2rem .55rem; }
+.project-writing { display: grid; gap: .5rem; min-width: 0; }
+.project-writing-head, .project-writing-tools { display: flex; align-items: center; gap: .3rem; }
+.project-writing-head { justify-content: space-between; }
+.project-writing-head label { font-weight: 600; }
+.project-writing-head button { text-decoration: underline; text-underline-offset: .2em; }
+.project-writing-tools button { width: 2.25rem; height: 2.25rem; display: grid; place-items: center; border-radius: .25rem; }
+.project-writing-tools button:hover, .project-writing-tools button:focus-visible { background: var(--muted); }
+.project-writing-preview { min-height: 11rem; padding: .75rem; border: 1px solid var(--border); }

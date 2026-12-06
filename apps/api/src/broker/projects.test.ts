@@ -537,3 +537,20 @@ it('requires a website session inside the link routes even when another channel 
   expect(db.prepare('SELECT count(*) AS n FROM project_invite_links').get()!.n).toBe(1);
   expect(db.prepare('SELECT count(*) AS n FROM project_members').get()!.n).toBe(0);
 });
+
+it('paginates long project documents without skipping, splitting or repeating any entry', async () => {
+  const ids = [];
+  for (let n = 0; n < 4; n++) {
+    const body = { ...add, text: String(n).repeat(8_000), idempotencyKey: 'long-brief-' + n };
+    const response = await req('alice', 'POST', path() + '/entries', body);
+    expect(response.status).toBe(201);
+    ids.push((await response.json() as { entryId: string }).entryId);
+  }
+  expect((await req('alice', 'POST', path() + '/entries', { ...add, text: 'a'.repeat(8_001) })).status).toBe(400);
+  const first = await getProjectHandoff(env, 'alice', id, web('alice'));
+  expect(first.entries).toHaveLength(2);
+  expect(first.omittedCount).toBe(2);
+  const second = await getProjectHandoff(env, 'alice', id, web('alice'), first.nextCursor!);
+  expect(second.nextCursor).toBeNull();
+  expect([...first.entries, ...second.entries].map(e => e.id)).toEqual(ids.reverse());
+});

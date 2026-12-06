@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ProjectWritingField } from "@/components/project-writing";
 import { ErrorBox, errorText } from "@/components/shared";
 import { api, ApiError, useResource, type Connection, type Profile } from "@/lib/api";
 import {
@@ -208,18 +209,7 @@ export function EntryEditor({
         {withdraw ? (
           <p className="project-entry-text">{original?.text}</p>
         ) : (
-          <>
-            <Label htmlFor="entry-text">{original ? "Your edit" : "Entry text"}</Label>
-            <Textarea
-              autoFocus
-              id="entry-text"
-              rows={5}
-              maxLength={1200}
-              required
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </>
+          <ProjectWritingField label={original ? "Your edit" : "Entry text"} value={text} onChange={setText} />
         )}
         {error && <ErrorBox message={error} />}
         {conflict && (

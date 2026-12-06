@@ -461,3 +461,34 @@ test("a project reader key is shown once and can be revoked from the workspace",
   await expect(page.getByText("No active keys.")).toBeVisible();
   expect(active).toBe(false);
 });
+
+test("search opens the cited entry and the editor previews checklists without fetching embedded images", async ({ page }) => {
+  await fixture(page, "editor");
+  await page.route("**/api/projects/harbor/search", route => {
+    expect(route.request().postDataJSON().query).toBe("weatherproof maps");
+    return route.fulfill({ json: { method: "hybrid", semanticCount: 4, searchedCount: 4,
+      results: [{ id: "d", title: "Use waterproof paper", text: "Use waterproof paper for the walking maps.", kind: "decision", authorHandle: "ada", version: 1 }] } });
+  });
+  let remoteRequests = 0;
+  await page.route("https://redacted.example/**", route => { remoteRequests++; return route.abort(); });
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Search project" }).click();
+  await page.getByLabel("Search wording").fill("weatherproof maps");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Ranked by meaning");
+  await page.getByRole("button", { name: /Use waterproof paper/ }).click();
+  await expect(page).toHaveURL(/#entry-d$/);
+  await expect(page.locator("#entry-d")).toBeInViewport();
+  await page.getByRole("button", { name: "Add task" }).click();
+  await page.getByRole("button", { name: "Checklist", exact: true }).click();
+  const draft = page.getByLabel("Entry text");
+  await expect(draft).toHaveValue("- [ ] Task");
+  await draft.fill("## Route\n\n- [ ] Inspect ramp\n\n![Map](https://redacted.example/map.png)");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Route" })).toBeVisible();
+  await page.getByRole("checkbox", { name: "Inspect ramp" }).check();
+  await page.getByRole("button", { name: "Save entry" }).click();
+  const entry = page.locator("#entry-new");
+  await expect(entry.getByRole("checkbox", { name: "Inspect ramp" })).toBeChecked();
+  expect(remoteRequests).toBe(0);
+});

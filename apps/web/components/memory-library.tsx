@@ -1,4 +1,5 @@
 "use client";
+import { ContextSearch } from "@/components/context-search";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -138,7 +139,7 @@ function FromConnections() {
 }
 
 function LibraryContents() {
-  const vault = useResource<{ memories: MemorySummary[] }>("/memories");
+  const vault = useResource<{ memories: MemorySummary[] }>("/memories", 30000);
   const banks = useResource<{ banks: MemoryBank[] }>("/memory-banks");
   const [opened, setOpened] = useState<string | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
@@ -214,6 +215,9 @@ function LibraryContents() {
                 <h2 id="saved-library-heading">Saved memories</h2>
                 <p>Private until you choose an assistant or connection.</p>
               </div>
+              {items.some(m => m.assistantAccess) && <ContextSearch
+                key={items.filter(m => m.assistantAccess).map(m => m.id + m.revision).join("/")}
+                endpoint="/memories/search" scope="memories" onSelect={setOpened} />}
               {vault.data && (
                 <span className="workspace-tally">{items.length} saved</span>
               )}

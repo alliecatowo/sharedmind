@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BrokerError, idempotencyKey, instant, uid, userText } from './contracts';
+import { boundedUserText, BrokerError, idempotencyKey, instant, uid } from './contracts';
 import { decrypt, encrypt, fingerprint } from './crypto';
 import { date, requireRecord, type BrokerEnv } from './db';
 import { currentReader, type MemoryReadAccess } from './memory-access';
@@ -29,13 +29,14 @@ export const projectHandoffOutput = record({
 });
 export const createProjectInput = record({ title: z.string().trim().min(1).max(100).refine(s => !/[\p{Cc}\p{Cf}]/u.test(s)), idempotencyKey });
 export const createProjectOutput = record({ project });
-export const addProjectEntryInput = record({ kind, text: userText, idempotencyKey });
+const projectText = boundedUserText(8_000);
+export const addProjectEntryInput = record({ kind, text: projectText, idempotencyKey });
 export const projectMemoryCopyInput = addProjectEntryInput.extend({
   memoryId: uid, memoryRevision: uid,
   // Preserve the selected substring, including line endings and indentation.
   text: z.string().min(1).max(1200).refine(value => !!value.trim() && !/[\uD800-\uDFFF]/u.test(value)),
 });
-export const editProjectEntryInput = record({ text: userText, expectedVersion: positive, idempotencyKey });
+export const editProjectEntryInput = record({ text: projectText, expectedVersion: positive, idempotencyKey });
 export const removeProjectEntryInput = record({ expectedVersion: positive, idempotencyKey });
 export const projectWriteOutput = record({ entryId: uid, version: positive, revision: positive });
 export const inviteProjectMemberInput = record({ connectionId: uid, role: memberRole, idempotencyKey });
@@ -205,9 +206,16 @@ export async function getProjectHandoff(env: BrokerEnv, user: string, id: string
   if (cursor && row.revision !== cursor.atRevision) throw changed();
   const title = await decrypt(env.CONTENT_KEY, row.id, row.title_ciphertext);
   const rows = content!.results as (EntryRow & { project_revision: number })[];
-  const entries = await Promise.all(rows.map(e => decodeEntry(env, e)));
+  const decoded = await Promise.all(rows.map(e => decodeEntry(env, e)));
+  const entries: typeof decoded = [];
+  let remainingCharacters = 18_000;
+  for (const entry of decoded) {
+    if (entry.text.length > remainingCharacters) break;
+    entries.push(entry);
+    remainingCharacters -= entry.text.length;
+  }
   const omittedCount = (count!.results[0] as { n: number }).n - entries.length;
-  const nextCursor = omittedCount ? { beforeRevision: rows[rows.length-1]!.project_revision, atRevision: row.revision } : null;
+  const nextCursor = omittedCount ? { beforeRevision: rows[entries.length-1]!.project_revision, atRevision: row.revision } : null;
   await checkRevision(scope, row);
   return { projectId: id, title, role: access.channel === 'project-reader' ? 'viewer' as const : row.role,
     revision: row.revision, entries, omittedCount, nextCursor };
