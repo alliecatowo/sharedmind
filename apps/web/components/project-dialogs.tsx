@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { Copy, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -452,6 +453,9 @@ export function Handoff({ project, onClose }: { project: Project; onClose: () =>
       onClose={onClose}
       busy={busy}
     >
+      <p className="text-sm">
+        To use this project directly in a chat, <Link className="text-link" href="/setup/">connect your ChatGPT account</Link>.
+      </p>
       {resource.loading && <p role="status">Preparing handoff…</p>}
       {resource.error && <ErrorBox message={resource.error} />}
       {error && <ErrorBox message={error} />}

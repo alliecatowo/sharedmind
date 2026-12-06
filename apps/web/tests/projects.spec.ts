@@ -194,6 +194,7 @@ test("accept a viewer invitation and download only attributed project content", 
   await expect(page.getByRole("heading", { name: projectTitle })).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Add |Edit |Invite a connection)/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Prepare handoff" }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "connect your ChatGPT account" })).toHaveAttribute("href", "/setup/");
   const markdown = await page.getByLabel("Markdown preview").inputValue();
   expect(markdown).toContain("Revision 4");
   expect(markdown).toContain("Written by Ada Rowan (@ada)");

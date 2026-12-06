@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { installOrigin, installTarget } from "./fixtures/web-target";
 
 test("installation leads to two scoped event tasks and an honest connection test", async ({
   page,
@@ -38,6 +39,12 @@ test("installation leads to two scoped event tasks and an honest connection test
     return route.fulfill({ json: data[pathname] ?? {} });
   });
   await page.goto("/install/");
+  if (installTarget === "development") {
+    await page.goto("/setup/");
+    await page.getByRole("link", { name: "Open the connection guide" }).click();
+    await expect(page.getByText(installOrigin + "/mcp", { exact: true })).toBeVisible();
+    return;
+  }
   const guide = page.locator("#check");
   await expect(guide).toContainText("Incoming requests");
   await expect(guide).toContainText("Replies");
@@ -55,9 +62,13 @@ test("installation leads to two scoped event tasks and an honest connection test
   );
   await expect(page.locator("#chatgpt")).toContainText("choose an available sign-in method");
   const catalog = page.locator("#marketplace");
-  await expect(catalog).toContainText("codex plugin marketplace upgrade sharedmind-marketplace");
-  await expect(catalog.getByRole("link", { name: "connect a project key" })).toHaveAttribute("href", "#projects");
-  await expect(catalog.getByRole("link", { name: "connect your account in ChatGPT" })).toHaveAttribute("href", "#chatgpt");
+  if (installTarget === "production") {
+    await expect(catalog).toContainText("codex plugin marketplace upgrade sharedmind-marketplace");
+    await expect(catalog.getByRole("link", { name: "connect a project key" })).toHaveAttribute("href", "#projects");
+    await expect(catalog.getByRole("link", { name: "connect your account in ChatGPT" })).toHaveAttribute("href", "#chatgpt");
+  } else {
+    await expect(catalog).toHaveCount(0);
+  }
   await guide.getByRole("link", { name: "ChatGPT setup", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Connect your assistant",
@@ -66,6 +77,8 @@ test("installation leads to two scoped event tasks and an honest connection test
     .getByRole("button", { name: "Copy setup prompt", exact: true })
     .click();
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
+  await page.getByRole("button", { name: "Copy MCP endpoint" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(installOrigin + "/mcp");
   expect(prompt).toContain('"Incoming requests" for message.received');
   expect(prompt).toContain('"Replies" for response.received');
   expect(prompt).toContain("my own authenticated account");

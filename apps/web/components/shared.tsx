@@ -299,7 +299,12 @@ export function SignInRequired({ projects = false }: { projects?: boolean } = {}
           <Link href={withReturnPath("/login/", next)}>Sign in</Link>
         </Button>
       </div>
-      {projects && <Link className="text-link" href="/sample-project/">Try the sample project</Link>}
+      {projects && (
+        <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+          <Link className="text-link" href="/sample-project/">Try the sample project</Link>
+          <Link className="text-link" href="/install/#chatgpt">Set up SharedMind in ChatGPT</Link>
+        </div>
+      )}
     </div>
   );
 }

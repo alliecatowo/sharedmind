@@ -111,9 +111,14 @@ export function ProjectSample() {
     <>
       <div className="sample-mast">
         <span>Sample project</span>
-        <Link className="text-link" href="/projects/">
-          Open your projects <ArrowUpRight size={14} />
-        </Link>
+        <nav aria-label="Project setup" className="flex flex-wrap justify-end gap-x-5 gap-y-2">
+          <Link className="text-link" href="/install/#chatgpt">
+            Set up SharedMind in ChatGPT
+          </Link>
+          <Link className="text-link" href="/projects/">
+            Open your projects <ArrowUpRight size={14} />
+          </Link>
+        </nav>
       </div>
       <header className="sample-header">
         <div>

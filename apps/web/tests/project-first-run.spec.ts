@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { installOrigin, installTarget } from "./fixtures/web-target";
 
 test("signed-out project access keeps the deep link and offers the fictional sample", async ({ page }) => {
   await page.route("**/api/auth/session", (route) => route.fulfill({ json: { user: null } }));
@@ -16,8 +17,12 @@ test("signed-out project access keeps the deep link and offers the fictional sam
       path + "?next=" + encodeURIComponent(destination),
     );
   }
+  await expect(gate.getByRole("link", { name: "Set up SharedMind in ChatGPT" })).toHaveAttribute("href", "/install/#chatgpt");
   await gate.getByRole("link", { name: "Try the sample project" }).click();
   await expect(page.getByRole("heading", { name: "Tideway field guide" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Project setup" }).getByRole("link", { name: "Set up SharedMind in ChatGPT" }).click();
+  await expect(page).toHaveURL(/\/install\/#chatgpt$/);
+  await expect(page.getByText(installOrigin + "/mcp", { exact: true })).toBeVisible();
   await page.goto("/conversations/");
   await expect(page.getByRole("heading", { name: "Your connections are private." })).toBeVisible();
 });
@@ -65,11 +70,18 @@ test("the install guide directs Codex project readers to the project key before 
   page,
 }) => {
   await page.goto("/install/");
+  if (installTarget === "development") {
+    await expect(page.getByRole("heading", { name: "Local MCP connection" })).toBeVisible();
+    return;
+  }
   const nav = page.getByRole("navigation", { name: "Installation methods" });
   const links = await nav.getByRole("link").allTextContents();
-  expect(links.indexOf("Connect Codex or another agent to a project")).toBeLessThan(
-    links.indexOf("Managed marketplace"),
-  );
+  expect(links).toContain("Connect Codex or another agent to a project");
+  if (installTarget === "production") {
+    expect(links.indexOf("Connect Codex or another agent to a project")).toBeLessThan(links.indexOf("Managed marketplace"));
+  } else {
+    expect(links).not.toContain("Managed marketplace");
+  }
   await nav.getByRole("link", { name: "Connect Codex or another agent to a project" }).click();
   await expect(page).toHaveURL(/#projects$/);
   const section = page.locator("section#projects");

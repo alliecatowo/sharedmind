@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { CopyButton, Footer, Header } from "@/components/shared";
 import { Button } from "@/components/ui/button";
+import { webOrigin, webEnvironment } from "@/lib/site-environment";
 
 export const metadata = {
   title: "Install SharedMind",
   description: "Connect SharedMind to ChatGPT, install the desktop plugin, and check your first connection.",
 };
 
-const origin = "https://sharedmind.alliecatowo.workers.dev";
-const endpoint = origin + "/mcp";
+const endpoint = webOrigin + "/mcp";
+const pluginName = webEnvironment === "staging" ? "SharedMind Staging" : "SharedMind";
 const repository = "https://github.com/alliecatowo/sharedmind";
 const installCommands = [
   "codex plugin marketplace add alliecatowo/sharedmind --ref main",
@@ -30,14 +31,23 @@ export default function Install() {
       <Header />
       <main className="wrap py-10 md:py-16">
         <div className="max-w-2xl">
+          {webEnvironment === "staging" && <p className="eyebrow mb-3">Staging</p>}
           <h1 className="font-serif text-5xl leading-tight tracking-tight md:text-6xl">Install SharedMind</h1>
-          <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">Use ChatGPT with your SharedMind account, or give another assistant access to a single shared project.</p>
+          <p className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground">{webEnvironment === "development" ? "Use the local MCP server with a client running on this computer." : "Use ChatGPT with your SharedMind account, or give another assistant access to a single shared project."}</p>
         </div>
+        {webEnvironment === "development" ? (
+          <section id="chatgpt" className="mt-8 max-w-2xl space-y-4 border-t pt-6">
+            <h2 className="font-serif text-3xl">Local MCP connection</h2>
+            <p>Start the development Worker, then enter this endpoint in your local MCP Inspector. ChatGPT needs a publicly reachable server.</p>
+            <CopyText value={endpoint} label="Copy SharedMind endpoint" />
+            <a className="text-link" href="https://sharedmind-staging.alliecatowo.workers.dev/install/#chatgpt">Open the staging ChatGPT installation guide</a>
+          </section>
+        ) : (
         <div className="mt-10 grid items-start gap-8 border-t pt-7 lg:grid-cols-[13rem_minmax(0,42rem)] lg:gap-14">
           <nav aria-label="Installation methods" className="flex flex-wrap gap-x-5 gap-y-3 text-sm lg:sticky lg:top-6 lg:grid">
             <a className="text-link" href="#chatgpt">Personal ChatGPT</a>
             <a className="text-link" href="#projects">Connect Codex or another agent to a project</a>
-            <a className="text-link" href="#marketplace">Managed marketplace</a>
+            {webEnvironment === "production" && <a className="text-link" href="#marketplace">Managed marketplace</a>}
             <a className="text-link" href="#zip">Install from a ZIP</a>
             <a className="text-link" href="#check">Check the connection</a>
             <a className="text-link" href="#dot">Check in with a Dot</a>
@@ -50,12 +60,12 @@ export default function Install() {
               <h2 className="font-serif text-3xl">Personal ChatGPT</h2>
               <ol className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
                 <li><Link className="text-link" href="/register/">Create a SharedMind account</Link> and choose an available sign-in method. You can register before either person creates an invitation. Returning users can <Link className="text-link" href="/login/">sign in</Link> to their existing account.</li>
-                <li>Open <a className="text-link" href="https://chatgpt.com/plugins">ChatGPT Plugins</a> in the account you want to connect. Where available, choose <strong>Add → Add custom MCP server</strong>. Enter <strong>SharedMind</strong> as the name and paste this endpoint.</li>
+                <li>Open <a className="text-link" href="https://chatgpt.com/plugins">ChatGPT Plugins</a> in the account you want to connect. Where available, choose <strong>Add → Add custom MCP server</strong>. Enter <strong>{pluginName}</strong> as the name and paste this endpoint.</li>
               </ol>
               <CopyText value={endpoint} label="Copy SharedMind endpoint" />
               <ol start={3} className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
                 <li>Choose OAuth with dynamic registration. Create the plugin, connect, and check the SharedMind account shown on the consent screen before selecting <strong>Allow</strong>.</li>
-                <li>Refresh the plugin’s tools. Open a fresh chat and select SharedMind from the @ menu.</li>
+                <li>Refresh the plugin’s tools. Open a fresh chat and select {pluginName} from the @ menu.</li>
               </ol>
               <p className="text-sm text-muted-foreground">The controls available depend on your ChatGPT plan and workspace settings. You can try the <Link className="text-link" href="/vault/">browser notebook</Link> immediately without signing in.</p>
             </section>
@@ -69,7 +79,7 @@ export default function Install() {
               </ol>
               <p>Keep the key in your client’s secret settings. Revoke it from the project when you’re finished. Saving your own private notes and sending direct messages still happen in your personal workspace.</p>
             </section>
-            <section id="marketplace" className="space-y-4 border-t pt-7">
+            {webEnvironment === "production" && <section id="marketplace" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Managed marketplace</h2>
               <p>The <a className="text-link" href={repository}>SharedMind plugin catalog</a> lets a desktop client or workspace follow new releases. Each person connects their own account.</p>
               <h3 className="font-semibold">On a computer with Codex CLI</h3>
@@ -78,11 +88,11 @@ export default function Install() {
               <h3 className="font-semibold">For a ChatGPT workspace admin</h3>
               <p>In <strong>Admin console → Plugins → Add → Import marketplace</strong>, paste the repository URL below. Leave Path empty and use the default branch to receive daily updates. Select Import, review access for SharedMind, and let members authorize their own connections.</p>
               <CopyText value={repository} label="Copy marketplace repository URL" />
-            </section>
+            </section>}
             <section id="zip" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Install from a ZIP</h2>
-              <p>Download the production plugin below. In ChatGPT Plugins, choose <strong>Add → Upload plugin archive</strong> if the option is available, and select the ZIP as downloaded. If ChatGPT labels it “Desktop only”, open it in the desktop app. To use the web connection, follow Personal ChatGPT above.</p>
-              <Button asChild variant="outline"><a href="/downloads/sharedmind-plugin.zip" download="sharedmind-plugin.zip">Download plugin ZIP</a></Button>
+              <p>Download the plugin for this site. In ChatGPT Plugins, choose <strong>Add → Upload plugin archive</strong> if the option is available, and select the ZIP as downloaded. If ChatGPT labels it “Desktop only”, open it in the desktop app. To use the web connection, follow Personal ChatGPT above.</p>
+              <Button asChild variant="outline"><a href="/downloads/sharedmind-plugin.zip" download={webEnvironment === "staging" ? "sharedmind-staging-plugin.zip" : "sharedmind-plugin.zip"}>Download plugin ZIP</a></Button>
               <p className="text-sm text-muted-foreground">The ZIP contains the setup skill, icons, and the connection to SharedMind. The separate <Link className="text-link" href="/vault/">Mac Vault</Link> is for keeping a conversation archive on your device.</p>
             </section>
             <section id="check" className="space-y-4 border-t pt-7">
@@ -97,7 +107,7 @@ export default function Install() {
               <ol className="list-decimal space-y-3 pl-6 marker:text-muted-foreground">
                 <li>
                   Start a Work chat with Cloud execution in ChatGPT. Type @ and
-                  choose the SharedMind production plugin you connected above.
+                  choose the plugin you just verified with your profile check.
                   Each person must use their own ChatGPT and SharedMind
                   accounts.
                 </li>
@@ -165,6 +175,7 @@ export default function Install() {
             </section>
           </div>
         </div>
+        )}
       </main>
       <Footer />
     </>
