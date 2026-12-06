@@ -128,6 +128,11 @@ if __name__ == "__main__":
         # returned content in failure diagnostics.
         status = re.search(r"(?:HTTP | returned )(\d{3})\b", str(error))
         message = str(error) if isinstance(error, ProbeFailure) else type(error).__name__
+        if not isinstance(error, ProbeFailure):
+            import traceback
+            frames = traceback.extract_tb(error.__traceback__)
+            locations = [Path(frame.filename).name + ":" + str(frame.lineno) for frame in frames if frame.filename.endswith("staging.py")]
+            message += " at " + " > ".join(locations)
         if status:
             message += " (HTTP " + status[1] + ")"
         print("Project search staging check failed:", message, file=sys.stderr)

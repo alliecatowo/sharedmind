@@ -9,6 +9,8 @@ stay in memory. The two temporary sessions expire after fifteen minutes.
 from contextlib import contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
+from http.cookiejar import Cookie
+from urllib.parse import urlsplit
 import json
 from pathlib import Path
 import re
@@ -51,7 +53,12 @@ class Principal:
 
     def client(self):
         client = Client()
-        client.http.addheaders = [("Cookie", "__Host-sharedmind=" + self.cookie)]
+        client.cookies.set_cookie(Cookie(
+            version=0, name="__Host-sharedmind", value=self.cookie, port=None, port_specified=False,
+            domain=urlsplit(SITE).hostname, domain_specified=False, domain_initial_dot=False,
+            path="/", path_specified=True, secure=True, expires=None, discard=True,
+            comment=None, comment_url=None, rest={"HttpOnly": None}, rfc2109=False,
+        ))
         return client
 
     def insert(self):
