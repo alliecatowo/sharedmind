@@ -8,6 +8,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { BrokerError, parse, uid } from '../broker/contracts';
+import { activityInput, activityOutput, readProjectChanges } from '../broker/project-activity';
 import { contextSearchInput, contextSearchOutput, searchProjectEntries } from '../broker/context-search';
 import { date, type BrokerEnv } from '../broker/db';
 import {
@@ -169,6 +170,7 @@ export async function projectMcp(request: Request, env: Env) {
 
 function projectReaderServer(env: Env, reader: ReaderIdentity) {
   const tool = 'get_project_context';
+  const since = activityInput.pick({ afterRevision: true });
   const input = z.strictObject({ cursor: projectCursor.optional() });
   const access = { channel: 'project-reader' as const, readerId: reader.id };
   const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -199,6 +201,13 @@ function projectReaderServer(env: Env, reader: ReaderIdentity) {
         outputSchema: z.toJSONSchema(contextSearchOutput) as { type: 'object' },
         annotations,
       },
+      {
+        name: 'get_project_changes', title: 'Check what changed in this project',
+        description: 'Read entry additions, edits and withdrawals since a handoff revision in this project. Follow current entry links for live wording.',
+        inputSchema: z.toJSONSchema(since) as { type: 'object' },
+        outputSchema: z.toJSONSchema(activityOutput) as { type: 'object' },
+        annotations,
+      },
     ],
   }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
@@ -215,6 +224,11 @@ function projectReaderServer(env: Env, reader: ReaderIdentity) {
         const args = contextSearchInput.safeParse(params.arguments);
         if (!args.success) throw new McpError(-32602, 'Supply a search query and an optional result limit.');
         context = await searchProjectEntries(env, reader.sponsor_user_id, reader.project_id, args.data, access);
+        revision = context.projectRevision;
+      } else if (params.name === 'get_project_changes') {
+        const args = since.safeParse(params.arguments);
+        if (!args.success) throw new McpError(-32602, 'Supply the previous revision of this project.');
+        context = await readProjectChanges(env, reader.sponsor_user_id, reader.project_id, args.data.afterRevision, access);
         revision = context.projectRevision;
       } else {
         throw new McpError(-32602, 'Unknown project reader tool.');

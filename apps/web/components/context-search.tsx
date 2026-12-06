@@ -13,7 +13,7 @@ type Match = {
   authorHandle: string | null; version: number | string;
 };
 type SearchResults = {
-  results: Match[]; method: "hybrid" | "keyword"; semanticCount: number; searchedCount: number;
+  results: Match[]; method: "hybrid" | "keyword"; semanticCount: number; searchedCount: number; partialSemanticCount?: number;
 };
 
 export function ContextSearch({ endpoint, scope, onSelect }: {
@@ -58,8 +58,8 @@ function SearchDialog({ endpoint, scope, label, onSelect, onClose }: {
       {busy && "Searching…"}
       {response && (response.results.length
         ? (response.method === "hybrid" ? "Ranked by meaning and wording" : "Ranked by wording") +
-          (response.method === "hybrid" && response.semanticCount < response.searchedCount
-            ? " · some entries use wording only" : "")
+          (response.method === "hybrid" && (response.semanticCount < response.searchedCount || (response.partialSemanticCount ?? 0) > 0)
+            ? " · some passages use wording only" : "")
         : "No matching entries. Try another phrase.")}
     </div>
     {error && <p role="alert">{error}</p>}

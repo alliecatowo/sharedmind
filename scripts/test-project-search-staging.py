@@ -108,7 +108,7 @@ def verify(owner, guest, cleanup):
     params = {"name": "search_project_entries", "arguments": {"query": QUERY, "limit": 2}}
     ranked_search(lambda: project_rpc(native, key, "tools/call", params)["result"]["structuredContent"], expected, preview["revision"])
     scope = project_rpc(native, key, "tools/list")["result"]["tools"]
-    check({t["name"] for t in scope} == {"search_project_entries", "get_project_context"}, "Project reader exposed account tools")
+    check({t["name"] for t in scope} == {"search_project_entries", "get_project_context", "get_project_changes"}, "Project reader exposed account tools")
     print("Account and dedicated reader each ranked the decision first using two semantic candidates. Citation, version, and author matched.", flush=True)
 
     call(owner, "/api/connections/" + connection["id"] + "/revoke", {})

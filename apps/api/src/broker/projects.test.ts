@@ -211,7 +211,10 @@ it('issues isolated read-only credentials, fences membership and rejects cross-p
     return projectMcp(new Request(env.ORIGIN+'/project-mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream',Authorization:'Bearer '+bearer},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),env);
   }
   const tools = await (await rpc(secret,'tools/list',{})).json() as {result:{tools:{name:string}[]}};
-  expect(tools.result.tools.map(t=>t.name)).toEqual(['get_project_context', 'search_project_entries']);
+  expect(tools.result.tools.map(t=>t.name)).toEqual(['get_project_context', 'search_project_entries', 'get_project_changes']);
+  const catchUp = {name:'get_project_changes',arguments:{afterRevision:1}};
+  expect(await (await rpc(secret,'tools/call',catchUp)).text()).toContain('historyStartsAt');
+  expect(await (await rpc(secret,'tools/call',{...catchUp,arguments:{afterRevision:1,projectId:id}})).text()).toContain('Supply the previous revision');
   const read = {name:'get_project_context',arguments:{}};
   const result = await (await rpc(secret,'tools/call',read)).json() as {result:{structuredContent:{projectId:string;role:string;entries:{text:string}[]}}};
   expect(result.result.structuredContent).toMatchObject({projectId:id,role:'viewer',entries:[{text:add.text}]});

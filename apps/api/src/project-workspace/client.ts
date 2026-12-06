@@ -475,7 +475,9 @@ function start() {
       if (data.projectRevision !== project.revision) { unavailable(); return; }
       searchResults = data.results;
       drawEntries();
-      message(data.method === "keyword" ? "Matched project wording." : "Matched project wording and meaning.");
+      message(data.method === "keyword" ? "Matched project wording."
+        : data.partialSemanticCount || data.semanticCount < data.searchedCount
+          ? "Matched wording and meaning. Some passages were searched by wording only." : "Matched project wording and meaning.");
     } catch { if (current === viewSequence) unavailable(); }
   };
   el("search").onclick = search;

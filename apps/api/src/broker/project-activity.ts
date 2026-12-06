@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { BrokerError, instant, uid } from './contracts';
 import { date, requireRecord, type BrokerEnv } from './db';
 import type { MemoryReadAccess } from './memory-access';
-import { projectScope } from './projects';
+import { projectReadScope, type ProjectReader } from './projects';
 import { projectUrl } from './project-url';
 
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -20,8 +20,8 @@ type Row = {
   revision: number; entry_id: string; entry_version: number; action: z.infer<typeof action>; kind: z.infer<typeof kind>;
   handle: string | null; changed_at: number; available: number;
 };
-export async function readProjectChanges(env: BrokerEnv, user: string, id: string, after: number, access: MemoryReadAccess) {
-  const scope = projectScope(env, user, access, id);
+export async function readProjectChanges(env: BrokerEnv, user: string, id: string, after: number, access: MemoryReadAccess | ProjectReader) {
+  const scope = projectReadScope(env, user, id, access);
   const [identity, result] = await env.DB.batch([
     scope.query('SELECT revision,activity_start_revision FROM permitted'),
     scope.query(`SELECT a.revision,a.entry_id,a.entry_version,a.action,a.kind,g.handle,a.changed_at,e.id IS NOT NULL AS available

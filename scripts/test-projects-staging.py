@@ -104,7 +104,7 @@ def verify(owner, peer):
             "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "sharedmind-project-smoke", "version": "1"},
         })["result"]
         catalog = project_rpc(native, key["secret"], "tools/list")["result"]["tools"]
-        check([t["name"] for t in catalog] == ["get_project_context", "search_project_entries"], "Unexpected project-reader tools")
+        check([t["name"] for t in catalog] == ["get_project_context", "search_project_entries", "get_project_changes"], "Unexpected project-reader tools")
         check(all(tool["annotations"]["readOnlyHint"] for tool in catalog), "Reader tool lacks read-only annotation")
         result = project_rpc(native, key["secret"], "tools/call", {"name": "get_project_context", "arguments": {}})["result"]
         handoff = result["structuredContent"]

@@ -15,7 +15,7 @@ A design partner for the first version is a two-person studio. One person works 
 | Owner, Dot | Ask “Check my SharedMind work brief. What changed in Tideway since revision R?” Substitute the actual earlier revision. | The brief identifies the project. The change tool identifies the edit. The assistant can follow the source to get Friday. |
 | Owner, project | Remove the editor. Have the editor query the project again. | The server checks membership on the next read. A previously downloaded copy can persist. |
 
-A single-person presenter can give another compatible agent a short-lived, read-only key for this project. Keep the key off screen. The agent can search for the decision and read its handoff. Two distinct accounts are needed to demonstrate editor attribution and membership revocation. The public sample works immediately and keeps changes in the browser tab. [Install guide](https://sharedmind.alliecatowo.workers.dev/install/)
+A single-person presenter can give another compatible agent a short-lived, read-only key for this project. Keep the key off screen. The agent can search for the decision, read its handoff and check changes after a known revision. Two distinct accounts are needed to demonstrate editor attribution and membership revocation. The public sample works immediately and keeps changes in the browser tab. [Install guide](https://sharedmind.alliecatowo.workers.dev/install/)
 
 ## Rebuild it in this order
 
