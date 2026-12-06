@@ -161,7 +161,7 @@ async function semanticScores(
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text: inputs }),
       signal: AbortSignal.timeout(18000),
-      redirect: 'error',
+      redirect: 'manual',
     });
     const response = await env.SEARCH_EMBEDDINGS.getByName('context-search').fetch(request);
     if (!response.ok) return empty();
