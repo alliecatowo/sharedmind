@@ -75,7 +75,10 @@ def build(stage):
         data = path.read_bytes()
         if path.suffix == ".json":
             data = data.decode().replace(origins["production"], origins[stage]).encode()
-            json.loads(data)
+            manifest = json.loads(data)
+            if relative == "plugin.json" and stage == "staging":
+                manifest["extensions"]["com.openai"]["interface"]["displayName"] = "SharedMind Staging"
+                data = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()
         files[relative] = data
     missing = package_files - files.keys()
     if missing:

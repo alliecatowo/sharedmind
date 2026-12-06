@@ -21,6 +21,9 @@ if target == "development":
 else:
     with ZipFile(binary) as archive:
         package = json.loads(archive.read("plugin.json"))
+        name = package["extensions"]["com.openai"]["interface"]["displayName"]
+        if name != ("SharedMind Staging" if target == "staging" else "SharedMind"):
+            raise SystemExit("The install package has the wrong display name for this environment.")
         server = json.loads(archive.read("mcp.json"))["mcpServers"]["sharedmind"]
         auth = server["extensions"]["com.openai"]["auth"]
         expected = (origin, origin + "/mcp", origin + "/authorize", origin + "/oauth/token", origin + "/oauth/register")
