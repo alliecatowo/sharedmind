@@ -18,7 +18,7 @@ const directory = { view: 'directory', writeScope: true, projects: [{ id: projec
 type Call = { name: string; arguments: Record<string, unknown> };
 type Result = { structuredContent: object; _meta?: object } | { isError: true };
 
-async function hostWorkspace(page: Page, initial: object, call: (params: Call) => Result, serverTools = true, hostContext: object = {}) {
+async function hostWorkspace(page: Page, initial: object, call: (params: Call) => Result | Promise<Result>, serverTools = true, hostContext: object = {}) {
   const messages: { text: string; options: object }[] = [];
   await page.exposeFunction('workspaceHostCall', call);
   await page.exposeFunction('workspaceHostMessage', (text: string, options: object) => { messages.push({ text, options }); return {}; });
@@ -227,4 +227,28 @@ test('the narrow dark workspace preserves entry text, readable content and keybo
   expect(await card.locator('html').evaluate(el => el.scrollWidth <= window.innerWidth)).toBe(true);
   const audit = await new AxeBuilder({ page }).analyze();
   expect(audit.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+});
+
+test('cold project search can finish after 18 seconds while ordinary reads keep their deadline', async ({ page }) => {
+  await page.clock.install();
+  const data = { view: 'project', writeScope: false, project, url };
+  let finish: ((value: Result) => void) | undefined;
+  let currentTool = '';
+  const { card } = await hostWorkspace(page, data, async params => {
+    currentTool = params.name;
+    return new Promise<Result>(resolve => { finish = resolve; });
+  });
+  await card.getByRole('button', { name: 'Search project' }).click();
+  await card.getByRole('searchbox').fill('paper');
+  await card.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => currentTool).toBe('search_project_entries');
+  await page.clock.fastForward(19000);
+  finish!({ structuredContent: { results: [], projectRevision: project.revision, method: 'keyword' } });
+  await expect(card.getByRole('status')).toHaveText('Matched project wording.');
+  await card.getByRole('button', { name: 'Refresh' }).click();
+  await expect.poll(() => currentTool).toBe('get_project_context');
+  await page.clock.fastForward(12500);
+  await expect(card.getByRole('status')).toContainText('This view is unavailable');
+  finish!({ structuredContent: project });
+  await expect(card.locator('article')).toHaveCount(0);
 });

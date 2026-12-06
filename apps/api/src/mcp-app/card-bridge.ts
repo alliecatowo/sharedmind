@@ -15,8 +15,10 @@ export function buildCardBridge(workspace = false) {
   function request(method, params) {
     if (!bridge) return Promise.reject(new Error("Bridge unavailable"));
     const id = nextId++;
+    // A cold semantic-search worker can take 18s to return its keyword fallback.
+    const timeout = method === "tools/call" && params.name === "search_project_entries" ? 23000 : 12000;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { requests.delete(id); reject(new Error("Timed out")); }, 12000);
+      const timer = setTimeout(() => { requests.delete(id); reject(new Error("Timed out")); }, timeout);
       requests.set(id, { resolve, reject, timer });
       post({ id, method, params });
     });

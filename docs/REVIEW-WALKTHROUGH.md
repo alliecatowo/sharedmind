@@ -1,6 +1,16 @@
 # Reviewer walkthrough provenance
 
-The intended public URL is `https://sharedmind.alliecatowo.workers.dev/review/walkthrough/`. It is a static page with a locally hosted MP4 with a WebM fallback, English captions, a full text transcript, two native stills, and sanitized test receipts. This document and the assets are prepared for review; committing them does not publish them.
+The [reviewer walkthrough](https://sharedmind.alliecatowo.workers.dev/review/walkthrough/) opens with three captures of a project decision and links to a public interactive sample. A captioned messaging recording, transcript, two native ChatGPT stills and test receipts follow.
+
+## Project workspace stills
+
+The first three images show the actual `open_project_workspace` card from the 0.7 release candidate at `35cf9dd`. Chromium rendered the registered HTML resource inside an `allow-scripts` sandbox using its MCP Apps bridge. Each call reached the local OAuth-protected MCP worker with separate fictional editor and owner grants and an in-memory SQLite binding. The images are cropped, lossless WebP captures.
+
+- **Search.** At revision 3, Ellis searched for “footbridge.” Keyword retrieval returned Maya’s version 1 route decision with its source link.
+- **Review.** Ellis prepared the decision “Print the guide on waterproof paper.” The card displayed the project, owner, audience and exact wording.
+- **Publication.** Clicking Add to project reached the private publish tool. It returned revision 4. A fresh read as the owner returned both entries with the original authors and complete wording.
+
+The public Tideway sample uses the same fictional setting. It opens independently of the MCP fixture. For the project card regression flows, use the OAuth-backed project handoff test and the desktop/mobile cases in `apps/web/tests/mcp-project-workspace.spec.ts`.
 
 ## Recording
 
