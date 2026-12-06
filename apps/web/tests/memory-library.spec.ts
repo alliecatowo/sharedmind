@@ -338,3 +338,23 @@ test("access history shows UTC receipts and revokes an exchange attachment from 
   await dialog.getByRole("button", { name: "Access history and exchange attachments" }).click();
   await expect(dialog.getByRole("heading", { name: "Access history", exact: true })).toBeVisible();
 });
+
+test("a personal search citation opens its note after the library loads", async ({ page }) => {
+  const memory = { id: memoryId, title, text: initialText, source: { kind: "manual" }, createdAt,
+    updatedAt: createdAt, expiresAt, revision: "r1", sharedConnectionIds: [], assistantAccess: true };
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const fixtures: Record<string, object> = {
+      "/api/auth/session": { user: { id: "owner", username: "owner" } },
+      "/api/profile": { profile: { userId: "owner", agentId: "owner-agent", handle: "owner", displayName: "Owner", retentionDays: 30 } },
+      "/api/memories": { memories: [memory] },
+      [ownerPath]: { memory }, "/api/memory-banks": { banks: [] }, "/api/connections": { connections: [] },
+    };
+    return route.fulfill({ json: fixtures[path] ?? {} });
+  });
+  await page.goto("/memories/#memory-" + memoryId);
+  await expect(page.getByRole("dialog")).toContainText(initialText);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/#memory-/);
+});
