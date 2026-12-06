@@ -211,12 +211,17 @@ it('issues isolated read-only credentials, fences membership and rejects cross-p
     return projectMcp(new Request(env.ORIGIN+'/project-mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream',Authorization:'Bearer '+bearer},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),env);
   }
   const tools = await (await rpc(secret,'tools/list',{})).json() as {result:{tools:{name:string}[]}};
-  expect(tools.result.tools.map(t=>t.name)).toEqual(['get_project_context']);
+  expect(tools.result.tools.map(t=>t.name)).toEqual(['get_project_context', 'search_project_entries']);
   const read = {name:'get_project_context',arguments:{}};
   const result = await (await rpc(secret,'tools/call',read)).json() as {result:{structuredContent:{projectId:string;role:string;entries:{text:string}[]}}};
   expect(result.result.structuredContent).toMatchObject({projectId:id,role:'viewer',entries:[{text:add.text}]});
   expect(await (await req('alice','GET',readers)).json()).toMatchObject({readers:[{id:readerId,lastReadRevision:expect.any(Number),lastReadAt:expect.any(String)}]});
   expect(await (await rpc(secret,'tools/call',{name:'get_my_memories',arguments:{}})).text()).toContain('Unknown project reader tool');
+  const search = {name:'search_project_entries',arguments:{query:'south exit'}};
+  const found = await (await rpc(secret,'tools/call',search)).json();
+  expect(found).toMatchObject({result:{structuredContent:{results:[{text:add.text,authorHandle:'alice'}],method:'keyword'}}});
+  expect(await (await rpc(secret,'tools/call',{name:'search_my_memories',arguments:{query:'private'}})).text()).toContain('Unknown project reader tool');
+  expect(await (await rpc(secret,'tools/call',{...search,arguments:{query:'search',projectId:id}})).text()).toContain('Supply a search query');
   const other = await createProject(env,'alice',{title:'Another private space',idempotencyKey:'other-project-space'},web('alice'));
   expect(await (await rpc(secret,'tools/call',{name:'get_project_context',arguments:{projectId:other.project.id}})).text()).toContain('Supply only the cursor');
   expect((await req('casey','DELETE',readers+'/'+readerId)).status).toBe(404);

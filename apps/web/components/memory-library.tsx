@@ -259,6 +259,7 @@ function LibraryContents() {
                   <div className="workspace-register">
                     {filtered.map((m) => (
                       <button
+                        id={"memory-" + m.id}
                         type="button"
                         key={m.id}
                         className="vault-row workspace-memory-row"

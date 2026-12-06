@@ -72,7 +72,7 @@ export function projectScope(env: BrokerEnv, user: string, access: Access, proje
   return scopedActor(env, user, projectId, reader.sql, reader.bindings);
 }
 
-type ProjectReader = { channel: 'project-reader'; readerId: string };
+export type ProjectReader = { channel: 'project-reader'; readerId: string };
 // Project-link members joined this project directly. A connection invitation
 // remains tied to the exact active relationship on which it was accepted.
 const liveMembership = `(m.connection_id IS NULL OR (k.state='active' AND
@@ -189,12 +189,16 @@ export async function readProject(env: BrokerEnv, user: string, id: string, acce
   return { project: item, entries, members };
 }
 
-export async function getProjectHandoff(env: BrokerEnv, user: string, id: string, access: Access | ProjectReader,
-  cursor?: z.infer<typeof projectCursor>) {
-  const scope = access.channel === 'project-reader'
+export function projectReadScope(env: BrokerEnv, user: string, id: string, access: Access | ProjectReader) {
+  return access.channel === 'project-reader'
     ? scopedActor(env, user, id, `FROM project_readers WHERE id=? AND sponsor_user_id=? AND project_id=?
       AND revoked_at IS NULL AND expires_at>unixepoch()`, [access.readerId, user, id])
     : projectScope(env, user, access, id);
+}
+
+export async function getProjectHandoff(env: BrokerEnv, user: string, id: string, access: Access | ProjectReader,
+  cursor?: z.infer<typeof projectCursor>) {
+  const scope = projectReadScope(env, user, id, access);
   const range = cursor ? 'WHERE e.project_revision<?' : '';
   const args = cursor ? [cursor.beforeRevision] : [];
   const [info, content, count] = await env.DB.batch([

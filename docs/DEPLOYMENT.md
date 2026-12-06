@@ -42,7 +42,7 @@ The release workflow uses the encrypted Actions secret `CLOUDFLARE_API_TOKEN`. I
 
 ## Startup grant
 
-Workers Paid is active on the account pinned in Wrangler. The account-specific award confirmation applies a 100% discount to the monthly Workers Paid base fee. Eligible metered usage, including the callback Containers, draws against the startup grant after included allowances. The dashboard showed $10,000 remaining on December 1, 2026, expiring November 19, 2027. The grant is account-wide. Cloudflare settles the actual charges and credits on its invoice. The deployed stack uses no Workers AI inference, R2 or PlanetScale. Each environment caps callback transport at one lite Container. Semantic search runs a separate private Container with a bundled CPU model.
+Workers Paid is active on the account pinned in Wrangler. The account-specific award confirmation applies a 100% discount to the monthly Workers Paid base fee. Eligible metered usage, including the callback Containers, draws against the startup grant after included allowances. The dashboard showed $10,000 remaining on December 1, 2026, expiring November 19, 2027. The grant is account-wide. Cloudflare settles the actual charges and credits on its invoice. Search runs a local embedding model in a separate Cloudflare Container. Each environment caps callback transport at one lite Container.
 
 ## Synthetic reviewer and transport checks
 
@@ -57,3 +57,11 @@ The separate test Worker at sharedmind-protocol-receiver-staging.alliecatowo.wor
 ## Operations and privacy
 
 Check /health and the two discovery documents after deployments. Use the staging Diagnostics view to distinguish a successful callback handshake from a webhook receipt and an agent response. The cron recovers missed enqueue attempts, expires old grants/challenges and removes data past its retention date. Store only redacted incident IDs or timestamps in issue reports. Support form tickets are encrypted in D1; the sender receives a reference. For a request involving disclosed content, account deletion removes SharedMind’s live records, while copies already delivered to ChatGPT may remain under the recipients’ accounts.
+
+### Project and memory retrieval
+
+Apply migration `0026_search_vectors.sql` before deploying the API. Staging and production each bind one basic Cloudflare Container as `SEARCH_EMBEDDINGS`. Its image includes pinned, checksum-verified BGE small English weights. The container has internet egress disabled, receives only the query and authorized text, and idles after two minutes. Each search can embed one query and up to eight source passages in one request. A per-account limiter on inference allows 15 searches per minute per Cloudflare location. Missing, throttled or failed inference leaves whole-document keyword search available. [Container instance sizes](https://developers.cloudflare.com/containers/platform/limits/). [BGE model](https://huggingface.co/BAAI/bge-small-en-v1.5).
+
+The API searches up to 100 entries inside the selected project, or up to 200 unexpired notes the owner explicitly enabled for their assistant. Every result carries an ID, version, excerpt and link. The response reports the number searched and the number covered by semantic ranking. Long entries index their beginning, end and middle first. The optional `partialSemanticCount` reports how many sources still have unindexed passages. Additional searches fill them within each request's budget. Search vectors are encrypted on the source row and invalidated on edit or loss of the memory’s assistant grant. Queries are never stored by the search service.
+
+Run `python3 scripts/test-projects-staging.py` with the existing staging probe setup to verify the scoped reader, citations, and revocation. Its output includes the active search method and semantic candidate count. With the embedding container healthy, a populated staging fixture should report `hybrid` with one semantic source. The model is optimized for English.

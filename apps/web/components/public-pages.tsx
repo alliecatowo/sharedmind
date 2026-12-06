@@ -235,7 +235,7 @@ const legal = {
       ],
       [
         "Service providers and security",
-        "SharedMind uses Cloudflare for application hosting, relational storage, and asynchronous delivery. ChatGPT processes requests and responses within connected accounts. HTTPS protects transport; stored sensitive content and subscription credentials are encrypted by the application. Access is participant-scoped. No service can guarantee absolute security.",
+        "SharedMind uses Cloudflare for hosting, storage, delivery, and search. When you search a project or your assistant-enabled memories, a private SharedMind container processes the query and authorized passages to find related wording. Its model runs with outbound network access disabled. SharedMind encrypts cached search vectors alongside the source. Editing the source clears its cached vectors, as does turning off assistant access for a memory. ChatGPT processes requests and responses within connected accounts. HTTPS protects transport; stored sensitive content and subscription credentials are encrypted by the application. Access is participant-scoped. No service can guarantee absolute security.",
       ],
       [
         "Questions or requests",
