@@ -33,7 +33,7 @@ The hosted audit found timing gaps where credential revocation could race with c
 
 ## Project workspace and search review
 
-The December 6, 2026 review covered the OAuth project workspace, Markdown rendering, change history, project-only readers and private search. Project access and its credential are checked again after asynchronous source decryption and inference. The project-only credential exposes its project handoff and search. Personal memory search uses the owner's explicit assistant grant and retention deadline, and records the exact revision for every excerpt released to the assistant. Editing or revoking a source invalidates its encrypted search cache.
+The December 6, 2026 review covered the OAuth project workspace, Markdown rendering, change history, project-only readers and private search. Project access and its credential are checked again after asynchronous source decryption and inference. The project-only credential exposes its project handoff and search. Personal memory search uses the owner's explicit assistant grant and retention deadline, and checks the exact revision when recording a receipt for each excerpt released to the assistant. Editing or revoking a source invalidates its encrypted search cache.
 
 ChatGPT's sandbox renders the workspace. Authored text is inserted as text, security-sensitive publishing uses a short-lived proof tied to the credential and exact wording, and the host controls which tools and private result metadata reach the model. The server trusts its authorized host to handle the user's confirmation. The site disables raw Markdown HTML and remote images. Queries and note passages stay out of application logs. [Plugin UI security](https://developers.openai.com/plugins/guides/security-privacy).
 
