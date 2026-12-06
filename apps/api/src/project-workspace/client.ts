@@ -1,5 +1,8 @@
+import { searchFallbackMessages } from "../../../../shared/search-feedback";
+
 // Embedded in the sandboxed resource. All data and mutations travel over the host bridge.
 export const workspaceClient = String.raw`
+const fallbackMessages = ${JSON.stringify(searchFallbackMessages)};
 const el = id => document.getElementById(id);
 const labels = { brief: "Brief", decision: "Decision", task: "Task", note: "Note" };
 const plural = { all: "Entries", brief: "Brief", decision: "Decisions", task: "Tasks", note: "Notes" };
@@ -55,6 +58,7 @@ function reset() {
   searchResults = null;
   selectedKind = "all";
   el("query").value = "";
+  el("search").textContent = "Search";
   el("entries").replaceChildren();
   el("projectsList").replaceChildren();
   el("detail").textContent = "";
@@ -466,7 +470,8 @@ function start() {
   const search = async event => {
     event.preventDefault();
     const query = el("query").value.trim();
-    if (!query || !project) return;
+    if (!query || !project || el("search").disabled) return;
+    el("search").disabled = true;
     const current = ++viewSequence;
     message("Searching this project…");
     try {
@@ -475,11 +480,15 @@ function start() {
       if (data.projectRevision !== project.revision) { unavailable(); return; }
       searchResults = data.results;
       drawEntries();
-      message(data.method === "keyword" ? "Matched project wording."
+      el("search").textContent = ["timed_out", "temporarily_unavailable"].includes(data.semanticFallback) ? "Retry search" : "Search";
+      const fallback = Object.hasOwn(fallbackMessages, data.semanticFallback) ? fallbackMessages[data.semanticFallback] : "";
+      message(data.method === "keyword" ? "Searched project wording." + (fallback ? " " + fallback : "")
         : data.partialSemanticCount || data.semanticCount < data.searchedCount
           ? "Matched wording and meaning. Some passages were searched by wording only." : "Matched project wording and meaning.");
     } catch { if (current === viewSequence) unavailable(); }
+    finally { el("search").disabled = false; }
   };
+  el("query").oninput = () => { el("search").textContent = "Search"; };
   el("search").onclick = search;
   el("query").onkeydown = event => { if (event.key === "Enter") search(event); };
   bindDirectory();

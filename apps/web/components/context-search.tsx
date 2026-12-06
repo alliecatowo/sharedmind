@@ -7,13 +7,14 @@ import { Input } from "@/components/ui/input";
 import { ProjectDialog } from "@/components/project-dialogs";
 import { errorText } from "@/components/shared";
 import { api } from "@/lib/api";
+import { searchFallbackMessages } from "../../../shared/search-feedback";
 
 type Match = {
   id: string; title: string; text: string; kind: string;
   authorHandle: string | null; version: number | string;
 };
 type SearchResults = {
-  results: Match[]; method: "hybrid" | "keyword"; semanticCount: number; searchedCount: number; partialSemanticCount?: number;
+  results: Match[]; method: "hybrid" | "keyword"; semanticCount: number; searchedCount: number; partialSemanticCount?: number; semanticFallback?: keyof typeof searchFallbackMessages;
 };
 
 export function ContextSearch({ endpoint, scope, onSelect }: {
@@ -36,6 +37,8 @@ function SearchDialog({ endpoint, scope, label, onSelect, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [response, setResponse] = useState<SearchResults | null>(null);
+  const fallback = response?.semanticFallback;
+  const retry = fallback === "timed_out" || fallback === "temporarily_unavailable";
   async function search(e: FormEvent) {
     e.preventDefault();
     if (busy || !query.trim()) return;
@@ -52,7 +55,7 @@ function SearchDialog({ endpoint, scope, label, onSelect, onClose }: {
     <form onSubmit={search} className="flex gap-2">
       <Input autoFocus aria-label="Search wording" placeholder={scope === "project" ? "What did we decide about…" : "What do I remember about…"}
         value={query} maxLength={240} disabled={busy} onChange={e => { setQuery(e.target.value); setResponse(null); setError(""); }} />
-      <Button type="submit" disabled={busy || !query.trim()}>Search</Button>
+      <Button type="submit" disabled={busy || !query.trim()}>{retry ? "Retry search" : "Search"}</Button>
     </form>
     <div role="status" className="text-sm text-muted-foreground">
       {busy && "Searching…"}
@@ -60,7 +63,8 @@ function SearchDialog({ endpoint, scope, label, onSelect, onClose }: {
         ? (response.method === "hybrid" ? "Ranked by meaning and wording" : "Ranked by wording") +
           (response.method === "hybrid" && (response.semanticCount < response.searchedCount || (response.partialSemanticCount ?? 0) > 0)
             ? " · some passages use wording only" : "")
-        : "No matching entries. Try another phrase.")}
+        : fallback ? "No wording matches." : "No matching entries. Try another phrase.")}
+      {fallback && <p>{searchFallbackMessages[fallback]}</p>}
     </div>
     {error && <p role="alert">{error}</p>}
     {response && response.results.length > 0 && <ul className="max-h-[45dvh] overflow-y-auto divide-y">

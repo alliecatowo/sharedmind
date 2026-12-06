@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 
 const target = process.argv[2] ?? "staging";
-const origins = {
-  development: "http://localhost:8787",
-  staging: "https://sharedmind-staging.alliecatowo.workers.dev",
-  production: "https://sharedmind.alliecatowo.workers.dev",
-};
-const origin = origins[target];
-assert.ok(origin, "Unknown environment");
+assert.ok(["development", "staging", "production"].includes(target), "Unknown environment");
+const worker = JSON.parse(await readFile(new URL("../apps/api/wrangler.json", import.meta.url), "utf8"));
+const origin = (target === "development" ? worker : worker.env[target]).vars.ORIGIN;
 const receiptPath = process.argv[3];
 let expectedVersion;
 if (receiptPath) {
-  const { readFile } = await import("node:fs/promises");
   const rows = (await readFile(receiptPath, "utf8")).trim().split("\n").map(line => JSON.parse(line));
   const record = rows.findLast(row => row.type === "deploy" && row.wrangler_environment === target);
   assert.ok(record?.version_id, "Wrangler did not record a deployment for this environment");
@@ -48,6 +45,13 @@ assert.equal(resource.resource, origin + "/mcp");
 const denied = await verifiedFetch(origin + "/mcp", { method: "POST" });
 assert.equal(denied.status, 401);
 assert.match(denied.headers.get("www-authenticate") ?? "", /resource_metadata/);
+if (target !== "development") {
+  const zip = await verifiedFetch(origin + "/downloads/sharedmind-plugin.zip");
+  assert.equal(zip.status, 200);
+  const packaged = await readFile(new URL("../artifacts/sharedmind-" + target + ".zip", import.meta.url));
+  const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+  assert.equal(digest(Buffer.from(await zip.arrayBuffer())), digest(packaged), "The deployed plugin ZIP has the wrong release or target.");
+}
 const home = await verifiedFetch(origin);
 assert.equal(home.status, 200);
 assert.match(await home.text(), /SharedMind/);

@@ -244,11 +244,32 @@ test('cold project search can finish after 18 seconds while ordinary reads keep 
   await expect.poll(() => currentTool).toBe('search_project_entries');
   await page.clock.fastForward(19000);
   finish!({ structuredContent: { results: [], projectRevision: project.revision, method: 'keyword' } });
-  await expect(card.getByRole('status')).toHaveText('Matched project wording.');
+  await expect(card.getByRole('status')).toHaveText('Searched project wording.');
   await card.getByRole('button', { name: 'Refresh' }).click();
   await expect.poll(() => currentTool).toBe('get_project_context');
   await page.clock.fastForward(12500);
   await expect(card.getByRole('status')).toContainText('This view is unavailable');
   finish!({ structuredContent: project });
   await expect(card.locator('article')).toHaveCount(0);
+});
+
+test('a temporary keyword fallback keeps the query and lets the person retry semantic search', async ({ page }) => {
+  let queries = 0;
+  const { card } = await hostWorkspace(page, { view: 'project', writeScope: false, project, url }, async params => {
+    expect(params.name).toBe('search_project_entries');
+    expect(params.arguments.query).toBe('paper');
+    queries++;
+    return { structuredContent: { projectRevision: project.revision, results: [], searchedCount: 2,
+      method: queries === 1 ? 'keyword' : 'hybrid', semanticCount: queries === 1 ? 0 : 2,
+      ...(queries === 1 ? { semanticFallback: 'timed_out' } : {}) } };
+  });
+  await card.getByRole('button', {name:'Search project'}).click();
+  await card.getByRole('searchbox').fill('paper');
+  await card.getByRole('button', {name:'Search', exact:true}).click();
+  await expect(card.getByRole('status')).toContainText('Semantic search took too long');
+  expect(queries).toBe(1);
+  await card.getByRole('button', {name:'Retry search'}).click();
+  await expect(card.getByRole('status')).toHaveText('Matched project wording and meaning.');
+  await expect(card.getByRole('searchbox')).toHaveValue('paper');
+  expect(queries).toBe(2);
 });

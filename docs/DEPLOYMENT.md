@@ -8,6 +8,8 @@ The checked-in Wrangler config pins Cloudflare account `b5a5597b0747d132aa369ff7
 | Staging | https://sharedmind-staging.alliecatowo.workers.dev/mcp | sharedmind-staging, sharedmind-oauth-staging, sharedmind-delivery-staging and its own lite Container |
 | Production | https://sharedmind.alliecatowo.workers.dev/mcp | sharedmind-production, sharedmind-oauth-production, sharedmind-delivery-production and its own lite Container |
 
+The static site's MCP address, installation instructions and downloaded ZIP come from the selected Wrangler environment. An unqualified `pnpm build` produces the staging export. For production run `SHAREDMIND_WEB_TARGET=production pnpm build` and `python3 scripts/check-web-target.py production`. The deployment workflow selects the matching target automatically and compares the live download to the local package. `pnpm dev` selects the local Worker and omits the hosted installation ZIP.
+
 See [Wrangler configuration](../apps/api/wrangler.json) for D1 and KV identifiers, schedules, rate-limit namespaces, transport size and instance limit. Each environment has its own managed Turnstile widget restricted to its hostname. Keep startup billing correspondence outside source control.
 
 ## Local keys and production secrets
