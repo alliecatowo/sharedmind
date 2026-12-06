@@ -127,10 +127,15 @@ async function encryptVectors(env: BrokerEnv, doc: SearchDocument, vectors: Floa
   );
 }
 
+export const semanticFallbackReasons = [
+  'timed_out', 'temporarily_unavailable', 'rate_limited', 'unavailable',
+] as const;
+type SemanticFallback = (typeof semanticFallbackReasons)[number];
 type Match = { similarity: number; offset: number };
 type Inference = {
   matches: Map<string, Match>;
   partial: number;
+  fallback?: SemanticFallback;
   updates: { doc: SearchDocument; ciphertext: string }[];
 };
 
@@ -141,10 +146,14 @@ async function semanticScores(
   docs: SearchDocument[],
   checkCurrent: () => Promise<void>,
 ): Promise<Inference> {
-  const empty = (): Inference => ({ matches: new Map(), partial: 0, updates: [] });
+  const empty = (fallback?: SemanticFallback): Inference => ({
+    matches: new Map(), partial: 0, updates: [], fallback,
+  });
   if (!docs.length || !env.SEARCH_EMBEDDINGS) return empty();
+  let deadline: AbortSignal | undefined;
   try {
-    if (env.SEARCH_LIMITER && !(await env.SEARCH_LIMITER.limit({ key: account })).success) return empty();
+    if (env.SEARCH_LIMITER && !(await env.SEARCH_LIMITER.limit({ key: account })).success)
+      return empty('rate_limited');
     const inputs = ['Represent this sentence for searching relevant passages: ' + query];
     const sources = [];
     for (const doc of docs) {
@@ -156,17 +165,23 @@ async function semanticScores(
       if (vectors.length || missing.length) sources.push({ doc, parts, vectors, start, end: inputs.length });
     }
     await checkCurrent();
+    deadline = AbortSignal.timeout(18_000);
     const request = new Request('https://embedding.internal/embed', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text: inputs }),
-      signal: AbortSignal.timeout(18000),
+      signal: deadline,
       redirect: 'manual',
     });
     const response = await env.SEARCH_EMBEDDINGS.getByName('context-search').fetch(request);
-    if (!response.ok) return empty();
+    if (!response.ok) {
+      if (response.status === 429) return empty('rate_limited');
+      if ([502, 503, 504].includes(response.status)) return empty('temporarily_unavailable');
+      return empty('unavailable');
+    }
     const reply = (await response.json()) as { data?: number[][] };
-    if (!Array.isArray(reply.data) || reply.data.length !== inputs.length) return empty();
+    deadline = undefined;
+    if (!Array.isArray(reply.data) || reply.data.length !== inputs.length) return empty('unavailable');
     const result = reply.data.map(unit);
     const queryVector = result[0]!;
     const output = empty();
@@ -187,7 +202,7 @@ async function semanticScores(
     if (error instanceof BrokerError) throw error;
     // Provider errors can include input text. Keep them out of logs and
     // retain whole-document keyword retrieval when inference is unavailable.
-    return empty();
+    return empty(deadline?.aborted ? 'timed_out' : 'unavailable');
   }
 }
 
@@ -202,7 +217,9 @@ export async function rankDocuments(
   const terms = [...new Set(words(query).filter((word) => !ignored.has(word)))];
   const lexical = new Map(docs.map((doc) => [doc.id, lexicalScore(doc, terms)]));
   const ordered = [...docs].sort((a, b) => lexical.get(b.id)! - lexical.get(a.id)!);
-  const { matches, updates, partial } = await semanticScores(env, account, query, ordered, checkCurrent);
+  const { matches, updates, partial, fallback } = await semanticScores(
+    env, account, query, ordered, checkCurrent,
+  );
   const ranked = ordered
     .flatMap((doc) => {
       const keyword = lexical.get(doc.id)!;
@@ -221,6 +238,7 @@ export async function rankDocuments(
       method: matches.size ? ('hybrid' as const) : ('keyword' as const),
       searchedCount: docs.length,
       semanticCount: matches.size,
+      ...(fallback ? { semanticFallback: fallback } : {}),
       ...(partial ? { partialSemanticCount: partial } : {}),
       results: ranked.map(({ doc, offset }) => ({
         id: doc.id,

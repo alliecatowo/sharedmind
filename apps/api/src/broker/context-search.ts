@@ -6,7 +6,7 @@ import { currentReader, type MemoryReadAccess } from './memory-access';
 import { readMemoryContent } from './memories';
 import { projectReadScope, type ProjectReader } from './projects';
 import { projectUrl } from './project-url';
-import { rankDocuments, type SearchDocument } from './search-ranking';
+import { rankDocuments, semanticFallbackReasons, type SearchDocument } from './search-ranking';
 
 export const contextSearchInput = z.strictObject({
   query: z.string().trim().min(1).max(240),
@@ -29,6 +29,9 @@ export const contextSearchOutput = z.strictObject({
     .max(8),
   method: z.enum(['hybrid', 'keyword']),
   semanticCount: z.number().int(),
+  semanticFallback: z.enum(semanticFallbackReasons).optional().describe(
+    'Why semantic ranking fell back to wording. Show the available results and offer a user-initiated retry for a timeout or a temporarily unavailable service.',
+  ),
   partialSemanticCount: z.number().int().optional(),
   searchedCount: z.number().int(),
   projectRevision: z.number().int().optional(),

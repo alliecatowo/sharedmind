@@ -282,11 +282,12 @@ it('finds late decisions in 8,000-character entries, falls back on model errors,
   search.fetch.mockRejectedValueOnce(new Error('offline'));
   expect((await run('garage')).response).toMatchObject({
     method: 'keyword',
+    semanticFallback: 'unavailable',
     semanticCount: 0,
     results: [{ id: long.id }],
   });
   env.SEARCH_LIMITER = { limit: vi.fn(async () => ({ success: false })) };
-  expect((await run('garage')).response.method).toBe('keyword');
+  expect((await run('garage')).response).toMatchObject({ method: 'keyword', semanticFallback: 'rate_limited' });
   expect(search.requests).toHaveLength(calls + 1);
 });
 
@@ -300,4 +301,54 @@ it('applies the account search budget before fetching source content or contacti
   expect(limit).toHaveBeenCalledWith({ key: 'alice' });
   expect(read).not.toHaveBeenCalled();
   expect(search.fetch).not.toHaveBeenCalled();
+});
+
+it('keeps wording results on a deadline and performs a fresh authorized search only when requested again', async () => {
+  const note = await memory('alice', 'Parking', 'Leave your vehicle in the garage.', true);
+  const run = () => searchMyMemories(env, 'alice', { query: 'garage' }, oauth);
+  const search = installEncoder();
+  const controller = new AbortController();
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(controller.signal);
+  try {
+    search.fetch.mockImplementationOnce(async () => {
+      controller.abort();
+      throw new Error('Provider error containing private wording');
+    });
+    const first = contextSearchOutput.parse(await run());
+    expect(first).toMatchObject({ method: 'keyword', semanticFallback: 'timed_out', results: [{ id: note.id }] });
+    expect(JSON.stringify(first)).not.toContain('Provider error');
+    expect(search.fetch).toHaveBeenCalledTimes(1);
+    const second = contextSearchOutput.parse(await run());
+    expect(second).toMatchObject({ method: 'hybrid', results: [{ id: note.id }] });
+    expect(second.semanticFallback).toBeUndefined();
+    expect(search.fetch).toHaveBeenCalledTimes(2);
+    db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch()').run();
+    await expect(run()).rejects.toMatchObject({ status: 404 });
+    expect(search.fetch).toHaveBeenCalledTimes(2);
+  } finally {
+    deadline.mockRestore();
+  }
+});
+
+it.each([
+  [503, 'temporarily_unavailable'], [502, 'temporarily_unavailable'], [504, 'temporarily_unavailable'],
+  [429, 'rate_limited'], [400, 'unavailable'],
+] as const)('reports HTTP %i fallback using a public reason', async (status, reason) => {
+  const note = await memory('alice', 'Music', 'A cello quartet plays at noon.', true);
+  const search = installEncoder();
+  search.fetch.mockResolvedValueOnce(new Response('service diagnostic', { status }));
+  const result = contextSearchOutput.parse(await searchMyMemories(env, 'alice', { query: 'cello' }, oauth));
+  expect(result).toMatchObject({ method: 'keyword', semanticFallback: reason, results: [{ id: note.id }] });
+  expect(JSON.stringify(result)).not.toContain('service diagnostic');
+  expect(search.fetch).toHaveBeenCalledTimes(1);
+});
+
+it('omits retry feedback when there is no inference to run', async () => {
+  const run = () => searchMyMemories(env, 'alice', { query: 'garage' }, oauth);
+  const search = installEncoder();
+  expect(await run()).not.toHaveProperty('semanticFallback');
+  expect(search.fetch).not.toHaveBeenCalled();
+  await memory('alice', 'Parking', 'garage', true);
+  delete env.SEARCH_EMBEDDINGS;
+  expect(await run()).not.toHaveProperty('semanticFallback');
 });
