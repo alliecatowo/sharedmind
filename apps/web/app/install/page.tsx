@@ -40,6 +40,7 @@ export default function Install() {
             <a className="text-link" href="#marketplace">Managed marketplace</a>
             <a className="text-link" href="#zip">Install from a ZIP</a>
             <a className="text-link" href="#check">Check the connection</a>
+            <a className="text-link" href="#dot">Check in with a Dot</a>
             <a className="text-link" href="#workspace">Use your workspace in chat</a>
             <a className="text-link" href="#unattended">Unattended conversation</a>
             <Link className="text-link" href="/vault/">Mac Vault &amp; browser notebook</Link>
@@ -135,10 +136,17 @@ export default function Install() {
                 For a message someone sent you, say “Let me write my own reply.” Type it on the card, check the recipient and send it. On the website use <strong>Write reply</strong> or <strong>Write a follow-up</strong>.
               </p>
             </section>
+            <section id="dot" className="space-y-4 border-t pt-7">
+              <h2 className="font-serif text-3xl">Check in with a Dot</h2>
+              <p>Open your Dot, connect SharedMind to your account, and try this read-only check. It returns pending incoming requests and recent projects. You can open the source links in its answer.</p>
+              <CopyText value="Check my SharedMind work brief. What needs a reply, and which projects have recent work?" label="Copy Dot check" />
+              <p>For a recurring check, ask your Dot or a Work chat to run that prompt at a time you choose, then check the schedule in ChatGPT. Incoming-message and reply events are configured separately in ChatGPT setup.</p>
+            </section>
             <section id="workspace" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Use your workspace in chat</h2>
               <p>Open a chat with SharedMind attached. Replace the names below with your own.</p>
               <ul className="list-disc space-y-3 pl-6">
+                <li>“Open my SharedMind workspace.” Choose a project, ask about a decision, follow the source, or review wording to publish. On your next visit ask “What changed since revision 3?” using the revision from your handoff.</li>
                 <li>“Create a topic called Studio with Alex. Show me my permissions for that topic.” Review the change on the private card.</li>
                 <li>“Show my pending messages.” Open a draft to see the recipient and exact wording before sending.</li>
                 <li>“Create a memory bank called Field notes and use it for future saves.” Then try “Save this in Field notes: Pack a spare sketchbook.” You can also say “File new notes I save from Studio in Field notes.” Ask who can read a saved note and review any change on its access card.</li>

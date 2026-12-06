@@ -169,7 +169,7 @@ function projectReaderServer(env: Env, reader: ReaderIdentity) {
   const tool = 'get_project_context';
   const input = z.strictObject({ cursor: projectCursor.optional() });
   const server = new Server(
-    { name: 'sharedmind-project', version: '0.6.1' },
+    { name: 'sharedmind-project', version: '0.7.0' },
     {
       capabilities: { tools: {} },
       instructions:

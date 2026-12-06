@@ -1,6 +1,6 @@
 # Deployment and operations
 
-The checked-in Wrangler config pins Cloudflare account `b5a5597b0747d132aa369ff7e5739966`. Use the workspace Wrangler via pnpm. The GitHub repository is private. Local development uses simulated bindings, staging and production each use distinct Cloudflare resources. Vercel is unnecessary for this deployment.
+The checked-in Wrangler config pins Cloudflare account `b5a5597b0747d132aa369ff7e5739966`. Use the workspace Wrangler via pnpm. The GitHub repository is public. Local development uses simulated bindings, staging and production each use distinct Cloudflare resources. Vercel is unnecessary for this deployment.
 
 | Environment | Worker and MCP | Data / delivery |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ The release workflow uses the encrypted Actions secret `CLOUDFLARE_API_TOKEN`. I
 
 ## Startup grant
 
-Workers Paid is active on the account pinned in Wrangler. The account-specific award confirmation applies a 100% discount to the monthly Workers Paid base fee. Eligible metered usage, including the callback Containers, draws against the startup grant after included allowances. The dashboard showed $10,000 remaining on December 1, 2026, expiring November 19, 2027. The grant is account-wide. Cloudflare settles the actual charges and credits on its invoice. The deployed stack uses no Workers AI inference, R2 or PlanetScale. Each environment caps callback transport at one lite Container.
+Workers Paid is active on the account pinned in Wrangler. The account-specific award confirmation applies a 100% discount to the monthly Workers Paid base fee. Eligible metered usage, including the callback Containers, draws against the startup grant after included allowances. The dashboard showed $10,000 remaining on December 1, 2026, expiring November 19, 2027. The grant is account-wide. Cloudflare settles the actual charges and credits on its invoice. The deployed stack uses no Workers AI inference, R2 or PlanetScale. Each environment caps callback transport at one lite Container. Semantic search runs a separate private Container with a bundled CPU model.
 
 ## Synthetic reviewer and transport checks
 

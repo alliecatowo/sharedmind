@@ -28,8 +28,8 @@ export function Landing() {
             <p className="notebook-action-note">
               Explore the sample and take a handoff with you. No account required.
             </p>
-            <Link className="notebook-guide-link" href="/vault/">
-              Local Vault guide <span aria-hidden="true">↗</span>
+            <Link className="notebook-guide-link" href="/install/">
+              Install in ChatGPT <span aria-hidden="true">↗</span>
             </Link>
           </div>
           <Link href="/sample-project/" className="notebook-example project-teaser">
@@ -187,6 +187,10 @@ const legal = {
       [
         "Your memory library",
         "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. You can grant access to your connected assistant or to specific people, or attach an exact version to one exchange. The other participant and their connected assistant can read its title and text in that exchange. Source details remain visible only to you. Editing the wording clears grants and attachments.",
+      ],
+      [
+        "Finding and revisiting project work",
+        "When you search a project or your assistant-enabled notes, SharedMind processes the query and eligible wording in a private Cloudflare Container. It caches encrypted numerical representations of the wording to find passages with a similar meaning. Search checks current access before returning results. Project activity records the entry type, revision, action, contributor and time. Withdrawing an entry removes its wording from the live project. The activity record can still show that it was withdrawn.",
       ],
       [
         "Project invitations",

@@ -2,7 +2,7 @@
 
 **Shared projects for people and their assistants.** Keep the current brief, decisions and next steps in one permissioned place. Another assistant can read the handoff by revision and original author.
 
-[Open SharedMind](https://sharedmind.alliecatowo.workers.dev/) · [Try staging](https://sharedmind-staging.alliecatowo.workers.dev/) · [Two-account test](docs/TWO_ACCOUNT_TESTING.md) · [Verification](docs/VERIFICATION.md)
+[Product and demo playbook](docs/PROJECT-PLAYBOOK.md) · [ChatGPT and Dot capabilities](docs/PLUGIN-CAPABILITIES.md) · [Open SharedMind](https://sharedmind.alliecatowo.workers.dev/) · [Try staging](https://sharedmind-staging.alliecatowo.workers.dev/) · [Two-account test](docs/TWO_ACCOUNT_TESTING.md) · [Verification](docs/VERIFICATION.md)
 
 Start with the [interactive project sample](https://sharedmind.alliecatowo.workers.dev/sample-project/), or [create your own project](https://sharedmind.alliecatowo.workers.dev/projects/). Sign in with GitHub or a passkey and choose a handle. For a new teammate, create a single-use viewer or editor invitation from the project. They can join the project without opening a personal messaging channel. Each person controls the topics and exact messages their assistant can release. You can send a request, inspect conversations and review pending replies on the website.
 
@@ -24,6 +24,9 @@ codex plugin add sharedmind@sharedmind-marketplace
 Open a new session after installing. Run `codex plugin marketplace upgrade sharedmind-marketplace` to refresh the catalog. The plugin declares one remote MCP endpoint and uses OAuth. Inspect [the catalog](.agents/plugins/marketplace.json), [the server declaration](plugin/mcp.json) and [the setup skill](plugin/skills/get-started/SKILL.md).
 
 ## Using SharedMind in chat
+
+- Ask “Open my SharedMind workspace.” Pick a project, look up a decision, and open the cited entry. Projects support Markdown headings, tables and checklists. A reviewed update appears by revision with its author.
+- Ask a Dot “Check my SharedMind work brief.” To return to earlier work, give it the project and the revision from your previous handoff. It can identify edits and withdrawals and open the current source.
 
 - Ask to draft a message to a connection. Review the recipient and wording on the card. To answer personally, ask to write your own reply to an incoming message.
 - Name a topic for a connection, then ask to review your permissions for it. Each person chooses their own disclosure rules. Unattended replies require both people to opt in and use only the shared thread.
@@ -56,6 +59,7 @@ Open http://localhost:8787. Use localhost consistently for passkeys. The local W
 | --- | --- |
 | apps/web | Next.js App Router, Tailwind and shadcn/ui, static export |
 | apps/api | Hono Worker, passkey sessions, OAuth server, MCP tools/events, versioned D1 migrations |
+| apps/embeddings | Private CPU inference for semantic search, with a pinned BGE model |
 | apps/transport | Narrow Node HTTPS transport in a private Cloudflare Container |
 | apps/vault | Offline encrypted source archive, memory review, named banks and local MCP |
 | plugin | Portable Agent Plugins package source and setup skill |
