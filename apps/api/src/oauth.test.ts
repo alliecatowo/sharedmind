@@ -1027,6 +1027,16 @@ describe("OAuth-backed MCP project handoff", () => {
     expect(created.structuredContent?.url).toEqual(origin + "/projects/?id=" + projectId);
     expect(await call(owner, "create_project", create)).toMatchObject({ structuredContent: { project: { id: projectId } } });
     expect(await call(editor, "get_project_context", { projectId })).toMatchObject({ isError: true });
+    const mentionUri = "sharedmind://project/" + projectId;
+    const mention = await call(ownerReader, "find_project_mentions", { query: "hour" });
+    expect(mention.structuredContent?.items).toMatchObject([{ name: "Library hours", uri: mentionUri }]);
+    expect((await call(editor, "find_project_mentions", { query: "" })).structuredContent?.items).toEqual([]);
+    const linked = await rpc<{ contents: { text: string }[] }>(ownerReader, "resources/read", { uri: mentionUri });
+    expect(JSON.parse(linked.contents[0]!.text)).toMatchObject({ projectId, title: "Library hours" });
+    const discovery = await rpc<{ capabilities: { extensions: object } }>(owner, "initialize", {
+      protocolVersion: "2025-11-25", clientInfo: { name: "mention-check", version: "1" }, capabilities: {},
+    });
+    expect(discovery.capabilities.extensions).toMatchObject({ "openai/mentions": { searchTool: "find_project_mentions" } });
     const memberId = crypto.randomUUID();
     db.prepare("INSERT INTO project_members(id,project_id,user_id,connection_id,role,state) VALUES (?,?,'editor',?,'editor','invited')")
       .run(memberId, projectId, connectionId);

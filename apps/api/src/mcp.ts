@@ -14,6 +14,7 @@ import { scopes, validateMcpToken, type AuthenticatedPrincipal } from "./oauth";
 import type { Env } from "./env";
 import { addSavedMemoryCard, callMemoryApp, memoryAppResource, memoryAppTools, memoryCardMeta, readMemoryAppResource } from "./memory-app";
 import { callPersonalReplyApp, personalReplyResource, personalReplyTools, readPersonalReplyResource } from "./personal-reply-app";
+import { projectMentionTool, findProjectMentions, readMentionedProject } from "./project-app/mentions";
 import { callProjectApp, projectResource, projectReviewTools, readProjectResource } from "./project-app";
 import { callPermissionApp, permissionAppResource, permissionAppTools, readPermissionAppResource } from "./permission-app";
 import { approvalAppResource, approvalAppTools, callApprovalApp, readApprovalAppResource } from "./approval-app";
@@ -66,7 +67,7 @@ export function resourceServer(env: Env) {
             status: 405,
             headers: { Allow: "POST" },
           });
-        const tools = [...listBrokerTools(), ...apps.flatMap(app => app.tools)];
+        const tools = [projectMentionTool, ...listBrokerTools(), ...apps.flatMap(app => app.tools)];
         const resourceMetadata =
           bindings.ORIGIN + "/.well-known/oauth-protected-resource/mcp";
         const principal = {
@@ -74,7 +75,17 @@ export function resourceServer(env: Env) {
           grantId: ctx.props.generation,
           tokenHash: ctx.props.tokenHash,
         };
-        const capabilities = { tools: {}, events: {}, resources: {} };
+        const subject = {
+          userId: principal.userId,
+          generation: principal.grantId,
+          tokenHash: principal.tokenHash,
+          clientId: ctx.auth.clientId ?? "",
+          expiresAt: ctx.auth.expiresAt,
+        };
+        const capabilities = {
+          tools: {}, events: {}, resources: {},
+          extensions: { "openai/mentions": { searchTool: projectMentionTool.name } },
+        };
         const server = new Server(
           {
             name: "sharedmind", title: "SharedMind", version: "0.6.1",
@@ -94,8 +105,12 @@ export function resourceServer(env: Env) {
         }));
         server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
           const app = apps.find(app => app.resource.uri === params.uri);
-          if (!app) throw new McpError(-32602, "Unknown resource");
-          return app.read(bindings.ORIGIN);
+          if (app) return app.read(bindings.ORIGIN);
+          if (ctx.auth.scope.includes("sharedmind:read")) {
+            const project = await readMentionedProject(bindings, subject, params.uri);
+            if (project) return project;
+          }
+          throw new McpError(-32002, "Resource unavailable.");
         });
         server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const tool = tools.find((t) => t.name === request.params.name);
@@ -116,13 +131,9 @@ export function resourceServer(env: Env) {
                 ],
               },
             };
-          const subject = {
-            userId: principal.userId,
-            generation: principal.grantId,
-            tokenHash: principal.tokenHash,
-            clientId: ctx.auth.clientId ?? "",
-            expiresAt: ctx.auth.expiresAt,
-          };
+          if (tool.name === projectMentionTool.name) {
+            return findProjectMentions(bindings, subject, request.params.arguments);
+          }
           const appHandler = apps.find(app => app.tools.includes(tool))?.call;
           if (appHandler) {
             return appHandler(bindings, subject, tool.name, request.params.arguments ?? {}, ctx.auth.scope.includes("sharedmind:write"));
