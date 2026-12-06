@@ -38,17 +38,20 @@ def account_call(client, name, args, *, denied=False):
     return result.get("structuredContent", {})
 
 
-def ranked_search(search, expected, revision):
+def live_semantic_search(search, candidates):
     # Retries allow an embedding container to wake up. Keyword fallback alone
     # cannot pass a semantic release gate.
     for delay in (0, 3, 8, 15):
         if delay:
             time.sleep(delay)
         result = search()
-        if result["method"] == "hybrid" and result["semanticCount"] == 2:
-            break
-    check(result["method"] == "hybrid" and result["semanticCount"] == 2,
-          "Both entries must be ranked by the live embedding model")
+        if result["method"] == "hybrid" and result["semanticCount"] == candidates:
+            return result
+    raise ProbeFailure(f"Expected {candidates} live semantic candidates, got {result['semanticCount']} ({result['method']})")
+
+
+def ranked_search(search, expected, revision):
+    result = live_semantic_search(search, 2)
     check(result["searchedCount"] == 2 and result["projectRevision"] == revision, "Unexpected search scope or revision")
     hits = result["results"]
     check(hits and all(hits[0].get(key) == value for key, value in expected.items()),
@@ -105,7 +108,7 @@ def verify(owner, guest, cleanup):
     note_path = "/api/memories/" + note["id"]
     enabled = call(guest, note_path + "/shares", {"revision": note["revision"], "connectionIds": [],
                   "assistantAccess": True}, method="PUT")["memory"]
-    note_hits = account_call(guest, "search_my_memories", {"query": QUERY})
+    note_hits = live_semantic_search(lambda: account_call(guest, "search_my_memories", {"query": QUERY}), 1)
     check(note_hits["method"] == "hybrid" and [h["id"] for h in note_hits["results"]] == [note["id"]]
           and note_hits["results"][0]["url"].endswith("#memory-" + note["id"]), "Enabled personal citation did not resolve")
     receipts = call(guest, note_path + "/access-history")["receipts"]
