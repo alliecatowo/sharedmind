@@ -2,6 +2,8 @@
 
 The website can optionally use OpenAI as an identity provider. A new owner chooses a SharedMind username and selects **Continue with ChatGPT**. An existing owner can sign in with their passkey, then select **Link ChatGPT sign-in** in Settings within five minutes. Future ChatGPT sign-ins return to that explicitly linked account. A passkey owner can remove the link in Settings and end SharedMind browser sessions opened with ChatGPT. An owner with only a ChatGPT sign-in can close their SharedMind account in Settings.
 
+A signed-in owner can also open **Settings → Passkeys → Add a passkey** on a new device or security key. Sign in within the previous five minutes using a registered passkey or a linked website sign-in provider. The new passkey opens the same account on the hostname where it was enrolled.
+
 ## Publisher configuration
 
 As of December 2026, OpenAI offers website identity sign-in to selected partners. Request a website OAuth client through the publisher’s existing OpenAI contact or the [official client request](https://developers.openai.com/siwc/request-client-id). The provider typically issues an `oaiapp_` client ID and specifies the token-endpoint authentication method. Register each exact callback, such as `https://sharedmind-staging.alliecatowo.workers.dev/api/auth/chatgpt/callback` for staging and `https://sharedmind.alliecatowo.workers.dev/api/auth/chatgpt/callback` for production. Use the deployed origin for a custom domain. Separate clients per environment keep their publisher setup and identity mapping independent. [Website integration](https://developers.openai.com/siwc/website)

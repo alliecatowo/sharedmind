@@ -66,7 +66,7 @@ reviewerRoutes.post("/", async (c) => {
           .first())
       )
         return c.text("Reviewer account unavailable.", 503);
-      await issueSession(c, id);
+      await issueSession(c, id, "staging-review");
       return c.redirect("/dashboard/", 303);
     }
   }

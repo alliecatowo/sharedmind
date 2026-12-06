@@ -87,16 +87,16 @@ async function requireSession(c: C) {
 }
 export type ChatGptSessionIdentity = { issuer: string; clientId: string; subjectHash: string };
 
-export async function issueSession(c: C, userId: string, identity?: ChatGptSessionIdentity) {
+export async function issueSession(c: C, userId: string, signIn: ChatGptSessionIdentity | "passkey" | "staging-review") {
   if (isDirectoryReviewer(userId)) throw new HTTPException(401, { message: "Use the reviewer sign-in page." });
   const secret = token();
   const id = crypto.randomUUID();
   const credentials = [id, userId, await digest(secret), now() + 14 * 86400] as const;
-  if (identity) {
-    const proof = [identity.issuer, identity.clientId, identity.subjectHash] as const;
+  if (typeof signIn === "object") {
+    const proof = [signIn.issuer, signIn.clientId, signIn.subjectHash] as const;
     const [saved] = await c.env.DB.batch([
-      c.env.DB.prepare(`INSERT INTO auth_session(id,user_id,token_hash,expires_at)
-        SELECT ?1,?2,?3,?4 WHERE EXISTS (SELECT 1 FROM auth_chatgpt_identity
+      c.env.DB.prepare(`INSERT INTO auth_session(id,user_id,token_hash,expires_at,enrollment_verified_at)
+        SELECT ?1,?2,?3,?4,unixepoch() WHERE EXISTS (SELECT 1 FROM auth_chatgpt_identity
           WHERE user_id=?2 AND issuer=?5 AND client_id=?6 AND subject_hash=?7)`)
         .bind(...credentials, ...proof),
       c.env.DB.prepare(`INSERT INTO auth_chatgpt_session(session_id,issuer,client_id,subject_hash)
@@ -104,8 +104,8 @@ export async function issueSession(c: C, userId: string, identity?: ChatGptSessi
     ]);
     if (!saved?.meta.changes) throw new HTTPException(401, { message: "This sign-in method was removed." });
   } else {
-    await c.env.DB.prepare("INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)")
-      .bind(...credentials).run();
+    await c.env.DB.prepare("INSERT INTO auth_session(id,user_id,token_hash,expires_at,enrollment_verified_at) VALUES(?,?,?,?,?)")
+      .bind(...credentials, signIn === "passkey" ? now() : null).run();
   }
   setCookie(c, sessionCookie, secret, { ...cookies, maxAge: 14 * 86400 });
 }
@@ -147,6 +147,44 @@ async function consumeChallenge(c: C, kind: string) {
   if (!result) throw fail("Passkey request expired. Start again.");
   return result;
 }
+function registrationOptions(c: C, userId: string, username: string, existing: { id: string }[] = []) {
+  return generateRegistrationOptions({
+    rpName: "SharedMind",
+    rpID: new URL(c.env.ORIGIN).hostname,
+    userID: new TextEncoder().encode(userId),
+    userName: username,
+    attestationType: "none",
+    supportedAlgorithmIDs: [-7, -257],
+    authenticatorSelection: { residentKey: "required", userVerification: "required" },
+    excludeCredentials: existing,
+  });
+}
+
+async function verifyPasskey(c: C, challenge: string, credential: Parameters<typeof verifyRegistrationResponse>[0]["response"]) {
+  const verified = await verifyRegistrationResponse({
+    response: credential,
+    expectedChallenge: challenge,
+    expectedOrigin: c.env.ORIGIN,
+    expectedRPID: new URL(c.env.ORIGIN).hostname,
+    requireUserVerification: true,
+    supportedAlgorithmIDs: [-7, -257],
+  }).catch(() => null);
+  if (!verified?.verified) throw fail("The passkey registration could not be verified.");
+  return verified.registrationInfo.credential;
+}
+
+const enrollmentSession = `id=?1 AND user_id=?2 AND expires_at>unixepoch()
+  AND enrollment_verified_at BETWEEN unixepoch()-300 AND unixepoch()`;
+const reauthenticate = () => new HTTPException(403, { message: "Sign in again to add a passkey." });
+
+async function enrollmentOwner(c: C) {
+  const session = await requireSession(c);
+  if (isDirectoryReviewer(session.id) || ["reviewer-alpha", "reviewer-beta", "probe-alpha", "probe-beta"].includes(session.id)) {
+    throw new HTTPException(403, { message: "Passkey enrollment is unavailable on demo accounts." });
+  }
+  return session;
+}
+
 export async function verifyRegistrationCheck(c: C, response?: string) {
   if (!c.env.TURNSTILE_SECRET) {
     if (c.env.ENVIRONMENT === "production")
@@ -195,18 +233,7 @@ export function authRoutes(
     )
       throw new HTTPException(409, { message: "Choose another account name." });
     const id = crypto.randomUUID();
-    const options = await generateRegistrationOptions({
-      rpName: "SharedMind",
-      rpID: new URL(c.env.ORIGIN).hostname,
-      userID: new TextEncoder().encode(id),
-      userName: username,
-      attestationType: "none",
-      supportedAlgorithmIDs: [-7, -257],
-      authenticatorSelection: {
-        residentKey: "required",
-        userVerification: "required",
-      },
-    });
+    const options = await registrationOptions(c, id, username);
     await issueChallenge(c, "register", options.challenge, id, username);
     return c.json(options);
   });
@@ -216,17 +243,7 @@ export function authRoutes(
       throw new HTTPException(409, { message: "Choose another account name." });
     }
     const { credential } = await c.req.json();
-    const verified = await verifyRegistrationResponse({
-      response: credential,
-      expectedChallenge: challenge.challenge,
-      expectedOrigin: c.env.ORIGIN,
-      expectedRPID: new URL(c.env.ORIGIN).hostname,
-      requireUserVerification: true,
-      supportedAlgorithmIDs: [-7, -257],
-    }).catch(() => null);
-    if (!verified?.verified)
-      throw fail("The passkey registration could not be verified.");
-    const key = verified.registrationInfo.credential;
+    const key = await verifyPasskey(c, challenge.challenge, credential);
     try {
       await c.env.DB.batch([
         c.env.DB.prepare("INSERT INTO auth_user(id,username) VALUES(?,?)").bind(
@@ -249,11 +266,49 @@ export function authRoutes(
         });
       throw e;
     }
-    await issueSession(c, challenge.user_id);
+    await issueSession(c, challenge.user_id, "passkey");
     return c.json(
       { user: { id: challenge.user_id, username: challenge.username } },
       201,
     );
+  });
+  app.get("/passkeys", async c => {
+    const owner = await enrollmentOwner(c);
+    const status = await c.env.DB.prepare(`SELECT
+      (SELECT count(*) FROM auth_passkey WHERE user_id=?2) AS count,
+      EXISTS(SELECT 1 FROM auth_session WHERE ${enrollmentSession}) AS canEnroll`)
+      .bind(owner.sessionId, owner.id).first<{ count: number; canEnroll: number }>();
+    return c.json({ count: status!.count, canEnroll: Boolean(status!.canEnroll) });
+  });
+  app.post("/passkeys/options", async c => {
+    const owner = await enrollmentOwner(c);
+    const existing = await c.env.DB.prepare("SELECT id FROM auth_passkey WHERE user_id=?").bind(owner.id).all<{ id: string }>();
+    const options = await registrationOptions(c, owner.id, owner.username, existing.results);
+    const start = await c.env.DB.prepare(`UPDATE auth_session SET enrollment_challenge=?3 WHERE ${enrollmentSession}`)
+      .bind(owner.sessionId, owner.id, options.challenge).run();
+    if (!start.meta.changes) throw reauthenticate();
+    return c.json(options);
+  });
+  app.post("/passkeys/verify", async c => {
+    const owner = await enrollmentOwner(c);
+    const live = await c.env.DB.prepare(`SELECT enrollment_challenge FROM auth_session WHERE ${enrollmentSession}`)
+      .bind(owner.sessionId, owner.id).first<{ enrollment_challenge: string | null }>();
+    if (!live) throw reauthenticate();
+    if (!live.enrollment_challenge) throw fail("Start a new passkey request in this session.");
+    const { credential } = await c.req.json();
+    const key = await verifyPasskey(c, live.enrollment_challenge, credential);
+    // The assertion may finish after sign-out, expiry, or a new ceremony. Consume
+    // the exact challenge and insert its credential in one database transaction.
+    const [consumed, inserted] = await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE auth_session SET enrollment_challenge=NULL
+        WHERE ${enrollmentSession} AND enrollment_challenge=?3`).bind(owner.sessionId, owner.id, live.enrollment_challenge),
+      c.env.DB.prepare(`INSERT INTO auth_passkey(id,user_id,public_key,counter)
+        SELECT ?,?,?,? WHERE changes()=1 ON CONFLICT(id) DO NOTHING`)
+        .bind(key.id, owner.id, Buffer.from(key.publicKey).toString("base64"), key.counter),
+    ]);
+    if (!consumed?.meta.changes) throw fail("Passkey request expired. Start again.");
+    if (!inserted?.meta.changes) throw new HTTPException(409, { message: "This passkey is already registered." });
+    return c.json({ ok: true });
   });
   app.post("/login/options", async (c) => {
     const options = await generateAuthenticationOptions({
@@ -303,7 +358,7 @@ export function authRoutes(
       .bind(verified.authenticationInfo.newCounter, key.id, key.counter)
       .run();
     if (!update.meta.changes) throw fail("Sign-in was superseded. Try again.");
-    await issueSession(c, key.user_id);
+    await issueSession(c, key.user_id, "passkey");
     return c.json({ user: { id: key.user_id, username: key.username } });
   });
   app.post("/logout", async (c) => {
