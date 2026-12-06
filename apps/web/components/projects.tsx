@@ -12,6 +12,7 @@ import {
   ClipboardList,
   FileOutput,
   FolderOpen,
+  History,
   ListTodo,
   Mail,
   NotebookPen,
@@ -22,6 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { dateText, ErrorBox, errorText } from "@/components/shared";
 import { ContextSearch } from "@/components/context-search";
+import { ProjectActivity } from "@/components/project-activity";
 import { ProjectEntryBody } from "@/components/project-writing";
 import { ProjectMemory } from "@/components/project-memory";
 import { ProjectInviteLinks } from "@/components/project-invite-links";
@@ -285,7 +287,7 @@ function ManageMember({
 type Panel =
   | { kind: "entry"; type: ProjectKind; entry?: ProjectEntry }
   | { kind: "member"; member: Member }
-  | { kind: "invite" | "handoff" | "leave" | "memory" | "invite-link" }
+  | { kind: "activity" | "invite" | "handoff" | "leave" | "memory" | "invite-link" }
   | { kind: "delete"; revision: number }
   | null;
 
@@ -307,6 +309,13 @@ function ProjectCanvas({ id }: { id: string }) {
     return () => window.removeEventListener("hashchange", showEntry);
   }, [id, ready]);
   const close = () => setPanel(null);
+  function openEntry(entryId: string) {
+    close();
+    const element = document.getElementById("entry-" + entryId);
+    if (!element) return;
+    window.history.replaceState(window.history.state, "", "#entry-" + encodeURIComponent(entryId));
+    requestAnimationFrame(() => { element.focus({ preventScroll: true }); element.scrollIntoView({ block: "center" }); });
+  }
   async function exitProject(expectedRevision?: number) {
     setLeaving(true);
     setLeaveError("");
@@ -367,13 +376,8 @@ function ProjectCanvas({ id }: { id: string }) {
         </div>
         <div className="project-head-actions">
           <ContextSearch key={project.id + "-" + project.revision} endpoint={projectPath(id) + "/search"} scope="project"
-            onSelect={entryId => {
-              const element = document.getElementById("entry-" + entryId);
-              if (element) {
-                window.history.replaceState(window.history.state, "", "#entry-" + encodeURIComponent(entryId));
-                requestAnimationFrame(() => { element.focus({ preventScroll: true }); element.scrollIntoView({ block: "center" }); });
-              }
-            }} />
+            onSelect={openEntry} />
+          <Button variant="outline" onClick={() => setPanel({ kind: "activity" })}><History />Activity</Button>
           {writable && (
             <Button variant="outline" onClick={() => setPanel({ kind: "memory" })}>
               <BookOpen />
@@ -515,6 +519,7 @@ function ProjectCanvas({ id }: { id: string }) {
           )}
         </aside>
       </div>
+      {panel?.kind === "activity" && <ProjectActivity id={id} revision={project.revision} close={close} openEntry={openEntry} />}
       {panel?.kind === "entry" && writable && (
         <EntryEditor
           project={project}

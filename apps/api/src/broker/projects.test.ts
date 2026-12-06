@@ -554,3 +554,24 @@ it('paginates long project documents without skipping, splitting or repeating an
   expect(second.nextCursor).toBeNull();
   expect([...first.entries, ...second.entries].map(e => e.id)).toEqual(ids.reverse());
 });
+
+it('returns attributed entry changes, protects withdrawn wording and erases history on project deletion', async () => {
+  await join('editor');
+  const added = await addProjectEntry(env, 'bob', id, add, web('bob'));
+  await editProjectEntry(env, 'alice', id, added.entryId,
+    { text: 'Updated private test wording.', expectedVersion: 1, idempotencyKey: 'test-history-edit' }, web('alice'));
+  const changes = path() + '/changes?afterRevision=' + (added.revision - 1);
+  const before = await (await req('bob','GET',changes)).json() as { changes: { action:string; actorHandle:string; currentEntryUrl:string|null }[] };
+  expect(before.changes.map(c => [c.action, c.actorHandle])).toEqual([['added','bob'], ['edited','alice']]);
+  expect(before.changes[0]?.currentEntryUrl).toContain('#entry-' + added.entryId);
+  expect((await req('casey','GET',changes)).status).toBe(404);
+  const withdrawn = await req('alice','DELETE',path() + '/entries/' + added.entryId,
+    { expectedVersion: 2, idempotencyKey: 'test-history-delete' });
+  const current = await withdrawn.json() as { revision:number };
+  const after = await (await req('bob','GET',changes)).json() as typeof before;
+  expect(after.changes.map(c => c.currentEntryUrl)).toEqual([null,null,null]);
+  expect(after.changes.at(-1)).toMatchObject({ action:'withdrawn', actorHandle:'alice' });
+  expect(JSON.stringify(after)).not.toContain('test wording');
+  expect((await req('alice','DELETE',path(), { expectedRevision: current.revision })).status).toBe(200);
+  expect(db.prepare('SELECT count(*) AS n FROM project_entry_activity').get()?.n).toBe(0);
+});

@@ -82,9 +82,10 @@ export function resourceServer(env: Env) {
           clientId: ctx.auth.clientId ?? "",
           expiresAt: ctx.auth.expiresAt,
         };
+        const extensions = { "openai/mentions": { searchTool: projectMentionTool.name } };
         const capabilities = {
           tools: {}, events: {}, resources: {},
-          extensions: { "openai/mentions": { searchTool: projectMentionTool.name } },
+          experimental: extensions, extensions,
         };
         const server = new Server(
           {

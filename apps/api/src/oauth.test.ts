@@ -1036,6 +1036,7 @@ describe("OAuth-backed MCP project handoff", () => {
     const discovery = await rpc<{ capabilities: { extensions: object } }>(owner, "initialize", {
       protocolVersion: "2025-11-25", clientInfo: { name: "mention-check", version: "1" }, capabilities: {},
     });
+    expect(discovery.capabilities.experimental).toMatchObject({ "openai/mentions": { searchTool: "find_project_mentions" } });
     expect(discovery.capabilities.extensions).toMatchObject({ "openai/mentions": { searchTool: "find_project_mentions" } });
     const memberId = crypto.randomUUID();
     db.prepare("INSERT INTO project_members(id,project_id,user_id,connection_id,role,state) VALUES (?,?,'editor',?,'editor','invited')")

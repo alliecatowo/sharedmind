@@ -1,3 +1,4 @@
+import { activityInput, readProjectChanges } from './project-activity';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
 import { z } from 'zod';
@@ -28,6 +29,10 @@ projectRoutes.get('/projects/:id/handoff', async c => {
   const query = c.req.query();
   const cursor = Object.keys(query).length ? parse(handoffPage, query) : undefined;
   return c.json(await getProjectHandoff(c.env, c.get('userId'), projectId(c), proof(c), cursor));
+});
+projectRoutes.get('/projects/:id/changes', async c => {
+  const { afterRevision } = parse(z.strictObject({ afterRevision: z.string().regex(/^(0|[1-9][0-9]*)$/).transform(Number) }).pipe(activityInput.pick({ afterRevision: true })), c.req.query());
+  return c.json(await readProjectChanges(c.env, c.get('userId'), projectId(c), afterRevision, proof(c)));
 });
 projectRoutes.delete('/projects/:id', async c => c.json(await deleteProject(c.env, c.get('userId'), projectId(c),
   parse(deleteProjectInput, await c.req.json()).expectedRevision, proof(c))));

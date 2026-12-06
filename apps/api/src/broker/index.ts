@@ -1,3 +1,4 @@
+import { activityInput, activityOutput, readProjectChanges } from './project-activity';
 import { projectReaderRoutes } from '../project-readers';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { Hono } from 'hono';
@@ -100,6 +101,8 @@ const toolMap = new Map([
       ...await getProjectHandoff(env, user, projectId, { channel: 'assistant', oauth }, cursor),
       url: projectUrl(env.ORIGIN, projectId),
     })),
+  defineTool('get_project_changes', 'Catch up since a project revision', 'When a person or Dot returns to a project with a previous revision, list later entry additions, edits and withdrawals with their actors. Use nextAfterRevision to continue and currentEntryUrl to cite surviving wording. If completeFromRequestedRevision is false, read the current handoff for older context. Membership changes may advance revisions without an entry change.', 'read',
+    activityInput, activityOutput, (env, user, { projectId, afterRevision }, oauth) => readProjectChanges(env, user, projectId, afterRevision, { channel: 'assistant', oauth })),
   defineTool('create_project', 'Create a private project', 'At the person’s explicit request, create an empty project with their chosen title. They are its sole member. Use the returned URL for invitations and membership management. Reuse the same key and arguments on retry.', 'privateWrite',
     createProjectInput, createProjectOutput.extend({ url: z.url() }), async (env, user, args, oauth) => {
       const result = await createProject(env, user, args, { channel: 'assistant', oauth });
