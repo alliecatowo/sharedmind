@@ -5,7 +5,7 @@ The plugin works with a remote OAuth MCP server. This matrix covers the project 
 | Extension | SharedMind behavior | Evidence for this release |
 | --- | --- | --- |
 | Sidebar apps | Open the project directory fullscreen with empty arguments. | In signed-in ChatGPT web, Open plugin launched the global workspace at the native MCP app route. Selecting a project rendered its revision, authors and entries. |
-| Conversation panels | Open the same workspace beside a conversation. | Thread entrypoint advertised over authenticated MCP. Native panel placement needs a host check. |
+| Conversation panels | Open the same workspace beside a conversation. | A fresh ChatGPT Work web thread opened the workspace, displayed its titled viewer with resize and full-view controls, and filtered the two-entry project to its selected note. |
 | Plugin settings | People and readers are managed per project. | Website controls available. Native structured settings deferred. |
 | File viewers and editors | The website editor saves revisions to shared project entries. | Native file extension handler deferred. |
 | Display modes | The workspace advertises inline and fullscreen layouts and adapts to the host theme. | Both modes declared on the resource and during app initialization. Desktop and 320-pixel dark browser fixtures exercised. |
