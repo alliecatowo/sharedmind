@@ -1,7 +1,7 @@
 import type { Env } from '../env';
 import { BrokerError } from './contracts';
 
-export type BrokerEnv = Pick<Env, 'DB' | 'QUEUE' | 'CONTENT_KEY' | 'ORIGIN' | 'SEARCH_EMBEDDINGS' | 'SEARCH_LIMITER'>;
+export type BrokerEnv = Pick<Env, 'DB' | 'QUEUE' | 'CONTENT_KEY' | 'ORIGIN' | 'SEARCH_EMBEDDINGS' | 'SEARCH_LIMITER' | 'SEARCH_QUERY_LIMITER'>;
 
 export const seconds = () => Math.floor(Date.now() / 1_000);
 export const date = (value: number) => new Date(value * 1_000).toISOString();

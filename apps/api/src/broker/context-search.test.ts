@@ -289,3 +289,15 @@ it('finds late decisions in 8,000-character entries, falls back on model errors,
   expect((await run('garage')).response.method).toBe('keyword');
   expect(search.requests).toHaveLength(calls + 1);
 });
+
+it('applies the account search budget before fetching source content or contacting the encoder', async () => {
+  const search = installEncoder();
+  const limit = vi.fn(async () => ({ success: false }));
+  env.SEARCH_QUERY_LIMITER = { limit };
+  const read = vi.spyOn(env.DB, 'prepare');
+  await expect(searchMyMemories(env, 'alice', { query: 'garage' }, oauth)).rejects.toMatchObject({ status: 429 });
+  await expect(searchProjectEntries(env, 'alice', crypto.randomUUID(), { query: 'garage' }, web)).rejects.toMatchObject({ status: 429 });
+  expect(limit).toHaveBeenCalledWith({ key: 'alice' });
+  expect(read).not.toHaveBeenCalled();
+  expect(search.fetch).not.toHaveBeenCalled();
+});

@@ -21,6 +21,7 @@ export interface Env {
   CONTENT_KEY: string;
   AUTH_LIMITER?: RateLimit;
   SEARCH_LIMITER?: RateLimit;
+  SEARCH_QUERY_LIMITER?: RateLimit;
   SEARCH_EMBEDDINGS?: DurableObjectNamespace;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;

@@ -113,6 +113,11 @@
           "name": "SEARCH_LIMITER",
           "namespace_id": "7591",
           "simple": { "limit": 15, "period": 60 }
+        },
+        {
+          "name": "SEARCH_QUERY_LIMITER",
+          "namespace_id": "7601",
+          "simple": { "limit": 60, "period": 60 }
         }
       ],
       "triggers": {
@@ -208,6 +213,11 @@
           "name": "SEARCH_LIMITER",
           "namespace_id": "7592",
           "simple": { "limit": 15, "period": 60 }
+        },
+        {
+          "name": "SEARCH_QUERY_LIMITER",
+          "namespace_id": "7602",
+          "simple": { "limit": 60, "period": 60 }
         }
       ],
       "triggers": {

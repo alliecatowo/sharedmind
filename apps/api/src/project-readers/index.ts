@@ -249,7 +249,7 @@ function projectReaderServer(env: Env, reader: ReaderIdentity) {
       if (!(error instanceof BrokerError)) throw error;
       return {
         isError: true,
-        content: [{ type: 'text', text: 'Project unavailable for this reader.' }],
+        content: [{ type: 'text', text: error.status === 429 ? error.message : 'Project unavailable for this reader.' }],
       };
     }
   });

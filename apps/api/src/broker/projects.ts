@@ -157,7 +157,8 @@ export async function createProject(env: BrokerEnv, user: string, input: z.infer
   return { project: await getProject(env, user, receipt.id, access) };
 }
 
-const entriesSelect = `SELECT e.*,a.id AS author_agent,a.handle AS author_handle,a.display_name AS author_name,
+const entriesSelect = `SELECT e.id,e.kind,e.ciphertext,e.version,e.created_at,e.updated_at,
+    e.project_revision,e.authoring_channel,e.updated_via,a.id AS author_agent,a.handle AS author_handle,a.display_name AS author_name,
     b.id AS editor_agent,b.handle AS editor_handle,b.display_name AS editor_name
   FROM permitted p JOIN project_entries e ON e.project_id=p.id
   LEFT JOIN agents a ON a.user_id=e.author_id LEFT JOIN agents b ON b.user_id=e.updated_by`;

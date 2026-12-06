@@ -41,6 +41,11 @@ const changed = () =>
     'Your sources changed during search. Search again for current results.',
   );
 
+async function checkSearchBudget(env: BrokerEnv, user: string) {
+  if (env.SEARCH_QUERY_LIMITER && !(await env.SEARCH_QUERY_LIMITER.limit({ key: user })).success)
+    throw new BrokerError(429, 'search_rate_limited', 'Search limit reached. Try again in a minute.');
+}
+
 type MemoryCandidate = {
   id: string;
   revision: string;
@@ -56,6 +61,7 @@ export async function searchMyMemories(env: BrokerEnv, user: string, input: Inpu
   const proof = currentReader(access, user);
   if (!proof.sql)
     throw new BrokerError(401, 'authentication_required', 'Use your current SharedMind authorization.');
+  await checkSearchBudget(env, user);
   const guard = 'EXISTS(SELECT 1 ' + proof.sql + ')';
   const select = (columns: string) =>
     env.DB.prepare(
@@ -162,6 +168,7 @@ export async function searchProjectEntries(
   access: MemoryReadAccess | ProjectReader,
 ) {
   const scope = projectReadScope(env, user, id, access);
+  await checkSearchBudget(env, user);
   const [info, source] = await env.DB.batch([
     scope.query('SELECT revision,member_id,title_ciphertext FROM permitted'),
     scope.query(`SELECT e.id,e.version,e.kind,e.ciphertext,e.search_vector,a.handle
