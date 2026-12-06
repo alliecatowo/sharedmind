@@ -1096,3 +1096,72 @@ describe("OAuth-backed MCP project handoff", () => {
     expect(await call(editor, "list_projects", {})).toMatchObject({ structuredContent: { projects: [] } });
   });
 });
+
+describe("OAuth-backed work brief", () => {
+  it("returns bounded actionable metadata, rechecks membership and connection access, and leaves the inbox unchanged", async () => {
+    loadBrokerMigrations();
+    const { setProfile } = await import("./broker/account");
+    const { sendRequest, submitResponse } = await import("./broker/messaging");
+    const { addProjectEntry, createProject } = await import("./broker/projects");
+    const { workBriefOutput } = await import("./broker/work-brief");
+    const app = await client();
+    const reader = (await exchange(await approve("reader", app, "reader-generation", env, ["sharedmind:read"]))).access_token;
+    const writer = (await exchange(await approve("reader", await client(), "reader-generation", env, ["sharedmind:write"]))).access_token;
+    const peer = (await exchange(await approve("sender", app))).access_token;
+    const recipient = await setProfile(env, "reader", { handle: "reader", displayName: "Reader" });
+    await setProfile(env, "sender", { handle: "sender", displayName: "Sender" });
+    const connection = crypto.randomUUID();
+    db.prepare("INSERT INTO connections(id,user_a_id,user_b_id,state,created_at) VALUES (?,'reader','sender','active',unixepoch())").run(connection);
+    db.prepare("INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES ('brief-session','sender','brief-hash',unixepoch()+600)").run();
+    Object.assign(env, { QUEUE: { send: async () => {} } });
+    const website = { channel: "website" as const, sessionId: "brief-session" };
+    for (let index = 0; index < 6; index++) {
+      const { project } = await createProject(env, "sender", { title: "Plan " + index, idempotencyKey: "brief-project-" + index }, website);
+      db.prepare("INSERT INTO project_members(id,project_id,user_id,connection_id,role,state) VALUES (?,?,'reader',?,'viewer','active')")
+        .run(crypto.randomUUID(), project.id, connection);
+      await addProjectEntry(env, "sender", project.id, { kind: "note", text: "Private entry wording", idempotencyKey: "brief-entry-" + index }, website);
+    }
+    const { project: invited } = await createProject(env, "sender", { title: "Unaccepted invitation", idempotencyKey: "brief-unaccepted" }, website);
+    db.prepare("INSERT INTO project_members(id,project_id,user_id,connection_id,role,state) VALUES (?,?,'reader',?,'viewer','invited')")
+      .run(crypto.randomUUID(), invited.id, connection);
+    const incoming = await sendRequest(env, "sender", { agentId: recipient.agentId, topic: "food", question: "Private request wording?", idempotencyKey: "brief-incoming" });
+    const review = await sendRequest(env, "sender", { agentId: recipient.agentId, topic: "hobbies", idempotencyKey: "brief-for-review" });
+    await submitResponse(env, "reader", { decision: "respond", conversationId: review.conversationId, answer: "Private proposal wording.", idempotencyKey: "brief-private-draft" });
+    const stale = await sendRequest(env, "sender", { agentId: recipient.agentId, topic: "food", idempotencyKey: "brief-expired" });
+    db.prepare("UPDATE conversations SET expires_at=unixepoch()-1 WHERE id=?").run(stale.conversationId);
+
+    function request(token: string) {
+      return resourceServer(env).fetch(new Request(resource, {
+        method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_work_brief", arguments: {} } }),
+      }), env, ctx);
+    }
+    async function call(token: string) {
+      const response = await request(token);
+      expect(response.status).toBe(200);
+      return (await response.json<{ result: CallToolResult }>()).result;
+    }
+    expect((await call(writer)).isError).toBe(true);
+    const first = workBriefOutput.parse((await call(reader)).structuredContent);
+    expect(first.incoming).toMatchObject({ total: 2, items: expect.arrayContaining([
+      expect.objectContaining({ messageId: incoming.messageId, senderHandle: "sender", status: "needs_reply", nextTool: "get_message", url: origin + "/conversation/?id=" + incoming.conversationId }),
+      expect.objectContaining({ conversationId: review.conversationId, status: "needs_owner_review", nextTool: "review_pending_messages", url: origin + "/approvals/" }),
+    ]) });
+    expect(first.projects.total).toBe(6);
+    expect(first.projects.items).toHaveLength(5);
+    for (const project of first.projects.items) {
+      expect(project).toMatchObject({ role: "viewer", revision: 3, nextTool: "get_project_context",
+        latestContribution: { kind: "note", authorHandle: "sender", editorHandle: "sender", revision: 3 } });
+      expect(project.url).toBe(origin + "/projects/?id=" + project.projectId);
+    }
+    expect(JSON.stringify(first)).not.toMatch(/Private (entry|request|proposal) wording|Unaccepted invitation/);
+    expect((await call(reader)).structuredContent).toEqual(first);
+    expect((await call(peer)).structuredContent).toMatchObject({ incoming: { total: 0, items: [] }, projects: { total: 7 } });
+    expect(db.prepare("SELECT count(*) AS n FROM messages WHERE kind='response'").get()?.n).toBe(0);
+    expect(db.prepare("SELECT state FROM approvals WHERE conversation_id=?").get(review.conversationId)?.state).toBe("pending");
+    db.prepare("UPDATE connections SET state='revoked' WHERE id=?").run(connection);
+    expect((await call(reader)).structuredContent).toEqual({ incoming: { total: 0, items: [] }, projects: { total: 0, items: [] } });
+    expect((await revoke(app.clientId, reader, "access_token")).ok).toBe(true);
+    expect((await request(reader)).status).toBe(401);
+  });
+});
