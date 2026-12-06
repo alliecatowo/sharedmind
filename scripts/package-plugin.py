@@ -6,10 +6,11 @@ import json
 
 ROOT = Path(__file__).resolve().parents[1]
 source = ROOT / "plugin"
-origins = {
-    "production": "https://sharedmind.alliecatowo.workers.dev",
-    "staging": "https://sharedmind-staging.alliecatowo.workers.dev",
-}
+wrangler = json.loads((ROOT / "apps/api/wrangler.json").read_text())
+origins = {target: wrangler["env"][target]["vars"]["ORIGIN"] for target in ("production", "staging")}
+source_origin = json.loads((source / "plugin.json").read_text())["homepage"]
+if source_origin != origins["production"] or origins["staging"] == source_origin:
+    raise ValueError("Check the production plugin homepage and distinct staging and production origins before packaging.")
 package_files = {
     "plugin.json",
     "mcp.json",

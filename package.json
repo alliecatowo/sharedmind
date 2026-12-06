@@ -10,7 +10,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "pnpm -r --if-present lint",
     "test": "pnpm -r --if-present test",
-    "dev": "pnpm build && pnpm --filter ./apps/api dev",
+    "dev": "SHAREDMIND_WEB_TARGET=development pnpm build && pnpm --filter ./apps/api dev",
     "plugin": "python3 scripts/package-plugin.py",
     "vault": "uv run --frozen --project apps/vault sharedmind-vault",
     "vault:package": "python3 apps/vault/desktop/distribute.py",
