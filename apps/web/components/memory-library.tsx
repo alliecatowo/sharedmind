@@ -1,7 +1,7 @@
 "use client";
 import { ContextSearch } from "@/components/context-search";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -147,6 +147,26 @@ function LibraryContents() {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("mine");
   const items = vault.data?.memories ?? [];
+  const availableMemories = vault.data?.memories;
+  useEffect(() => {
+    if (!availableMemories) return;
+    let active = true;
+    const followCitation = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#memory-")) return;
+      const id = hash.slice("#memory-".length);
+      if (active && availableMemories.some(memory => memory.id === id)) setOpened(id);
+    };
+    queueMicrotask(followCitation);
+    window.addEventListener("hashchange", followCitation);
+    return () => { active = false; window.removeEventListener("hashchange", followCitation); };
+  }, [availableMemories]);
+  const closeMemory = () => {
+    if (window.location.hash.startsWith("#memory-")) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+    setOpened(null);
+  };
   const needle = query.trim().toLocaleLowerCase();
   const filtered = items.filter((m) => {
     const matchesText = (m.title + " " + (m.source.label ?? ""))
@@ -336,7 +356,7 @@ function LibraryContents() {
         <MemoryDetail
           key={opened}
           id={opened}
-          onClose={() => setOpened(null)}
+          onClose={closeMemory}
           onChanged={() => void vault.reload()}
         />
       )}

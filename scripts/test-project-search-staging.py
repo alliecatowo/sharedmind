@@ -100,6 +100,21 @@ def verify(owner, guest, cleanup):
     check(account_call(guest, "search_my_memories", {"query": QUERY})["searchedCount"] == 0,
           "Assistant search included a private note")
 
+    # A deliberate assistant grant enables a personal semantic result. Its
+    # receipt and revocation are independent of this account's project access.
+    note_path = "/api/memories/" + note["id"]
+    enabled = call(guest, note_path + "/shares", {"revision": note["revision"], "connectionIds": [],
+                  "assistantAccess": True}, method="PUT")["memory"]
+    note_hits = account_call(guest, "search_my_memories", {"query": QUERY})
+    check(note_hits["method"] == "hybrid" and [h["id"] for h in note_hits["results"]] == [note["id"]]
+          and note_hits["results"][0]["url"].endswith("#memory-" + note["id"]), "Enabled personal citation did not resolve")
+    receipts = call(guest, note_path + "/access-history")["receipts"]
+    check(any(r["scope"] == "owner_assistant" for r in receipts), "Missing personal search receipt")
+    call(guest, note_path + "/shares", {"revision": enabled["revision"], "connectionIds": [],
+         "assistantAccess": False}, method="PUT")
+    check(account_call(guest, "search_my_memories", {"query": QUERY})["searchedCount"] == 0, "Revoked note remained searchable")
+    print("Personal search respected opt-in, cited the source, recorded its read and removed it after revocation.", flush=True)
+
     expected = {"id": target["entryId"], "version": target["version"], "kind": "decision", "text": DECISION,
                 "authorHandle": author["handle"], "url": SITE + "/projects/?id=" + pid + "#entry-" + target["entryId"]}
     ranked_search(lambda: account_call(guest, "search_project_entries", search), expected, preview["revision"])
@@ -107,6 +122,9 @@ def verify(owner, guest, cleanup):
     native = Client()
     params = {"name": "search_project_entries", "arguments": {"query": QUERY, "limit": 2}}
     ranked_search(lambda: project_rpc(native, key, "tools/call", params)["result"]["structuredContent"], expected, preview["revision"])
+    activity = project_rpc(native, key, "tools/call", {"name": "get_project_changes", "arguments": {"afterRevision": 1}})["result"]["structuredContent"]
+    check(any(c["entryId"] == target["entryId"] and c["actorHandle"] == author["handle"] for c in activity["changes"]),
+          "Dedicated reader could not catch up from the prior project revision")
     scope = project_rpc(native, key, "tools/list")["result"]["tools"]
     check({t["name"] for t in scope} == {"search_project_entries", "get_project_context", "get_project_changes"}, "Project reader exposed account tools")
     print("Account and dedicated reader each ranked the decision first using two semantic candidates. Citation, version, and author matched.", flush=True)
