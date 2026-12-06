@@ -4,7 +4,11 @@ SharedMind lets two people give their assistants a shared place to work. A proje
 
 ## Verified host behavior
 
-On December 6, 2026, the signed-in desktop web Dot opened from ChatGPT's Dots page. Asked to report only its current SharedMind Production project count and tool name, it answered `0 — SharedMind Production list_projects`. An independent read through the authenticated production connector returned an empty project list. The Activity panel showed no per-call trace for this turn. This checks discovery and a live, empty-account read on release 0.6.1. A populated handoff, native desktop client, and an unattended Dot wake are separate tests. [Open a Dot](https://chatgpt.com/dots) · [Dot guide](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+On December 6, 2026, a signed-in Dot in Safari called SharedMind Production on 0.6.1 and reported zero projects. An independent account read matched. On staging, the same Dot then found a newly created private project at revision 3 with two entries. [Dot guide](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+
+**Staging 0.7.0.** The Dot initially reported the new tools unavailable. In ChatGPT, we opened Settings → SharedMind Staging → Refresh tools, then reloaded the Dot. Its work brief reported one project at revision 4. Asked where to park, it returned the updated garage location, bay 43 beside the orange lift, which had changed after the previous handoff. It attributed the decision, linked the exact entry at version 2, and reported hybrid search over both synthetic entries. The staging website independently showed the same wording, author, version and entry URL. This was an on-demand Dot turn on the desktop web host. The Activity panel did not expose a raw per-call trace. [Refresh and test an app](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+In ChatGPT’s plugin directory, **Open plugin** launched the native global project workspace. Selecting the rehearsal project showed its current revision and both attributed entries. The Decisions filter showed only the decision. **Discuss in chat** inserted the selected project ID, entry ID and revision into an editable composer draft. [Plugin extension verification](PLUGIN-EXTENSIONS.md)
 
 | Host surface | What the user can do | Design consequence |
 | --- | --- | --- |
