@@ -15,6 +15,7 @@ import type { Env } from "./env";
 import { addSavedMemoryCard, callMemoryApp, memoryAppResource, memoryAppTools, memoryCardMeta, readMemoryAppResource } from "./memory-app";
 import { callPersonalReplyApp, personalReplyResource, personalReplyTools, readPersonalReplyResource } from "./personal-reply-app";
 import { projectMentionTool, findProjectMentions, readMentionedProject } from "./project-app/mentions";
+import { workspaceApp } from "./project-workspace";
 import { callProjectApp, projectResource, projectReviewTools, readProjectResource } from "./project-app";
 import { callPermissionApp, permissionAppResource, permissionAppTools, readPermissionAppResource } from "./permission-app";
 import { approvalAppResource, approvalAppTools, callApprovalApp, readApprovalAppResource } from "./approval-app";
@@ -26,6 +27,7 @@ import {
 } from "./events/protocol";
 
 const apps = [
+  workspaceApp,
   { resource: approvalAppResource, tools: approvalAppTools, call: callApprovalApp,
     read: (origin: string) => readApprovalAppResource(approvalAppResource.uri, origin) },
   { resource: permissionAppResource, tools: permissionAppTools, call: callPermissionApp, read: readPermissionAppResource },
@@ -38,15 +40,20 @@ function requiredScope(readOnly: boolean | undefined) {
   return readOnly ? "sharedmind:read" : "sharedmind:write";
 }
 
+const workspaceDataTools = new Set(["list_projects", "get_project_context", "search_project_entries"]);
+
 function publishedTool(tool: Tool) {
   const securitySchemes = [
     { type: "oauth2", scopes: [requiredScope(tool.annotations?.readOnlyHint)] },
   ];
+  const widgetAccess = workspaceDataTools.has(tool.name)
+    ? { ui: { visibility: ["app", "model"] }, "openai/widgetAccessible": true }
+    : {};
   // ChatGPT documents the top-level policy plus a mirror for older clients.
   return {
     ...tool,
     securitySchemes,
-    _meta: { ...tool._meta, ...(tool.name === "save_memory" ? memoryCardMeta : {}), securitySchemes },
+    _meta: { ...tool._meta, ...widgetAccess, ...(tool.name === "save_memory" ? memoryCardMeta : {}), securitySchemes },
   };
 }
 
