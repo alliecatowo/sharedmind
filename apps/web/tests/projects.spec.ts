@@ -492,3 +492,24 @@ test("search opens the cited entry and the editor previews checklists without fe
   await expect(entry.getByRole("checkbox", { name: "Inspect ramp" })).toBeChecked();
   expect(remoteRequests).toBe(0);
 });
+
+test("a member can trace an edit to its live entry and see a withdrawal without its former wording", async ({ page }) => {
+  await fixture(page, "editor");
+  await page.route("**/api/projects/harbor/changes?afterRevision=*", route => {
+    const after = Number(new URL(route.request().url()).searchParams.get("afterRevision"));
+    return route.fulfill({ json: {
+      projectRevision: 4, historyStartsAt: 2, completeFromRequestedRevision: after >= 2, nextAfterRevision: null,
+      changes: [{ revision: 3, entryId: "d", entryVersion: 2, kind: "decision", action: "edited", actorHandle: "mina", changedAt: date, currentEntryUrl: "#entry-d" },
+        { revision: 4, entryId: "old", entryVersion: 2, kind: "note", action: "withdrawn", actorHandle: "ada", changedAt: date, currentEntryUrl: null }].filter(c => c.revision > after),
+    } });
+  });
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await expect(page.getByText("@mina edited a decision")).toBeVisible();
+  await expect(page.getByText("@ada withdrew a note")).toBeVisible();
+  await expect(page.getByText("Entry history begins at revision 2 for this project.")).toBeVisible();
+  await page.getByLabel("Changes after revision").fill("3");
+  await page.getByRole("button", { name: "Show changes" }).click();
+  await expect(page.getByText("@mina edited a decision")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Read current entry" })).toHaveCount(0);
+});

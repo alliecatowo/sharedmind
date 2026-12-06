@@ -34,7 +34,7 @@ export function ProjectActivity({ id, revision, close, openEntry }: {
       {!data.completeFromRequestedRevision && <p className="text-sm">Entry history begins at revision {data.historyStartsAt} for this project.</p>}
       {data.changes.length ? <ol className="max-h-[45dvh] overflow-y-auto divide-y">{data.changes.map(c =>
         <li key={c.revision} className="py-3">
-          <div className="font-medium">{c.actorHandle ? "@" + c.actorHandle : "A former contributor"} {c.action} a {c.kind}</div>
+          <div className="font-medium">{c.actorHandle ? "@" + c.actorHandle : "A former contributor"} {c.action === "withdrawn" ? "withdrew" : c.action} a {c.kind}</div>
           <div className="text-sm text-muted-foreground">Revision {c.revision} · {new Date(c.changedAt).toLocaleString()}</div>
           {c.currentEntryUrl && <button className="text-link text-sm" onClick={() => openEntry(c.entryId)}>Read current entry</button>}
         </li>)}</ol> : <p>No entry changes after revision {after}.</p>}
