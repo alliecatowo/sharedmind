@@ -64,6 +64,7 @@ export function Landing() {
             </p>
             <MemoryImport mode="download" triggerVariant="outline" />
             <div className="notebook-text-links">
+              <Link className="text-link" href="/vault/">Local Vault guide</Link>
               <Link className="text-link" href="/how-it-works/">
                 How connections work
               </Link>
