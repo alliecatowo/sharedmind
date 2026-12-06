@@ -18,6 +18,10 @@ A project switcher belongs in the global sidebar. A board for the current projec
 
 Settings and conversational onboarding can surface the current account, project permissions and event status. Composer mentions and forms can help disambiguate a named project. File viewers, an editor and a new-chat handoff become valuable when SharedMind exposes a stable file type or a concrete continuation. Prioritize opening, citing and updating one real project over collecting host integrations. Verify explicit, implicit and unrelated prompts in a new chat after a catalog refresh. [Extension catalog](https://developers.openai.com/plugins/build/extensions) · [Testing in ChatGPT](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 
+## Repeat the staging acceptance check
+
+Run `python3 scripts/test-project-search-staging.py` with a Wrangler identity for the staging database and the repository dependencies installed. The check provisions two temporary accounts, publishes two synthetic entries and asks where to park a car. It requires both the account MCP and the project-only MCP to rank the underground garage first with actual semantic coverage. It also checks the on-demand work brief, excludes a private memory, revokes access and removes the fixtures. The public event catalog and host scheduler are exercised separately. [Staging probe](../scripts/test-project-search-staging.py) · [Event verification](VERIFICATION.md)
+
 ## Distribution and competition
 
 The public GitHub catalog and private ChatGPT installation supply test builds. Public ChatGPT directory distribution requires a separate submission, review and publication. The repository's reviewer guide covers synthetic accounts and a repeatable walkthrough. [Release guide](PUBLISHING.md) · [Plugin submission](https://developers.openai.com/plugins/deploy/submission)
