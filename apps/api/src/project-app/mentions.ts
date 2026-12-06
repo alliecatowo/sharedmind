@@ -8,12 +8,16 @@ import type { AppSubject } from '../mcp-app/proof';
 
 const input = z.strictObject({ query: z.string().max(160) });
 const prefix = 'sharedmind://project/';
+const output = z.strictObject({ items: z.array(z.strictObject({
+  type: z.literal('resource_link'), uri: z.string(), name: z.string(), description: z.string(), mimeType: z.literal('application/json'),
+})).max(12) });
 
 export const projectMentionTool: Tool = {
   name: 'find_project_mentions',
   title: 'Mention a SharedMind project',
   description: 'Find projects you can currently open by title for the composer.',
   inputSchema: z.toJSONSchema(input) as Tool['inputSchema'],
+  outputSchema: z.toJSONSchema(output) as Tool['inputSchema'],
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   _meta: { ui: { visibility: ['app'] }, 'openai/visibility': 'private' },
 };
