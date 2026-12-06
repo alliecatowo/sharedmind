@@ -40,7 +40,7 @@ function requiredScope(readOnly: boolean | undefined) {
   return readOnly ? "sharedmind:read" : "sharedmind:write";
 }
 
-const workspaceDataTools = new Set(["list_projects", "get_project_context", "search_project_entries"]);
+const workspaceDataTools = new Set(["create_project", "list_projects", "get_project_context", "search_project_entries"]);
 
 function publishedTool(tool: Tool) {
   const securitySchemes = [

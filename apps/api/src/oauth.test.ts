@@ -1019,6 +1019,10 @@ describe("OAuth-backed MCP project handoff", () => {
       ui: { visibility: ["app"] }, "openai/visibility": "private",
     });
 
+    expect(tools.find(tool => tool.name === "create_project")?._meta).toMatchObject({
+      ui: { visibility: ["app", "model"] }, "openai/widgetAccessible": true,
+      securitySchemes: [{ type: "oauth2", scopes: ["sharedmind:write"] }],
+    });
     const workspace = tools.find(t => t.name === "open_project_workspace")!;
     const uri = "ui://sharedmind/project-workspace-v1.html";
     expect(workspace.inputSchema.required ?? []).toEqual([]);

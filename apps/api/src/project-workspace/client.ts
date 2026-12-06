@@ -12,6 +12,8 @@ let prepared = null;
 let generation = 0;
 let viewSequence = 0;
 let draftSequence = 0;
+let createKey = null;
+let pendingRoute;
 let ended = false;
 let rootSignature = null;
 
@@ -42,6 +44,13 @@ function reset() {
   generation++;
   viewSequence++;
   clearDraft();
+  createKey = null;
+  el("newTitle").value = "";
+  el("newTitle").disabled = false;
+  el("create").disabled = false;
+  el("cancelCreate").disabled = false;
+  show("createProject", false);
+  show("newProject", false);
   project = null;
   searchResults = null;
   selectedKind = "all";
@@ -72,7 +81,15 @@ function directory(items, next = null, append = false) {
   show("directory", true);
   const list = el("projectsList");
   if (!items.length) {
-    list.append(create("p", "Create your first project on SharedMind, or open a project invitation.", "empty"));
+    const empty = create("p", "You haven’t joined a project yet.", "empty");
+    if (!canCall() || !writeScope) {
+      const createLink = create("a", "Create a project on SharedMind");
+      createLink.href = site + "/projects/";
+      createLink.target = "_blank";
+      createLink.rel = "noopener noreferrer";
+      empty.append(" ", createLink);
+    }
+    list.append(empty);
   }
   for (const item of items) {
     const row = create(canCall() ? "button" : "a", "", "project-row");
@@ -87,6 +104,7 @@ function directory(items, next = null, append = false) {
     row.append(create("strong", item.title), create("small", item.role + " · rev " + item.revision));
     list.append(row);
   }
+  show("newProject", canCall() && writeScope);
   show("moreProjects", canCall() && !!next);
   el("moreProjects").disabled = false;
   el("moreProjects").onclick = () => openDirectory(next);
@@ -114,8 +132,32 @@ function render(result, summary = result?.structuredContent) {
   if (signature === rootSignature) return;
   rootSignature = signature;
   writeScope = summary.writeScope === true;
+  if (pendingRoute !== undefined && canCall()) {
+    const path = pendingRoute;
+    pendingRoute = undefined;
+    if (path) { openProject(path); return; }
+    if (summary.view !== "directory") { openDirectory(); return; }
+  }
   if (summary.view === "directory" && Array.isArray(summary.projects)) directory(summary.projects, summary.nextProjectAfter);
   if (summary.view === "project" && summary.project?.projectId && Array.isArray(summary.project.entries)) present(summary.project, summary.url);
+}
+// Entrypoint routes carry only a project ID. Access is checked again by the server.
+function applyHostRoute(context) {
+  const raw = context?.["openai/deepLink"]?.url;
+  if (ended || typeof raw !== "string") return;
+  let target = null;
+  if (raw !== "/" && raw !== "/projects" && raw !== "/projects/") {
+    if (!raw.startsWith("/projects/") && !raw.startsWith("/projects?")) return;
+    const route = new URL(raw, site);
+    const id = route.searchParams.get("id");
+    if (route.origin !== site || !["/projects", "/projects/"].includes(route.pathname) || route.hash ||
+        route.searchParams.size !== 1 || !id || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
+    target = id;
+  }
+  if (rootSignature === null) { pendingRoute = target; return; }
+  if (!canCall()) return;
+  if (target) { if (project?.projectId !== target) openProject(target); }
+  else openDirectory();
 }
 function unavailable() {
   reset();
@@ -133,7 +175,7 @@ async function openProject(id) {
   message("Opening the project…");
   try {
     const next = await read("get_project_context", { projectId: id });
-    if (current === generation && !ended) present(next, next.url);
+    if (current === generation && !ended) { present(next, next.url); el("title").focus(); }
   } catch { if (current === generation) unavailable(); }
 }
 async function openDirectory(after = null) {
@@ -200,9 +242,10 @@ function drawEntries() {
       };
       article.append(expand);
     }
-    if (searching && item.url) {
+    {
       const link = create("a", "Open source");
-      link.href = websiteLink(project.projectId, item.url);
+      const entryUrl = projectLink(project.projectId) + "#entry-" + encodeURIComponent(item.id);
+      link.href = searching ? websiteLink(project.projectId, item.url || entryUrl) : entryUrl;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       article.append(link);
@@ -214,6 +257,50 @@ function drawEntries() {
   show("older", !searching && canCall() && !!project.nextCursor);
 }
 
+function newKey(prefix) {
+  return prefix + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, "0")).join("");
+}
+function bindDirectory() {
+  const title = el("newTitle");
+  const create = el("create");
+  const cancel = el("cancelCreate");
+  el("newProject").onclick = () => {
+    if (!canCall() || !writeScope) return;
+    show("newProject", false);
+    show("createProject", true);
+    title.focus();
+  };
+  cancel.onclick = () => {
+    title.value = "";
+    createKey = null;
+    show("createProject", false);
+    show("newProject", true);
+    el("newProject").focus();
+    message("");
+  };
+  title.oninput = () => { createKey = null; };
+  async function submit(event) {
+    if (!event.isTrusted || create.disabled || !title.reportValidity() || !canCall() || !writeScope) return;
+    const name = title.value.trim();
+    if (!name) { title.focus(); message("Enter a project name."); return; }
+    createKey ??= newKey("project-");
+    const current = generation;
+    title.disabled = create.disabled = cancel.disabled = true;
+    message("Creating your project…");
+    try {
+      const next = await read("create_project", { title: name, idempotencyKey: createKey });
+      if (current !== generation || ended) return;
+      if (!next.project?.id) throw new Error();
+      await openProject(next.project.id);
+    } catch {
+      if (current !== generation || ended) return;
+      title.disabled = create.disabled = cancel.disabled = false;
+      message("Could not confirm creation. Retry with the same name or check Projects on SharedMind.");
+    }
+  }
+  create.onclick = submit;
+  title.onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); submit(event); } };
+}
 function bindComposer() {
   const draft = el("draft");
   const type = el("kind");
@@ -260,7 +347,7 @@ function bindComposer() {
     const kind = type.value;
     const projectId = project.projectId;
     const current = ++draftSequence;
-    key ??= "workspace-" + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, "0")).join("");
+    key ??= newKey("workspace-");
     reviewButton.disabled = true;
     message("Preparing the exact wording for review…");
     try {
@@ -393,6 +480,7 @@ function start() {
   };
   el("search").onclick = search;
   el("query").onkeydown = event => { if (event.key === "Enter") search(event); };
+  bindDirectory();
   bindComposer();
 }
 `;

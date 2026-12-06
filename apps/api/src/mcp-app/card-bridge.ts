@@ -41,11 +41,13 @@ export function buildCardBridge(workspace = false) {
         hostCapabilities = message.result.hostCapabilities;
         bridge = true;
         theme(message.result.hostContext?.theme);
+        ${workspace ? 'applyHostRoute(message.result.hostContext);' : ''}
         post({ method: "ui/notifications/initialized" });
       } else if (bridge && message.method === "ui/notifications/tool-result") {
         render(message.params);
       } else if (bridge && message.method === "ui/notifications/host-context-changed") {
         theme(message.params?.theme);
+        ${workspace ? 'applyHostRoute(message.params);' : ''}
       } else if (bridge && message.method === "ui/resource-teardown") {
         onTeardown();
         if (message.id !== undefined) post({ id: message.id, result: {} });

@@ -17,8 +17,8 @@ const installCommands = [
 
 function CopyText({ value, label }: { value: string; label: string }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-2 rounded-md border bg-muted px-3 py-2">
-      <code className="my-1 min-w-0 flex-1 whitespace-pre-wrap break-all text-sm">{value}</code>
+    <div className="grid items-start justify-items-start gap-2 rounded-md border bg-muted px-3 py-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <code className="my-1 min-w-0 max-w-full whitespace-pre-wrap break-all text-sm">{value}</code>
       <CopyButton text={value} label={label} />
     </div>
   );
@@ -73,7 +73,7 @@ export default function Install() {
               <h2 className="font-serif text-3xl">Managed marketplace</h2>
               <p>The <a className="text-link" href={repository}>SharedMind plugin catalog</a> lets a desktop client or workspace follow new releases. Each person connects their own account.</p>
               <h3 className="font-semibold">On a computer with Codex CLI</h3>
-              <CopyText value={installCommands} label="Copy marketplace installation commands" />
+              <CopyText value={installCommands} label="Copy install commands" />
               <p>To check for catalog updates, run <code className="break-words">codex plugin marketplace upgrade sharedmind-marketplace</code>. To read a live project in Codex, <a className="text-link" href="#projects">connect a project key</a>. For your personal inbox and memory banks, <a className="text-link" href="#chatgpt">connect your account in ChatGPT</a>.</p>
               <h3 className="font-semibold">For a ChatGPT workspace admin</h3>
               <p>In <strong>Admin console → Plugins → Add → Import marketplace</strong>, paste the repository URL below. Leave Path empty and use the default branch to receive daily updates. Select Import, review access for SharedMind, and let members authorize their own connections.</p>

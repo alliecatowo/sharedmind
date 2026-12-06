@@ -18,7 +18,7 @@ const directory = { view: 'directory', writeScope: true, projects: [{ id: projec
 type Call = { name: string; arguments: Record<string, unknown> };
 type Result = { structuredContent: object; _meta?: object } | { isError: true };
 
-async function hostWorkspace(page: Page, initial: object, call: (params: Call) => Result, serverTools = true) {
+async function hostWorkspace(page: Page, initial: object, call: (params: Call) => Result, serverTools = true, hostContext: object = {}) {
   const messages: { text: string; options: object }[] = [];
   await page.exposeFunction('workspaceHostCall', call);
   await page.exposeFunction('workspaceHostMessage', (text: string, options: object) => { messages.push({ text, options }); return {}; });
@@ -33,7 +33,7 @@ async function hostWorkspace(page: Page, initial: object, call: (params: Call) =
     window.addEventListener("message", async event => {
       if(event.source !== frame.contentWindow) return;
       const m = event.data;
-      if (m.method === "ui/initialize") send({id:m.id,result:{protocolVersion:"2026-01-26",hostCapabilities:${serverTools ? '{serverTools:{},message:{text:{}},experimental:{"openai/message":{}}}' : '{}'}}});
+      if (m.method === "ui/initialize") send({id:m.id,result:{protocolVersion:"2026-01-26",hostContext:${JSON.stringify(hostContext)},hostCapabilities:${serverTools ? '{serverTools:{},message:{text:{}},experimental:{"openai/message":{}}}' : '{}'}}});
       if (m.method === "ui/notifications/initialized") send({method:"ui/notifications/tool-result",params:{structuredContent:${JSON.stringify(initial)}}});
       if (m.method === "tools/call") send({id:m.id,result:await window.workspaceHostCall(m.params)});
       if (m.method === "ui/message") send({id:m.id,result:await window.workspaceHostMessage(m.params.content[0].text, m.params._meta)});
@@ -73,6 +73,7 @@ test('browse, search, discuss and review a project entry with the host', async (
   await card.getByRole('button', { name: /Field guide/ }).click();
   await expect(card.getByRole('heading', { name: project.title })).toBeVisible();
   await expect(card.getByText('Juniper (@juniper)', { exact: false }).first()).toBeVisible();
+  await expect(card.locator('article').first().getByRole('link', { name: 'Open source' })).toHaveAttribute('href', url + '#entry-' + entryId);
   await card.getByRole('button', { name: 'Decisions', exact: true }).click();
   await expect(card.locator('article')).toHaveCount(1);
   await card.getByRole('button', { name: 'Discuss in chat' }).click();
@@ -155,4 +156,75 @@ test('the legacy host opens the same website and accepts project navigation with
   await expect(card.locator('html')).toHaveAttribute('data-theme', 'dark');
   await card.getByRole('link', { name: 'Open on SharedMind' }).click();
   await expect.poll(() => calls).toEqual([url]);
+});
+
+test('a first-time user can create a private project, retry safely and add its first entry', async ({ page }) => {
+  const creates: Call[] = [];
+  const privateProject = { ...project, entries: [], nextCursor: null, omittedCount: 0, role: 'owner' };
+  const { card } = await hostWorkspace(page, { ...directory, projects: [] }, params => {
+    if (params.name === 'create_project') {
+      creates.push(params);
+      if (creates.length === 1) return { isError: true };
+      return { structuredContent: { project: { id: projectId }, url } };
+    }
+    return { structuredContent: privateProject };
+  });
+  await card.getByRole('button', { name: 'New project' }).click();
+  const name = card.getByRole('textbox', { name: 'Project name' });
+  await expect(name).toBeFocused();
+  await name.fill(project.title);
+  const create = card.getByRole('button', { name: 'Create project' });
+  await create.evaluate(el => (el as HTMLButtonElement).click());
+  expect(creates).toEqual([]);
+  await create.click();
+  await expect(card.getByRole('status')).toContainText('Retry with the same name');
+  await name.press('Enter');
+  await expect(card.getByRole('heading', { name: project.title })).toBeFocused();
+  expect(creates).toHaveLength(2);
+  expect(creates[0]).toEqual(creates[1]);
+  await card.getByRole('button', { name: 'Add entry' }).click();
+  await expect(card.getByRole('textbox', { name: 'Wording' })).toBeFocused();
+});
+
+test('a read-only, empty directory offers an actionable website link', async ({ page }) => {
+  const { card } = await hostWorkspace(page, { ...directory, projects: [], writeScope: false }, () => { throw new Error('unexpected call'); });
+  await expect(card.getByRole('button', { name: 'New project' })).toHaveCount(0);
+  await expect(card.getByRole('link', { name: 'Create a project on SharedMind' })).toHaveAttribute('href', origin + '/projects/');
+});
+
+test('native deep links open a permitted project, ignore external paths and recheck a changed selection', async ({ page }) => {
+  const visited: Call[] = [];
+  const { card } = await hostWorkspace(page, directory, params => {
+    visited.push(params);
+    return params.arguments.projectId === projectId ? { structuredContent: project } : { isError: true };
+  }, true, { 'openai/deepLink': { url: '/projects/?id=' + projectId } });
+  await expect(card.getByRole('heading', { name: project.title })).toBeVisible();
+  expect(visited.map(c => c.name)).toEqual(['get_project_context']);
+  const route = (url: string) => page.evaluate(url => {
+    document.querySelector('iframe')!.contentWindow!.postMessage({
+      jsonrpc: '2.0', method: 'ui/notifications/host-context-changed', params: { 'openai/deepLink': { url } },
+    }, '*');
+  }, url);
+  await route('//unrelated.invalid/projects/?id=' + projectId);
+  await route('/projects/?id=' + projectId + '&extra=1');
+  await route('/projects/?id=' + entryId);
+  await expect(card.getByRole('status')).toContainText('unavailable');
+  expect(visited).toHaveLength(2);
+  await expect(card.locator('article')).toHaveCount(0);
+});
+
+test('the narrow dark workspace preserves entry text, readable content and keyboard actions', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const longText = 'Proofread the index. '.repeat(270);
+  const data = { view: 'project', writeScope: false, project: { ...project, entries: [{ ...entry, text: longText }] }, url };
+  const { card } = await hostWorkspace(page, data, () => ({ isError: true }), false, { theme: 'dark' });
+  await expect(card.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const expand = card.getByRole('button', { name: 'Read full entry' });
+  await expand.focus();
+  await expand.press('Enter');
+  await expect(card.locator('article p')).toHaveText(longText);
+  await expect(card.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
+  expect(await card.locator('html').evaluate(el => el.scrollWidth <= window.innerWidth)).toBe(true);
+  const audit = await new AxeBuilder({ page }).analyze();
+  expect(audit.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
 });
