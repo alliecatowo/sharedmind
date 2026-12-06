@@ -1,0 +1,25 @@
+# SharedMind in ChatGPT and Dot
+
+SharedMind lets two people give their assistants a shared place to work. A project handoff carries its revision, contributors and source URL across chats. Each assistant reads with its owner's current access. A participant can also send a request to a trusted connection and retrieve its released reply. The project and the exchange remain available when a chat ends. [Project architecture](ARCHITECTURE.md) · [Broker contracts](BROKER.md)
+
+## Verified host behavior
+
+On December 6, 2026, the signed-in desktop web Dot opened from ChatGPT's Dots page. Asked to report only its current SharedMind Production project count and tool name, it answered `0 — SharedMind Production list_projects`. An independent read through the authenticated production connector returned an empty project list. The Activity panel showed no per-call trace for this turn. This checks discovery and a live, empty-account read on release 0.6.1. A populated handoff, native desktop client, and an unattended Dot wake are separate tests. [Open a Dot](https://chatgpt.com/dots) · [Dot guide](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
+
+| Host surface | What the user can do | Design consequence |
+| --- | --- | --- |
+| ChatGPT conversation | Discover tools, read a project handoff, review an exact change in a card | Return the same essential result in structured text. Link to the project for a durable source. [MCP tools and UI](https://developers.openai.com/plugins/build/chatgpt-ui) |
+| Dot | Call the connected tools directly, or delegate a continuing responsibility | Give it a short, read-only account brief. Dot's current host cannot render iframe-based MCP components. Include actionable IDs and links for work that needs the owner. [Headless interaction](https://developers.openai.com/commerce/guides/build-a-plugin) · [Dot responsibilities](https://developers.openai.com/training/walkthroughs/personalize-your-dot) |
+| Work tasks | Subscribe to an incoming request or a released reply | Installation, subscription, receipt and release are separate milestones. Inspect the subscribed chat, verify receipt by event ID, and recover a missed item from the inbox. Scheduling requires an eligible host and an owner-chosen task. [SharedMind event lifecycle](EVENTS.md) · [Plugin events](https://developers.openai.com/plugins/build/mcp-events) · [ChatGPT tasks](https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt) |
+
+## Which extensions fit
+
+A project switcher belongs in the global sidebar. A board for the current project belongs beside the chat. A deep link should reopen the selected project. When a person selects an entry, send its ID and revision as model context so “what led to this decision?” has an unambiguous source. Preserve a text handoff for smaller and headless hosts. Present a review card for a proposed edit when the acting member can publish it. Show the exact wording and who can read the result. [Plugin extensions](https://developers.openai.com/plugins/build/extensions) · [UI and model context](https://developers.openai.com/plugins/build/chatgpt-ui)
+
+Settings and conversational onboarding can surface the current account, project permissions and event status. Composer mentions and forms can help disambiguate a named project. File viewers, an editor and a new-chat handoff become valuable when SharedMind exposes a stable file type or a concrete continuation. Prioritize opening, citing and updating one real project over collecting host integrations. Verify explicit, implicit and unrelated prompts in a new chat after a catalog refresh. [Extension catalog](https://developers.openai.com/plugins/build/extensions) · [Testing in ChatGPT](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+## Distribution and competition
+
+The public GitHub catalog and private ChatGPT installation supply test builds. Public ChatGPT directory distribution requires a separate submission, review and publication. The repository's reviewer guide covers synthetic accounts and a repeatable walkthrough. [Release guide](PUBLISHING.md) · [Plugin submission](https://developers.openai.com/plugins/deploy/submission)
+
+The organizer lists a fully in-person San Francisco event on December 10, 2026. The announced prize is $1 million in **OpenAI API credits**. Finalists pitch a panel including OpenAI and investors. Teams have up to three people. Each builder applies individually and needs approval and confirmation. The listing gives no judging weights or eligibility terms for existing code. Keep the baseline commit and event-day changes identifiable. [Organizer's event listing](https://cerebralvalley.ai/e/openai-built-for-chatgpt-sf-hackathon)
