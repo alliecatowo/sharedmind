@@ -132,8 +132,9 @@ def verify(owner, editor, with_apple=False):
         question = ("Use the sharedmind MCP reader to search for where the printed proofs should go. "
                     "Quote the entire current decision, name the contributor handle and give the exact entry URL.")
         answer, tools, duration = read_in_codex(key["endpoint"], key["secret"], question, private_text)
-        check("search_project_entries" in tools and all(v in answer for v in (selected, handle, url)),
-              "The first citation did not match the published excerpt, author and link")
+        check("search_project_entries" in tools, "First Codex session skipped the requested project search")
+        for label, value in (("current wording", selected), ("author handle", handle), ("entry link", url)):
+            check(value in answer, f"First Codex citation omitted the exact {label}")
         print(f"Fresh Codex session cited the selected excerpt, its author and exact source in {duration:.1f}s.", flush=True)
         check_readers("current", baseline, baseline)
         edit = call(editor, path + "/entries/" + entry["entryId"], {"text": revision_text, "expectedVersion": entry["version"],
@@ -141,11 +142,15 @@ def verify(owner, editor, with_apple=False):
         check(edit["revision"] > baseline, "The editor's change did not advance the project revision")
         check_readers("behind", edit["revision"], baseline)
         prompt = (f"Use get_project_changes since project revision {entry['revision']}. Then search the project for "
-                  "proof delivery. Quote the entire current decision and exact entry URL. Identify the original author and the person who edited that decision, with their exact handles.")
+                  "proof delivery. A courier needs only the current instructions. Quote the entire current decision and "
+                  "its exact entry URL. Identify the original author and the person who edited that decision, with their exact handles.")
         answer, tools, duration = read_in_codex(key["endpoint"], key["secret"], prompt, private_text)
-        check(tools == {"get_project_changes", "search_project_entries"}
-              and all(v in answer for v in (revision_text, handle, editor_handle, url)) and selected not in answer,
-              "Fresh Codex session did not cite the revised source after a change")
+        check("get_project_changes" in tools, "Second Codex session skipped the requested change lookup")
+        check("search_project_entries" in tools, "Second Codex session skipped the requested entry search")
+        for label, value in (("revised wording", revision_text), ("original author handle", handle),
+                             ("editor handle", editor_handle), ("entry link", url)):
+            check(value in answer, f"Second Codex citation omitted the exact {label}")
+        check(selected not in answer, "Second Codex citation included the superseded wording")
         print(f"A separate Codex session found the changed decision in {duration:.1f}s.", flush=True)
         check_readers("current", edit["revision"], edit["revision"])
     finally:

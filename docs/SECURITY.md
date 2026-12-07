@@ -41,6 +41,10 @@ ChatGPT's sandbox renders the workspace. Authored text is inserted as text, secu
 
 On December 6, the production JavaScript audit and the advisory check of all 21 locked Python packages used for inference returned zero known vulnerabilities. The model export and tokenizer both matched their pinned SHA-256 checksums in the running non-root Linux image. Inference uses a private CPU container with network egress disabled. A synthetic, zero-word-overlap question passed through the local Workers runtime and ranked the relevant source first. [Model provenance](../apps/embeddings/MODEL-NOTICE).
 
+## Development dependencies
+
+The full workspace audit on December 6, 2026 found a high-severity WebSocket memory-exhaustion advisory in the development CLI. Wrangler 4.170.0 brought in Miniflare with `ws` 8.21.0. Updating the API workspace to Wrangler 4.171.0 resolved the dependency through its supported Miniflare version, which pins `ws` 8.23.1. The lockfile now has one `ws` version. Both `pnpm audit` and `pnpm audit --prod` returned zero known advisories after the update. Wrangler 4.171.0 completed a staging deployment dry run with both container bindings. [GitHub security advisory](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)
+
 ## Encoder operating system
 
 The earlier Debian 13 image produced 93 distinct OS advisories in Grype, including four critical package matches for the same CPython TLS server callback issue. The replacement uses Wolfi packages with CPython 3.13.18 and OpenSSL 4.0.4. Grype 0.122.1 scanned both Linux AMD64 and ARM64 release builds with the same database used for the Debian scan (December 6, 2026 at 06:20 UTC). Each build had eight distinct CPython matches from NVD and zero high or critical findings. Five were medium, two low and one negligible. Grype reported unknown fix status for all eight. The distributions use different advisory feeds. [Debian advisory](https://security-tracker.debian.org/tracker/CVE-2026-19445) · [Wolfi security advisories](https://github.com/wolfi-dev/advisories)
