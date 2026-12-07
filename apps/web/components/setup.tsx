@@ -246,6 +246,13 @@ export function Setup() {
                     If you already have them, open each task in ChatGPT and replace
                     its instructions while keeping the existing event trigger.
                   </p>
+                  <p>
+                    If the connection test works but a friend gets no reply, open
+                    <strong> Incoming requests</strong> in ChatGPT’s Scheduled view.
+                    A task saved with “process setup tests only” skips real messages.
+                    Use <strong>Copy Incoming requests instructions</strong> below to
+                    update that task. Then try a new message from the connection.
+                  </p>
                   <details>
                     <summary className="text-sm text-primary cursor-pointer mb-3">
                       View the standing instruction

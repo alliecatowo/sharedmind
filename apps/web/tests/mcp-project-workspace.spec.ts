@@ -93,11 +93,11 @@ test('browse, search, discuss and review a project entry with the host', async (
   await card.getByRole('button', { name: 'Add entry' }).click();
   await card.getByRole('textbox', { name: 'Wording' }).fill('Private idea.');
   await card.getByRole('button', { name: 'Review entry' }).click();
-  await expect(card.locator('blockquote')).toHaveText('Private idea.');
+  await expect(card.locator('#exact')).toHaveText('Private idea.');
   await card.getByRole('button', { name: 'Edit wording' }).click();
   await card.getByRole('textbox', { name: 'Wording' }).fill(wording);
   await card.getByRole('button', { name: 'Review entry' }).click();
-  await expect(card.locator('blockquote')).toHaveText(wording);
+  await expect(card.locator('#exact')).toHaveText(wording);
   await expect(card.getByText('Note for Field guide (owned by @juniper)')).toBeVisible();
   await card.getByRole('button', { name: 'Add to project' }).evaluate(el => (el as HTMLButtonElement).click());
   expect(published).toBe(false);
@@ -106,7 +106,7 @@ test('browse, search, discuss and review a project entry with the host', async (
   await page.screenshot({ path: testInfo.outputPath('workspace-review.png') });
   await card.getByRole('button', { name: 'Keep private' }).click();
   expect(published).toBe(false);
-  await expect(card.locator('blockquote')).toBeEmpty();
+  await expect(card.locator('#exact')).toBeEmpty();
   await card.getByRole('button', { name: 'Add entry' }).click();
   await card.getByRole('textbox', { name: 'Wording' }).fill(wording);
   await card.getByRole('button', { name: 'Review entry' }).click();
@@ -163,6 +163,7 @@ test('a host without server tool calls renders attributed entries and a website 
   await expect(card.locator('article').first()).toContainText(entry.text);
   await expect(card.getByRole('link', { name: 'Open on SharedMind' })).toHaveAttribute('href', url);
   await expect(card.getByRole('button', { name: 'Add entry' })).toHaveCount(0);
+  await expect(card.getByRole('button', {name:/^Revise /})).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Search project' })).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Follow changes' })).toHaveCount(0);
 });
@@ -311,4 +312,135 @@ test('a temporary keyword fallback keeps the query and lets the person retry sem
   await expect(card.getByRole('status')).toHaveText('Matched project wording and meaning.');
   await expect(card.getByRole('searchbox')).toHaveValue('paper');
   expect(queries).toBe(2);
+});
+
+test('an editor compares a collaborator’s later version and confirms the same source before saving a revision', async ({page}) => {
+  const proposed = 'Use warm white stock for the full print run.';
+  const changed = 'Use blue stock for the first run.';
+  const secondEditor = {agentId:'moss',displayName:'Moss',handle:'moss'};
+  let version = 1;
+  const calls: Call[] = [];
+  const {card} = await hostWorkspace(page,{view:'project',writeScope:true,project,url}, params => {
+    calls.push(params);
+    if (params.name === 'get_project_context') return {structuredContent:{...project,revision:version + 2,entries:[{
+      ...entry,version,text:version===2?changed:proposed,updatedBy:secondEditor,
+    }]}};
+    if (params.name === 'review_project_edit') return {structuredContent:{status:'ready',projectUrl:url+'#entry-'+entryId},
+      _meta:{'sharedmind/project-update':{operation:'edit',projectId,entryId,expectedVersion:version,projectTitle:project.title,ownerHandle:'juniper',
+        authorHandle:'juniper',editorHandle:version===1?'juniper':'moss',kind:'decision',previousText:version===1?entry.text:changed,text:params.arguments.text,
+        expiresAt:Math.floor(Date.now()/1000)+300,proof:'proof-'+version}}};
+    if (params.name === 'publish_reviewed_project_update') {
+      if (version===1) {version=2;return {isError:true};}
+      version=3;return {structuredContent:{entryId,version:3,revision:5}};
+    }
+    throw new Error('Unexpected tool '+params.name);
+  });
+  await card.getByRole('button',{name:'Revise decision'}).click();
+  const draft=card.getByRole('textbox',{name:'Your proposed wording'});
+  await expect(draft).toHaveValue(entry.text);
+  await draft.fill(proposed);
+  await card.getByRole('button',{name:'Review revision'}).click();
+  const reviewed=card.getByRole('region',{name:'Review revision'});
+  await expect(reviewed).toContainText('Version 1');
+  await expect(reviewed).toContainText(entry.text);
+  await expect(reviewed).toContainText(proposed);
+  const save=card.getByRole('button',{name:'Save revision'});
+  await save.evaluate(el=>(el as HTMLButtonElement).click());
+  expect(calls.map(c=>c.name)).toEqual(['review_project_edit']);
+  await save.click();
+  await expect(draft).toHaveValue(proposed);
+  await expect(card.getByRole('status')).toContainText('Someone revised this entry');
+  await expect(card.locator('#compose')).toContainText(changed);
+  await expect(card.locator('#compose')).toContainText('Last edited by @moss');
+  await expect(save).toHaveCount(0);
+  expect(calls.map(c=>c.name)).toEqual(['review_project_edit','publish_reviewed_project_update','get_project_context']);
+  await card.getByRole('button',{name:'Review revision'}).click();
+  await expect(reviewed).toContainText('Version 2');
+  await expect(reviewed).toContainText('Written by @juniper');
+  expect(await card.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  const audit=await new AxeBuilder({page}).analyze();
+  expect(audit.violations.filter(item=>item.impact==='serious'||item.impact==='critical')).toEqual([]);
+  await expect(reviewed).toContainText(changed);
+  await save.click();
+  await expect(card.getByRole('status')).toHaveText('Entry revised at revision 5.');
+  await expect(card.locator('article')).toContainText(proposed);
+  await expect(card.locator('article').getByRole('link',{name:'Open source'})).toHaveAttribute('href',url+'#entry-'+entryId);
+  const reviewArgs=calls.filter(c=>c.name==='review_project_edit').map(c=>c.arguments);
+  expect(reviewArgs).toEqual([1,2].map(expectedVersion=>({projectId,entryId,expectedVersion,text:proposed,idempotencyKey:expect.any(String)})));
+  expect(reviewArgs[0]?.idempotencyKey).not.toBe(reviewArgs[1]?.idempotencyKey);
+  expect(calls.filter(c=>c.name==='publish_reviewed_project_update').map(c=>c.arguments)).toEqual([
+    {proof:'proof-1',text:proposed},{proof:'proof-2',text:proposed},
+  ]);
+});
+
+test('losing the project role during revision clears the comparison and keeps a link to its source', async ({page})=>{
+  const calls:Call[]=[];
+  const {card}=await hostWorkspace(page,{view:'project',writeScope:true,project,url},params=>{
+    calls.push(params);
+    return params.name==='get_project_context' ? {structuredContent:{...project,role:'viewer'}} : {isError:true};
+  });
+  await card.getByRole('button',{name:'Revise decision'}).click();
+  await card.getByRole('textbox',{name:'Your proposed wording'}).fill('Unsent private fixture.');
+  await card.getByRole('button',{name:'Review revision'}).click();
+  await expect(card.getByRole('status')).toContainText('could not be verified');
+  await expect(card.locator('#draft')).toHaveValue('');
+  await expect(card.locator('#composeCurrent')).toBeEmpty();
+  await expect(card.locator('article')).toHaveCount(0);
+  await expect(card.getByRole('button',{name:'Save revision'})).toHaveCount(0);
+  await expect(card.getByRole('link',{name:'Open on SharedMind'})).toHaveAttribute('href',url+'#entry-'+entryId);
+  expect(calls.map(x=>x.name)).toEqual(['review_project_edit','get_project_context']);
+});
+
+test('a refreshed host view invalidates an open proof while preserving the unsent proposal in the same editable entry', async({page})=>{
+  const second={...entry,version:2,text:'The other contributor’s revision.',updatedBy:{...author,handle:'moss'}};
+  const revisedProject={...project,revision:4,entries:[second]};
+  const calls:Call[]=[];
+  const {card}=await hostWorkspace(page,{view:'project',project,url,writeScope:true},call=>{
+    calls.push(call);
+    if(call.name==='get_project_context')return {structuredContent:revisedProject};
+    if(call.name==='review_project_edit')return {structuredContent:{status:'ready',projectUrl:url+'#entry-'+entryId},_meta:{
+      'sharedmind/project-update':{projectId,entryId,expectedVersion:1,operation:'edit',proof:'first',expiresAt:Math.floor(Date.now()/1000)+300,
+        previousText:entry.text,text:call.arguments.text,authorHandle:'juniper',editorHandle:'juniper',projectTitle:project.title,ownerHandle:'juniper',kind:'decision'},
+    }};
+    throw new Error('Unexpected write');
+  });
+  await card.getByRole('button',{name:'Revise decision'}).click();
+  const draft=card.getByRole('textbox',{name:'Your proposed wording'});
+  await draft.fill('My unsent change.');
+  await card.getByRole('button',{name:'Review revision'}).click();
+  await expect(card.getByRole('button',{name:'Save revision'})).toBeVisible();
+  await page.evaluate((next)=>document.querySelector('iframe')!.contentWindow!.postMessage({jsonrpc:'2.0',
+    method:'ui/notifications/tool-result',params:{structuredContent:next}},'*'),
+    {view:'project',project:revisedProject,url,writeScope:true});
+  await expect(draft).toHaveValue('My unsent change.');
+  await expect(card.locator('#composeCurrent')).toHaveText(second.text);
+  await expect(card.getByRole('button',{name:'Save revision'})).toHaveCount(0);
+  expect(calls.map(c=>c.name)).toEqual(['review_project_edit','get_project_context']);
+});
+
+test('an expired revision checks access before showing any earlier wording again',async({page})=>{
+  await page.clock.install();
+  const expiresAt=Math.floor(Date.now()/1000)+20;
+  const calls:Call[]=[];
+  const {card}=await hostWorkspace(page,{view:'project',project,url,writeScope:true},call=>{
+    calls.push(call);
+    if(call.name==='review_project_edit')return {structuredContent:{status:'ready',projectUrl:url+'#entry-'+entryId},_meta:{
+      'sharedmind/project-update':{operation:'edit',projectId,entryId,expectedVersion:1,previousText:entry.text,text:call.arguments.text,
+        kind:'decision',projectTitle:project.title,ownerHandle:'juniper',authorHandle:'juniper',editorHandle:'juniper',proof:'expiring',expiresAt},
+    }};
+    if(call.name==='get_project_context')return {isError:true};
+    throw new Error('Unexpected write');
+  });
+  await card.getByRole('button',{name:'Revise decision'}).click();
+  await card.getByRole('textbox',{name:'Your proposed wording'}).fill('Private proposal before access ended.');
+  await card.getByRole('button',{name:'Review revision'}).click();
+  await expect(card.getByRole('button',{name:'Save revision'})).toBeVisible();
+  await page.clock.fastForward(21000);
+  await card.getByRole('button',{name:'Save revision'}).click();
+  await expect(card.getByRole('status')).toContainText('could not be verified');
+  await expect(card.locator('#draft')).toHaveValue('');
+  await expect(card.locator('#exact')).toBeEmpty();
+  await expect(card.locator('#composeCurrent')).toBeEmpty();
+  await expect(card.locator('article')).toHaveCount(0);
+  expect(calls.map(c=>c.name)).toEqual(['review_project_edit','get_project_context']);
 });

@@ -207,6 +207,12 @@ export default function ReviewerWalkthrough() {
               recording of unattended execution.
             </p>
           </div>
+          <p className="mt-4 max-w-3xl text-sm leading-relaxed text-muted-foreground">
+            In a separate live staging test, a ChatGPT Work task answered a new
+            custom question from a connection whose two owners had enabled
+            unattended replies. The sender saw one automatic final reply after
+            31 seconds. The sender had no follow-up task.
+          </p>
           <div className="mt-6 grid items-start gap-7 lg:grid-cols-2">
             <figure>
               <a
