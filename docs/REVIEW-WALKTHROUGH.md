@@ -1,6 +1,6 @@
 # Reviewer walkthrough provenance
 
-The [reviewer walkthrough](https://sharedmind.alliecatowo.workers.dev/review/walkthrough/) opens with three captures of a project decision and links to a public interactive sample. A captioned messaging recording, transcript, two native ChatGPT stills and test receipts follow.
+The [reviewer walkthrough](https://sharedmind.alliecatowo.workers.dev/review/walkthrough/) opens with an observed ChatGPT Work update after a teammate edited a project. A separate film follows two Codex sessions across an edit. Three captures then show a decision in the plugin workspace and link to the interactive sample. A captioned messaging recording, transcript, two native ChatGPT stills and test receipts follow.
 
 ## Project workspace stills
 
