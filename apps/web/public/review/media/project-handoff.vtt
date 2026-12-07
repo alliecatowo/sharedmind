@@ -1,0 +1,41 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:04.800
+Tideway print delivery. Two fresh Codex sessions
+read one fictional project on SharedMind staging.
+
+00:00:05.200 --> 00:00:08.400
+Maya publishes just the delivery sentence
+from a private note to her shared project.
+
+00:00:08.400 --> 00:00:11.800
+The rest of the note stayed outside
+the reader’s responses.
+
+00:00:12.200 --> 00:00:18.250
+First Codex session, 14.7 seconds.
+“Deliver the paper proofs to the Alder Street entrance, bay 97.”
+
+00:00:18.700 --> 00:00:24.750
+Ellis changes the entrance to Cedar Lane.
+The same decision now shows Maya, edited by Ellis, version 2.
+
+00:00:25.200 --> 00:00:30.250
+The activity panel identifies who added
+and edited the decision. Both rows link to the current entry.
+
+00:00:30.700 --> 00:00:34.600
+Fresh second Codex session, 13.3 seconds.
+“Deliver the paper proofs to the Cedar Lane entrance, bay 46.”
+
+00:00:34.600 --> 00:00:39.250
+Codex cites the same source link, names Maya
+as the original author, and credits Ellis for the edit.
+
+00:00:39.700 --> 00:00:44.300
+Maya revokes the project reader key.
+The next authenticated read returns HTTP 401.
+
+00:00:44.300 --> 00:00:47.900
+Previously received copies remain readable.
+Try the public Tideway sample below the film.

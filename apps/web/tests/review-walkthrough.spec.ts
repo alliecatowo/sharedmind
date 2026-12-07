@@ -45,7 +45,7 @@ test("reviewer can play a captioned walkthrough with honest host provenance and 
   await expect(
     page.getByText(/The release tester chose “Keep private” for this example/),
   ).toBeVisible();
-  const video = page.locator("video");
+  const video = page.locator("#walkthrough-video");
   await expect(video).toHaveAttribute("controls", "");
   await expect(video).not.toHaveAttribute("autoplay");
   await expect(video.locator("track")).toHaveAttribute("kind", "captions");
@@ -166,6 +166,34 @@ test("reviewer can play a captioned walkthrough with honest host provenance and 
   expect(external).toEqual([]);
   expect(writes).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test("the project handoff film plays its captured revision and exposes its captions and transcript", async ({ page }) => {
+  await page.goto("/review/walkthrough/#project-handoff");
+  const section = page.getByRole("region", { name: "Where do the proofs go?" });
+  const video = section.locator("video");
+  await expect(section).toContainText("separate Codex sessions");
+  await expect(video).toHaveAttribute("controls", "");
+  await expect(video).not.toHaveAttribute("autoplay");
+  await expect(video.locator("track")).toHaveAttribute("kind", "captions");
+  await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.duration)).toBeCloseTo(48, 1);
+  const size = await video.evaluate((el: HTMLVideoElement) => [el.videoWidth, el.videoHeight]);
+  expect(size).toEqual([1280, 720]);
+  await video.evaluate(async (el: HTMLVideoElement) => {
+    el.textTracks[0].mode = "showing";
+    el.playbackRate = 12;
+    await el.play();
+  });
+  // Stream through the edit. The local static server also supports clients without range requests.
+  await page.waitForFunction(() => (document.querySelector("#project-handoff-video") as HTMLVideoElement).currentTime >= 31,
+    undefined, { timeout: 15000 });
+  await video.evaluate((el: HTMLVideoElement) => el.pause());
+  await expect.poll(() => video.evaluate((el: HTMLVideoElement) =>
+    Array.from(el.textTracks[0].activeCues ?? []).map(cue => (cue as VTTCue).text).join(" ")
+  )).toContain("Cedar Lane");
+  await section.getByText("Read the project film transcript").click();
+  await expect(section.getByText(/Maya revokes the key/)).toBeVisible();
+  await expect(section.getByRole("link", { name: "Download the film" })).toHaveAttribute("href", "/review/media/project-handoff.mp4");
 });
 
 test("public legal contact points to live intake without provisional launch claims", async ({

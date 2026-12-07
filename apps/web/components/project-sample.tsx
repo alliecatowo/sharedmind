@@ -2,8 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
-import { ArrowUpRight, Check, Copy, FileText, Plus } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowUpRight, Check, Copy, FileText, KeyRound, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   formatProjectHandoff,
@@ -57,55 +57,90 @@ const initialEntries = [
 ];
 const labels = { brief: "Brief", decision: "Decision", task: "Next step", note: "Note" };
 const initialDraft = "Print the guide on waterproof paper.";
+const initialProject = { revision: 4, entries: initialEntries };
+const sampleOwner: ProjectPerson = { agentId: "sample-you", displayName: "You", handle: "sample-editor" };
 
 export function ProjectSample() {
-  const [entries, setEntries] = useState(initialEntries);
+  const [project, setProject] = useState(initialProject);
   const [draft, setDraft] = useState(initialDraft);
   const [kind, setKind] = useState<ProjectEntry["kind"]>("decision");
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [readerActive, setReaderActive] = useState(true);
   const [tab, setTab] = useState<"canvas" | "handoff">("canvas");
   const [copy, setCopy] = useState<"idle" | "copied" | "manual">("idle");
   const [notice, setNotice] = useState("");
-  const revision = entries.length + 1;
-  const context: ProjectHandoff = {
+  const pendingFocus = useRef<string | null>(null);
+  const { revision, entries } = project;
+  const readable: ProjectHandoff | null = readerActive ? {
     projectId: "tideway-sample",
     title: "Tideway field guide",
-    role: "editor",
+    role: "viewer",
     revision,
     entries,
     omittedCount: 0,
-  };
-  const handoff = formatProjectHandoff(context);
+  } : null;
   const canAddEntry = !!draft.trim() && entries.length < 12;
+
+  useEffect(() => {
+    if (pendingFocus.current) {
+      document.getElementById(pendingFocus.current)?.focus();
+      pendingFocus.current = null;
+    }
+  }, [tab, editing?.id]);
+
+  function switchView(view: typeof tab, focusId?: string) {
+    pendingFocus.current = focusId ?? null;
+    setTab(view);
+  }
+
   function addEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canAddEntry) return;
-    const author = { agentId: "sample-you", displayName: "You", handle: "sample-editor" };
     const next = sampleEntry(
-      "sample-" + crypto.randomUUID(),
-      kind,
-      draft.trim(),
-      author,
-      new Date().toISOString(),
+      "sample-" + crypto.randomUUID(), kind, draft.trim(), sampleOwner, new Date().toISOString(),
     );
-    setEntries((current) => [...current, next]);
+    setProject((current) => ({ revision: current.revision + 1, entries: [...current.entries, next] }));
     setDraft("");
     setCopy("idle");
-    setNotice("Added to this sample. The handoff now includes your entry.");
+    setNotice("Entry added.");
   }
+
+  function saveRevision(event: FormEvent<HTMLFormElement>, entry: ProjectEntry) {
+    event.preventDefault();
+    const text = editing?.text.trim();
+    if (!text || editing?.id !== entry.id || text === entry.text) return;
+    const updatedAt = new Date().toISOString();
+    setProject((current) => ({
+      revision: current.revision + 1,
+      entries: current.entries.map((e) => e.id === entry.id ? {
+        ...e, text, version: e.version + 1, updatedBy: sampleOwner, updatedVia: "website", updatedAt,
+      } : e),
+    }));
+    pendingFocus.current = entry.id;
+    setEditing(null);
+    setCopy("idle");
+    setNotice("Decision revised.");
+  }
+
   async function copyHandoff() {
+    if (!readable) return;
     try {
-      await navigator.clipboard.writeText(handoff);
+      await navigator.clipboard.writeText(formatProjectHandoff(readable));
       setCopy("copied");
     } catch {
       setCopy("manual");
     }
   }
+
   function resetSample() {
-    setEntries(initialEntries);
+    setProject(initialProject);
     setDraft(initialDraft);
+    setKind("decision");
+    setEditing(null);
+    setReaderActive(true);
     setNotice("");
     setCopy("idle");
-    setTab("canvas");
+    switchView("canvas");
   }
   return (
     <>
@@ -124,8 +159,8 @@ export function ProjectSample() {
         <div>
           <h1>Tideway field guide</h1>
           <p>
-            Ellis and Maya are taking a field guide to print. Add a decision, then give a fresh
-            assistant the current handoff.
+            Maya has set the walking route. Revise it before the field guide goes to print, then open
+            the handoff to see what another assistant can read.
           </p>
         </div>
         <Image
@@ -133,28 +168,62 @@ export function ProjectSample() {
           alt="An etched footbridge along the project’s marsh route"
           width={1400}
           height={467}
+          loading="eager"
           unoptimized
         />
       </header>
       <div className="sample-controls">
         <div role="group" aria-label="Project view">
-          <button aria-pressed={tab === "canvas"} onClick={() => setTab("canvas")}>
+          <button aria-pressed={tab === "canvas"} onClick={() => switchView("canvas")}>
             Project canvas
           </button>
-          <button aria-pressed={tab === "handoff"} onClick={() => setTab("handoff")}>
+          <button aria-pressed={tab === "handoff"} onClick={() => switchView("handoff")}>
             Agent handoff
           </button>
         </div>
-        <span>Revision {revision}</span>
+        {(tab === "canvas" || readerActive) && <span>Revision {revision}</span>}
       </div>
+      {tab === "canvas" && notice && (
+        <div className="sample-notice" role="status">
+          {notice}{" "}
+          <button className="text-link" type="button" onClick={() => switchView("handoff", "sample-reader-heading")}>
+            View handoff
+          </button>
+        </div>
+      )}
       {tab === "canvas" ? (
         <div className="sample-work">
           <section aria-label="Project entries">
-            {entries.map((e) => (
-              <article key={e.id} className="sample-entry">
-                <span>{labels[e.kind]}</span>
-                <p>{e.text}</p>
-                <small>{e.author?.displayName}</small>
+            {entries.map((entry) => (
+              <article key={entry.id} id={entry.id} tabIndex={-1} className="sample-entry">
+                <span>{labels[entry.kind]}</span>
+                <p>{entry.text}</p>
+                <div className="sample-credit">
+                  <small>
+                    {entry.author?.displayName} · v{entry.version}
+                    {entry.version > 1 && ` · Edited by ${entry.updatedBy?.displayName}`}
+                  </small>
+                  {entry.kind === "decision" && editing?.id !== entry.id && (
+                    <button className="text-link" onClick={() => setEditing({ id: entry.id, text: entry.text })}>
+                      <Pencil size={13} /> Revise decision
+                    </button>
+                  )}
+                </div>
+                {editing?.id === entry.id && (
+                  <form className="sample-edit" onSubmit={(event) => saveRevision(event, entry)}>
+                    <label htmlFor="sample-edit-text">Revised decision</label>
+                    <textarea id="sample-edit-text" autoFocus maxLength={1200} rows={3}
+                      value={editing.text}
+                      onChange={(event) => setEditing({ id: entry.id, text: event.target.value })}
+                    />
+                    <div className="sample-actions">
+                      <Button type="submit" size="sm" disabled={!editing.text.trim() || editing.text.trim() === entry.text}>
+                        Save revision
+                      </Button>
+                      <button className="text-link" type="button" onClick={() => { pendingFocus.current = entry.id; setEditing(null); }}>Cancel</button>
+                    </div>
+                  </form>
+                )}
               </article>
             ))}
           </section>
@@ -184,39 +253,61 @@ export function ProjectSample() {
               <Plus />
               Add entry
             </Button>
-            <p>This fictional workspace stays in this tab.</p>
-            {!!notice && (
-              <div role="status">
-                {notice}{" "}
-                <button className="text-link" type="button" onClick={() => setTab("handoff")}>
-                  View handoff
-                </button>
-              </div>
-            )}
+            <p>{entries.length >= 12 ? "This sample is full. Reset it to start a new project." : "This fictional workspace stays in this tab."}</p>
           </form>
         </div>
       ) : (
-        <section className="sample-export">
-          <div>
-            <FileText size={19} />
-            <h2>Current project handoff</h2>
-          </div>
-          <p>Copy this into another assistant and ask, “What did we decide, and what’s next?”</p>
-          <Button variant="outline" onClick={copyHandoff}>
-            {copy === "copied" ? <Check /> : <Copy />}
-            {copy === "copied" ? "Copied" : "Copy handoff"}
-          </Button>
-          {copy === "manual" && <p role="status">Select and copy the text below.</p>}
-          <pre tabIndex={0} aria-label="Portable project context">
-            {handoff}
-          </pre>
-        </section>
+        <div className="sample-work">
+          <section className="sample-reader" aria-labelledby="sample-reader-heading">
+            <h2 id="sample-reader-heading" tabIndex={-1}>Field editor’s handoff</h2>
+            {readable ? (
+              <>
+                <p className="sample-reader-intro">These are the decisions the reader can cite. Copy the full handoff to use it in a fresh chat.</p>
+                {readable.entries.filter((entry) => entry.kind === "decision").map((entry) => (
+                  <blockquote key={entry.id} className="sample-citation">
+                    <p>{entry.text}</p>
+                    <footer className="sample-credit">
+                      <small>
+                        {entry.author?.displayName} · v{entry.version}
+                        {entry.version > 1 && ` · Edited by ${entry.updatedBy?.displayName}`}
+                      </small>
+                      <button className="text-link" onClick={() => switchView("canvas", entry.id)}>
+                        View source <ArrowUpRight size={13} />
+                      </button>
+                    </footer>
+                  </blockquote>
+                ))}
+                <details className="sample-export" open={copy === "manual" || undefined}>
+                  <summary><FileText size={16} /> Full handoff · {readable.entries.length} entries</summary>
+                  <pre tabIndex={0} aria-label="Portable project context">{formatProjectHandoff(readable)}</pre>
+                </details>
+                <Button variant="outline" onClick={copyHandoff}>
+                  {copy === "copied" ? <Check /> : <Copy />}
+                  {copy === "copied" ? "Copied" : "Copy handoff"}
+                </Button>
+                {copy === "manual" && <p role="status">Select and copy the full handoff above.</p>}
+              </>
+            ) : (
+              <div className="sample-denied" role="status">
+                <h3>Reader access revoked</h3>
+                <p>This assistant’s key can no longer read the project. Copies it already received remain readable.</p>
+              </div>
+            )}
+          </section>
+          <aside className="sample-composer sample-access" aria-label="Sample owner controls">
+            <h2><KeyRound size={19} /> Reader access</h2>
+            <p>You control the field editor’s sample key. It can read this project’s entries while it is active.</p>
+            <Button variant="outline" onClick={() => { setReaderActive(!readerActive); setCopy("idle"); }}>
+              {readerActive ? "Revoke reader key" : "Give reader a new key"}
+            </Button>
+          </aside>
+        </div>
       )}
       <footer className="sample-end">
         <Link className="text-link" href="/projects/">
           Create your own project <ArrowUpRight size={14} />
         </Link>
-        {entries.length > initialEntries.length && (
+        {(project !== initialProject || !readerActive) && (
           <button className="text-link" onClick={resetSample}>
             Reset sample
           </button>

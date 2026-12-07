@@ -24,12 +24,11 @@ from .bank_answers import ranked_options
 from .bank_mcp import BankReader
 from .review import candidate_evidence, review_history
 
-HOSTS = frozenset(
-    {
-        "sharedmind.alliecatowo.workers.dev",
-        "sharedmind-staging.alliecatowo.workers.dev",
-    }
-)
+HOSTS_BY_ENVIRONMENT = {
+    "production": "sharedmind.alliecatowo.workers.dev",
+    "staging": "sharedmind-staging.alliecatowo.workers.dev",
+}
+HOSTS = frozenset(HOSTS_BY_ENVIRONMENT.values())
 SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
 LIMIT = 128 * 1024
 TRANSFER_TIMEOUT_SECONDS = 5

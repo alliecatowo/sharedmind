@@ -76,6 +76,7 @@ def verify(owner, guest, cleanup):
     path = "/api/projects/" + pid
     search = {"projectId": pid, "query": QUERY, "limit": 2}
     account_call(guest, "search_project_entries", search, denied=True)
+    account_call(guest, "get_project_reader_status", {"projectId": pid}, denied=True)
     secret = "unshared-" + run
     other = call(owner, "/api/projects", {"title": secret, "idempotencyKey": run + "-other"})["project"]
     note = call(guest, "/api/memories", {"title": secret, "text": QUERY,
@@ -121,7 +122,13 @@ def verify(owner, guest, cleanup):
     expected = {"id": target["entryId"], "version": target["version"], "kind": "decision", "text": DECISION,
                 "authorHandle": author["handle"], "url": SITE + "/projects/?id=" + pid + "#entry-" + target["entryId"]}
     ranked_search(lambda: account_call(guest, "search_project_entries", search), expected, preview["revision"])
-    key = call(guest, path + "/readers", {"client": "codex", "days": 1})["secret"]
+    owner_key = call(owner, path + "/readers", {"client": "other", "days": 1})
+    guest_key = call(guest, path + "/readers", {"client": "codex", "days": 1})
+    key = guest_key["secret"]
+    status = account_call(guest, "get_project_reader_status", {"projectId": pid})
+    check(status["visibility"] == "sponsored" and
+          [(r["id"], r["status"]) for r in status["readers"]] == [(guest_key["id"], "unread")],
+          "A member must see only their own project reader key")
     native = Client()
     params = {"name": "search_project_entries", "arguments": {"query": QUERY, "limit": 2}}
     ranked_search(lambda: project_rpc(native, key, "tools/call", params)["result"]["structuredContent"], expected, preview["revision"])
@@ -130,10 +137,19 @@ def verify(owner, guest, cleanup):
           "Dedicated reader could not catch up from the prior project revision")
     scope = project_rpc(native, key, "tools/list")["result"]["tools"]
     check({t["name"] for t in scope} == {"search_project_entries", "get_project_context", "get_project_changes"}, "Project reader exposed account tools")
+    status = account_call(guest, "get_project_reader_status", {"projectId": pid})
+    check(status["projectRevision"] == preview["revision"] and status["readers"][0]["status"] == "current"
+          and status["readers"][0]["lastReadRevision"] == preview["revision"], "Account tool missed the live project fetch")
+    owner_status = call(owner, path + "/readers")
+    check(owner_status["visibility"] == "all" and
+          {r["id"]: r["status"] for r in owner_status["readers"]} == {guest_key["id"]: "current", owner_key["id"]: "unread"},
+          "Owner could not distinguish the two active project keys")
+    print("The account MCP reported the member's fresh reader receipt and kept the owner's separate key private.", flush=True)
     print("Account and dedicated reader each ranked the decision first using two semantic candidates. Citation, version, and author matched.", flush=True)
 
     call(owner, "/api/connections/" + connection["id"] + "/revoke", {})
     account_call(guest, "search_project_entries", search, denied=True)
+    account_call(guest, "get_project_reader_status", {"projectId": pid}, denied=True)
     check(account_call(guest, "get_work_brief", {}) == {
         "incoming": {"total": 0, "items": []}, "projects": {"total": 0, "items": []}}, "Revoked items remained visible")
     project_rpc(native, key, "tools/call", params, denied=True)

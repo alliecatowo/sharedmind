@@ -225,6 +225,7 @@ it('issues isolated read-only credentials, fences membership and rejects cross-p
   expect(found).toMatchObject({result:{structuredContent:{results:[{text:add.text,authorHandle:'alice'}],method:'keyword'}}});
   expect(await (await rpc(secret,'tools/call',{name:'search_my_memories',arguments:{query:'private'}})).text()).toContain('Unknown project reader tool');
   expect(await (await rpc(secret,'tools/call',{...search,arguments:{query:'search',projectId:id}})).text()).toContain('Supply a search query');
+  expect(await (await rpc(secret,'tools/call',{...search,arguments:{query:'search',limit:10}})).text()).toContain('Omit limit for the default of 5 results, or choose an integer from 1 to 8.');
   const other = await createProject(env,'alice',{title:'Another private space',idempotencyKey:'other-project-space'},web('alice'));
   expect(await (await rpc(secret,'tools/call',{name:'get_project_context',arguments:{projectId:other.project.id}})).text()).toContain('Supply only the cursor');
   expect((await req('casey','DELETE',readers+'/'+readerId)).status).toBe(404);
@@ -233,6 +234,29 @@ it('issues isolated read-only credentials, fences membership and rejects cross-p
   const renewed = await (await issue('bob')).json() as {secret:string};
   db.prepare("UPDATE connections SET state='revoked' WHERE id=?").run(connectionId);
   expect((await rpc(renewed.secret,'tools/call',read)).status).toBe(401);
+});
+
+it('compares live reader revisions within the requesting member’s visibility', async () => {
+  await join('viewer');
+  const endpoint = path() + '/readers';
+  const now = await req('alice', 'GET', endpoint);
+  const empty = await now.json() as { projectRevision: number };
+  expect(empty).toMatchObject({ projectId: id, visibility: 'all', checkedAt: expect.any(String), readers: [] });
+  const first = await (await req('alice','POST',endpoint,{client:'codex',days:1})).json() as {id:string};
+  const second = await (await req('bob','POST',endpoint,{client:'other',days:1})).json() as {id:string};
+  const status = async (user: string) => (await req(user, 'GET', endpoint)).json();
+  expect(await status('bob')).toMatchObject({ visibility: 'sponsored', readers: [{id:second.id,status:'unread',lastReadAt:null}] });
+  db.prepare('UPDATE project_readers SET last_read_at=unixepoch(),last_read_revision=? WHERE id=?').run(empty.projectRevision, first.id);
+  expect(await status('alice')).toMatchObject({ readers: expect.arrayContaining([{id:first.id,client:'codex',sponsorHandle:'alice',
+    status:'current',expiresAt:expect.any(String),lastReadAt:expect.any(String),lastReadRevision:empty.projectRevision}]) });
+  const change = await addProjectEntry(env, 'alice', id, add, web('alice'));
+  expect(await status('alice')).toMatchObject({ projectRevision: change.revision, readers: expect.arrayContaining([
+    expect.objectContaining({id:first.id,status:'behind'}), expect.objectContaining({id:second.id,status:'unread'})]) });
+  db.prepare('UPDATE project_readers SET expires_at=unixepoch()-1 WHERE id=?').run(first.id);
+  expect(await status('alice')).toMatchObject({readers:[expect.objectContaining({id:second.id})]});
+  expect((await req('casey','GET',endpoint)).status).toBe(404);
+  db.prepare("DELETE FROM auth_session WHERE user_id='alice'").run();
+  expect((await req('alice','GET',endpoint)).status).toBe(404);
 });
 
 it('publishes only an exact reviewed private excerpt with live source and destination access', async () => {

@@ -7,7 +7,7 @@ import transcript from "./transcript.json";
 export const metadata = {
   title: "Reviewer walkthrough",
   description:
-    "See the SharedMind project card find an attributed decision, review a contribution and record a new revision. Try the public field guide or watch the captioned messaging walkthrough.",
+    "Watch two fresh Codex sessions follow one project decision and its revision. Try the public field guide and see the ChatGPT workspace and messaging walkthroughs.",
 };
 
 const media = "/review/media/sharedmind-messaging";
@@ -41,16 +41,47 @@ export default function ReviewerWalkthrough() {
             The project workspace
           </h1>
           <p className="mt-4 text-lg leading-relaxed">
-            Ellis finds Maya’s route decision, then records which paper to use
-            for their field guide.
+            Follow a delivery decision from Maya’s private note to the source a second assistant can cite.
           </p>
-          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Link href="/sample-project/" className={buttonVariants()}>
-              Try the public field guide
-            </Link>
-            <span className="text-sm text-muted-foreground">Opens without an account.</span>
-          </div>
         </div>
+        <section id="project-handoff" aria-labelledby="handoff-title" className="mt-7 max-w-5xl">
+          <h2 id="handoff-title" className="font-serif text-2xl tracking-tight md:text-3xl">Where do the proofs go?</h2>
+          <figure className="mt-4">
+            <video
+              id="project-handoff-video"
+              controls
+              playsInline
+              preload="metadata"
+              poster="/review/media/project-handoff-poster.webp"
+              aria-label="Where do the proofs go? Project handoff film"
+              aria-describedby="handoff-context"
+              className="aspect-video w-full rounded-sm border bg-[#173b31]"
+            >
+              <source src="/review/media/project-handoff.mp4" type="video/mp4" />
+              <track kind="captions" src="/review/media/project-handoff.vtt" srcLang="en" label="English scene captions" />
+              Download the film or open the text walkthrough below.
+            </video>
+            <figcaption id="handoff-context" className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              48 seconds · Silent, with captions. The project views were captured on staging with fictional contributors.
+              The two quoted answers are excerpts from separate Codex sessions. Each used the same read-only project key.
+            </figcaption>
+          </figure>
+          <details className="my-4 max-w-3xl border-y py-3">
+            <summary className="cursor-pointer font-medium">Read the project film transcript</summary>
+            <ol className="mt-3 grid gap-3 text-sm leading-relaxed">
+              <li><strong>0:00 · The delivery.</strong> Maya and Ellis share a project for a printed field guide.</li>
+              <li><strong>0:05 · One sentence.</strong> Maya publishes a delivery instruction from her private note. The remaining private text stayed outside both Codex sessions’ responses.</li>
+              <li><strong>0:12 · First lookup.</strong> Codex quotes “Deliver the paper proofs to the Alder Street entrance, bay 97.” It cites Maya, entry version 1 and project revision 3. The lookup took 14.7 seconds.</li>
+              <li><strong>0:18 · Revision.</strong> Ellis changes the address. Project activity records Maya’s original contribution and Ellis’s edit, with links to the same current entry.</li>
+              <li><strong>0:30 · Second lookup.</strong> A fresh Codex session quotes “Deliver the paper proofs to the Cedar Lane entrance, bay 46.” It links the source, credits both people and reports project revision 4. The lookup took 13.3 seconds.</li>
+              <li><strong>0:39 · Revocation.</strong> Maya revokes the key. The next authenticated project read returns HTTP 401. Copies the reader already received remain readable.</li>
+            </ol>
+          </details>
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Link href="/sample-project/" className={buttonVariants()}>Try the public field guide</Link>
+            <a className="text-link" href="/review/media/project-handoff.mp4" download>Download the film</a>
+          </div>
+        </section>
         <section aria-label="Project workspace walkthrough" className="mt-7">
           <p className="max-w-3xl border-l-2 border-primary pl-4 text-sm leading-relaxed text-muted-foreground">
             These captures show the SharedMind plugin card in a sandboxed Chromium

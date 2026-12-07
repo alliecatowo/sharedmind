@@ -1,4 +1,19 @@
-# Private alpha verification
+# SharedMind verification
+
+## Project handoff release 0.8
+
+December 6, 2026, Pacific. The trial used two disposable staging identities for the original contributor and editor. The client runs below used a real signed-in Codex CLI and a Mac with Apple Intelligence. Each model received a question without the new address. These were scripted fixture accounts. A trial with two independent people and their own assistants is still open. [Pair scorecard](PROJECT-PLAYBOOK.md#a-90-second-handoff-scorecard)
+
+| Check | What was observed |
+| --- | --- |
+| Codex and Apple reading live staging | Codex cited the selected excerpt, its original author and exact source in 11.4 seconds. A second contributor changed the delivery address. A fresh Codex session fetched the changes and found the revised wording, original author, editor and the same entry link in 11.3 seconds. One rejected call was retried. The recorded reader revision matched. On a separate key, the Vault CLI used Apple’s on-device model to select the revised source and returned the exact passage and both contributors. It returned `insufficient_evidence` for the private contact reference. Each key’s next request failed after revocation. The two fixture accounts and their data were deleted. These times are observations from one run. |
+| Film | The 48-second captioned film uses staging project views and excerpts from a separately recorded pair of Codex sessions. The two lookups in that recording took 14.7 and 13.3 seconds. The next request with the revoked key returned HTTP 401. [Watch or read the transcript](https://sharedmind-staging.alliecatowo.workers.dev/review/walkthrough/#project-handoff) |
+| Browser reader status | In an isolated build, all 22 project browser cases passed across desktop and mobile. Tests exercised an unread key, a current key, the same key falling behind immediately after an edit, an on-demand refresh and loss of access. The panel reports active keys and fetch revisions. A key’s receipt cannot show whether a person saw a specific decision. [Browser cases](../apps/web/tests/projects.spec.ts) |
+| Pilot inquiry | In a local browser and Worker, a synthetic opt-in saved one encrypted contact, including after a retry. A private operator terminal could retrieve the chosen test record. The test verified expiration and refusal to print it to redirected output. The two-week pilot tests demand at a proposed $29 per studio per month. The inquiry creates no subscription. [Pilot workflow](PROJECT-PLAYBOOK.md#responding-to-inquiries) |
+
+To repeat the live model trial, run `python3 -u scripts/test-codex-handoff-staging.py --with-apple` from the checkout on an Apple Intelligence Mac with its model available, Swift command-line tools, uv, a signed-in Codex CLI and authorized staging fixture access. Omit `--with-apple` for the Codex checks alone. The script issues separate expiring keys, checks the current answer against the fixture, revokes the keys, and removes the temporary accounts. [Probe source](../scripts/test-codex-handoff-staging.py) · [Mac CLI](../apps/vault/README.md#ask-about-one-shared-project-on-your-mac)
+
+## Earlier private alpha
 
 Tested on December 1, 2026 (Pacific). Production and staging have independent Workers, D1 databases, OAuth namespaces, queues, encryption keys and callback transports. Staging reviewer and protocol-probe accounts contain synthetic data.
 

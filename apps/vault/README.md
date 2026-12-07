@@ -1,6 +1,6 @@
 # SharedMind Local Vault
 
-Keep the original export on your computer, find the turn behind a memory, and choose the wording an assistant can read. This is a separate desktop tool in the private SharedMind repository. The hosted memory library works with an ordinary account in the browser.
+Keep the original export on your computer, find the turn behind a memory, and choose the wording an assistant can read. This is a separate desktop tool in the SharedMind repository. The hosted memory library works with an ordinary account in the browser.
 
 ## Try a notebook in your browser
 
@@ -21,6 +21,20 @@ pnpm vault:demo
 ```
 
 The demo requires `uv` on your PATH. The first run installs the locked Python dependencies. A browser opens on this computer, showing two fictional conversations. Search **footbridge**, open the original turn, then select **Review and banks**. The Fieldwork bank contains one deliberately kept project decision. Other suggestions are waiting for review. Closing the terminal process with Ctrl-C removes the temporary demo vault.
+
+## Ask about one shared project on your Mac
+
+In a SharedMind project, open **Connect another agent**, choose **Other MCP client**, and create a read-only project key. On a Mac with Apple Intelligence enabled and an available Foundation Models runtime, run the following from the repository. Running from source requires the Swift command-line tools.
+
+```sh
+pnpm vault project ask
+```
+
+Paste the key at the hidden prompt and enter a question such as “Where should the print proofs be delivered?” The command fetches the current project handoff, asks Apple's model to choose a supporting passage locally, then rereads the source before returning it. Its JSON result includes the exact passage, original author, latest editor, entry version, project revision, and source link. An unsupported question returns `insufficient_evidence`. Opening the source link requires website access to the project.
+
+The question stays on the Mac. The Vault keeps the key and project contents in process memory. SharedMind records the project reader’s last read time and revision. The command examines recent entries first, up to six pages, 32 entries, or 32,000 characters. The coverage counts tell you how much of the project it examined. A changed project or revoked key requires a fresh request with current access.
+
+For a staging project, add `--environment staging`. A script can supply the key through a secret-managed `SHAREDMIND_PROJECT_TOKEN` environment variable and a question on stdin. A positional question is convenient for fictional data and can appear in shell history. Each run works independently of your local archive and its passphrase.
 
 ## Bring your own export
 

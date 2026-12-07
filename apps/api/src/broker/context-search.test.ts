@@ -3,10 +3,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
 import { sqliteBinding } from '../sqlite-test-binding';
-import { setProfile } from './account';
+import { deleteBrokerAccount, setProfile } from './account';
 import { contextSearchOutput, searchMyMemories, searchProjectEntries } from './context-search';
 import { createMemory, replaceMemoryShares, updateMemory } from './memories';
-import { addProjectEntry, createProject, editProjectEntry } from './projects';
+import { addProjectEntry, createProject, editProjectEntry, getProjectHandoff, leaveProject } from './projects';
 import { rankDocuments, type SearchDocument } from './search-ranking';
 
 vi.mock('../oauth', () => ({ grantIsLive: vi.fn() }));
@@ -138,6 +138,7 @@ it('ranks a semantic paraphrase from the selected project, reuses the encrypted 
       {
         id: garage.entryId,
         authorHandle: 'alice',
+        editorHandle: 'alice',
         kind: 'decision',
         version: 1,
         url: env.ORIGIN + '/projects/?id=' + project.id + '#entry-' + garage.entryId,
@@ -174,6 +175,38 @@ it('ranks a semantic paraphrase from the selected project, reuses the encrypted 
     ),
   ).rejects.toMatchObject({ status: 404 });
   expect(search.requests).toHaveLength(3);
+});
+
+it('credits the editor of the current wording and invalidates prior snapshots when contributor identity changes', async () => {
+  const { project } = await createProject(env, 'alice', { title: 'Planning', idempotencyKey: 'project-credits' }, web);
+  const bob = { channel: 'website' as const, sessionId: 'bob-session' };
+  db.prepare("INSERT INTO project_members(id,project_id,user_id,role,state) VALUES (?,?,'bob','editor','active')")
+    .run(crypto.randomUUID(), project.id);
+  const entry = await addProjectEntry(env, 'alice', project.id,
+    { kind: 'decision', text: 'Use the west garage.', idempotencyKey: 'original-decision' }, web);
+  await editProjectEntry(env, 'bob', project.id, entry.entryId,
+    { text: 'Use the east garage.', expectedVersion: 1, idempotencyKey: 'revised-decision' }, bob);
+  await leaveProject(env, 'bob', project.id, bob);
+  const search = () => searchProjectEntries(env, 'alice', project.id, { query: 'garage' }, oauth);
+  const before = await search();
+  expect(before.results).toMatchObject([{ authorHandle: 'alice', editorHandle: 'bob', version: 2, text: 'Use the east garage.' }]);
+
+  // A contributor's profile may outlive their membership. Retention changes do
+  // not change public attribution. A name change during inference does.
+  await setProfile(env, 'bob', { handle: 'bob', displayName: 'bob', retentionDays: 7 });
+  expect((await search()).projectRevision).toBe(before.projectRevision);
+  installEncoder(() => db.prepare("UPDATE agents SET handle='robin' WHERE user_id='bob'").run());
+  await expect(search()).rejects.toMatchObject({ code: 'search_changed' });
+  installEncoder();
+  const renamed = await search();
+  expect(renamed.projectRevision).toBeGreaterThan(before.projectRevision);
+  expect(renamed.results).toMatchObject([{ authorHandle: 'alice', editorHandle: 'robin', version: 2 }]);
+  const cursor = { atRevision: renamed.projectRevision, beforeRevision: renamed.projectRevision };
+  await deleteBrokerAccount(env, 'bob');
+  await expect(getProjectHandoff(env, 'alice', project.id, web, cursor)).rejects.toMatchObject({ code: 'project_changed' });
+  const erased = await search();
+  expect(erased.results).toMatchObject([{ authorHandle: 'alice', editorHandle: null, version: 2 }]);
+  expect(erased.projectRevision).toBeGreaterThan(renamed.projectRevision);
 });
 
 it('returns only enabled, unexpired owner notes, records only returned excerpts, and clears cached wording on revoke', async () => {

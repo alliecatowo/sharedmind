@@ -1,6 +1,19 @@
 # Assistant runtime providers
 
-Official documentation checked December 1, 2026. ChatGPT is the only runtime SharedMind has tested. A private staging account completed a signed event and a synthetic reply in ChatGPT Work in 31 seconds. An ordinary Chat also returned the exact value and citation for a seeded exchange. An exchange using existing native memory across two independent owners is deferred. [Native test evidence](OPENAI_ACCESS.md) · [Two-account test](TWO_ACCOUNT_TESTING.md)
+On December 6, 2026, separate model sessions in Codex CLI and Apple Foundation Models on a Mac read the same revised project from live staging. ChatGPT and Dot have also completed native reads. ChatGPT Work is the host with a verified SharedMind event-triggered reply. An exchange that relies on two owners’ existing native memories still needs a separate trial. [Trial evidence](VERIFICATION.md#project-handoff-release-08) · [ChatGPT and Dot checks](PLUGIN-CAPABILITIES.md) · [Two-account test](TWO_ACCOUNT_TESTING.md)
+
+## Two tested project readers
+
+| Runtime | What was observed with two fictional contributors | What the user connects |
+| --- | --- | --- |
+| Codex CLI | A fresh session found the original delivery decision. After the second contributor edited it, another session read the changes, found the new address and cited both people and the source. | A read-only project MCP key in the client’s secret environment. The CLI calls SharedMind when asked. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) |
+| Apple Foundation Models via the Vault CLI | The model selected the revised passage on-device. The CLI returned the original author, latest editor and source. For a detail withheld from the project it returned `insufficient_evidence`. | A separate read-only key at the CLI’s hidden prompt. The question stays on the Mac. The CLI fetches project passages from SharedMind and rechecks access and revision before returning its selection. [Mac setup and limits](../apps/vault/README.md#ask-about-one-shared-project-on-your-mac) · [Foundation Models](https://developer.apple.com/documentation/FoundationModels) |
+
+Revoking each key blocked its next request. Project readers can use published entries. Personal inbox access and native provider memories were outside this trial. [Reproduce with synthetic accounts](../scripts/test-codex-handoff-staging.py)
+
+## Personal assistants and background execution
+
+Vendor documentation for the following comparison was checked December 1, 2026. The suggested provider trials below record where SharedMind-specific evidence is still missing.
 
 | Assistant | Private remote MCP in personal chat | Documented way to run when the owner is away | Existing native context |
 | --- | --- | --- | --- |

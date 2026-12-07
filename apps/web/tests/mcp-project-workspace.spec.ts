@@ -55,7 +55,7 @@ test('browse, search, discuss and review a project entry with the host', async (
       return { structuredContent: published ? { ...project, revision: 4, entries: [{ ...entry, kind: 'note', text: wording }, ...project.entries] } : project };
     }
     if (params.name === 'search_project_entries') return { structuredContent: {
-      results: [{ id: entryId, kind: 'decision', text: 'recycled stock', version: 1, url: url + '#entry-' + entryId, authorHandle: 'juniper' }],
+      results: [{ id: entryId, kind: 'decision', text: 'recycled stock', version: 2, url: url + '#entry-' + entryId, authorHandle: 'juniper', editorHandle: 'moss' }],
       method: 'keyword', projectRevision: 3,
     } };
     if (params.name === 'review_project_update') return {
@@ -85,6 +85,7 @@ test('browse, search, discuss and review a project entry with the host', async (
   await card.getByRole('searchbox').fill('paper');
   await card.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(card.getByRole('link', { name: 'Open source' })).toHaveAttribute('href', url + '#entry-' + entryId);
+  await expect(card.getByText('Decision · @juniper · v2 · edited by @moss')).toBeVisible();
   await card.getByRole('button', { name: 'Tasks', exact: true }).click();
   await card.getByRole('button', { name: 'Load older entries' }).click();
   await expect(card.getByText('Reserve the press.')).toBeVisible();

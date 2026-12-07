@@ -1009,7 +1009,7 @@ describe("OAuth-backed MCP project handoff", () => {
     }
     const call = (token: string, name: string, args: object) => rpc<CallToolResult>(token, "tools/call", { name, arguments: args });
     const { tools } = await rpc<{ tools: Tool[] }>(owner, "tools/list", {});
-    for (const name of ["create_project", "list_projects", "get_project_context", "review_project_update", "publish_reviewed_project_update", "open_project_workspace"]) {
+    for (const name of ["create_project", "list_projects", "get_project_context", "get_project_reader_status", "review_project_update", "publish_reviewed_project_update", "open_project_workspace"]) {
       const tool = tools.find(t => t.name === name)!;
       expect(tool._meta?.securitySchemes).toEqual([{ type: "oauth2", scopes: [
         ["create_project", "publish_reviewed_project_update"].includes(name) ? "sharedmind:write" : "sharedmind:read",
@@ -1063,6 +1063,10 @@ describe("OAuth-backed MCP project handoff", () => {
     });
     expect(await call(ownerReader, workspace.name, { afterProjectId: crypto.randomUUID() })).toMatchObject({ isError: true });
     expect(await call(editor, workspace.name, { projectId })).toMatchObject({ isError: true });
+    expect(await call(ownerReader, "get_project_reader_status", { projectId })).toMatchObject({
+      structuredContent: { projectId, visibility: "all", readers: [] },
+    });
+    expect(await call(editor, "get_project_reader_status", { projectId })).toMatchObject({ isError: true });
     const memberId = crypto.randomUUID();
     db.prepare("INSERT INTO project_members(id,project_id,user_id,connection_id,role,state) VALUES (?,?,'editor',?,'editor','invited')")
       .run(memberId, projectId, connectionId);

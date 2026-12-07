@@ -1,3 +1,4 @@
+import { recordPilotInquiry } from "./pilot-intake";
 import { projectMcp } from './project-readers';
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -194,12 +195,17 @@ app.route("/api/auth", authRoutes(disconnect, deleteBrokerAccount));
 app.route("/api/auth/chatgpt", createWebsiteSignInRoutes());
 app.route("/api/auth/github", createWebsiteSignInRoutes("github"));
 app.post("/api/support", async (c) => {
+  const body = await c.req.json();
+  if (body?.kind === "studio-pilot") {
+    const result = await recordPilotInquiry(c.env, body);
+    return c.json({ reference: result.reference }, result.created ? 201 : 200);
+  }
   const input = z
     .object({
       email: z.union([z.email().max(254), z.literal("")]).nullish(),
       message: z.string().trim().min(5).max(3000),
     })
-    .parse(await c.req.json());
+    .parse(body);
   const id = crypto.randomUUID();
   const user = await getSession(c);
   await c.env.DB.prepare(

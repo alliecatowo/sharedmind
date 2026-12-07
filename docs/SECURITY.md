@@ -35,8 +35,25 @@ The hosted audit found timing gaps where credential revocation could race with c
 
 The December 6, 2026 review covered the OAuth project workspace, Markdown rendering, change history, project-only readers and private search. Project access and its credential are checked again after asynchronous source decryption and inference. The project-only credential exposes its project handoff and search. Personal memory search uses the owner's explicit assistant grant and retention deadline, and checks the exact revision when recording a receipt for each excerpt released to the assistant. Editing or revoking a source invalidates its encrypted search cache.
 
+The review found that a project search could credit the original author for another member's edit. Search now returns `authorHandle` for the original entry and `editorHandle` for the current wording, matching the handoff. An erased contributor has a null handle. Changing or erasing a contributor profile advances the revision of each affected live project, including work left by former members. An in-flight search or a handoff cursor for the previous revision must be retried. Regression tests cover an edit by a second member, their departure, a rename during inference and account erasure. The desktop and mobile search results show both contributors when they differ.
+
 ChatGPT's sandbox renders the workspace. Authored text is inserted as text, security-sensitive publishing uses a short-lived proof tied to the credential and exact wording, and the host controls which tools and private result metadata reach the model. The server trusts its authorized host to handle the user's confirmation. The site disables raw Markdown HTML and remote images. Queries and note passages stay out of application logs. [Plugin UI security](https://developers.openai.com/plugins/guides/security-privacy).
 
 On December 6, the production JavaScript audit and the advisory check of all 21 locked Python packages used for inference returned zero known vulnerabilities. The model export and tokenizer both matched their pinned SHA-256 checksums in the running non-root Linux image. Inference uses a private CPU container with network egress disabled. A synthetic, zero-word-overlap question passed through the local Workers runtime and ranked the relevant source first. [Model provenance](../apps/embeddings/MODEL-NOTICE).
 
-The final encoder image uses Debian 13 distroless with OpenSSL 3.5.10. Grype 0.122.1 found 93 distinct OS advisories on December 6 and reported no available Debian 13 fix for those matches. Four critical package matches refer to one CPython TLS server callback issue. The encoder accepts only internal HTTP and defines no TLS callback. Other findings remain tracked against the base image. Rescan the pinned image before future releases and refresh its digest when vendor updates become available. [Debian's CPython advisory](https://security-tracker.debian.org/tracker/CVE-2026-19445).
+## Encoder operating system
+
+The earlier Debian 13 image produced 93 distinct OS advisories in Grype, including four critical package matches for the same CPython TLS server callback issue. The replacement uses Wolfi packages with CPython 3.13.18 and OpenSSL 4.0.4. Grype 0.122.1 scanned both Linux AMD64 and ARM64 release builds with the same database used for the Debian scan (December 6, 2026 at 06:20 UTC). Each build had eight distinct CPython matches from NVD and zero high or critical findings. Five were medium, two low and one negligible. Grype reported unknown fix status for all eight. The distributions use different advisory feeds. [Debian advisory](https://security-tracker.debian.org/tracker/CVE-2026-19445) · [Wolfi security advisories](https://github.com/wolfi-dev/advisories)
+
+The build verifies each OS package against an architecture-specific SHA-256 lock. APK installs from a local mirror and checks the upstream index signature using keys from the pinned Wolfi image. The final image preserves its installed-package database for scanners, runs as UID and GID 65534 and omits the shell and package manager. The service disables ONNX Runtime telemetry before creating an inference session. The container binding disables outbound networking.
+
+Local HTTP tests ran both images with a read-only root and networking disabled. The model and tokenizer matched their pinned hashes. Both builds returned normalized 384-dimensional vectors and ranked the relevant passage first. On AMD64, all three test vectors were byte-identical to the previous encoder.
+
+To repeat the release scan, run the following from the repository root with a current Grype database. Repeat for `linux/arm64` when updating support for that architecture.
+
+```sh
+docker build --platform linux/amd64 -t sharedmind-encoder:audit apps/embeddings
+grype docker:sharedmind-encoder:audit --fail-on high
+```
+
+Wolfi updates can retire revisions from its signed index. When a locked revision becomes unavailable, update the pinned runtime package versions in the Dockerfile, resolve their whole dependency set for each architecture with `apk fetch --recursive` against the signed repository and regenerate the package SHA-256 lock. Rebuild, rescan and run the embedding checks on both architectures. [Encoder build](../apps/embeddings/Dockerfile) · [Package lock](../apps/embeddings/runtime-apks.sha256)
