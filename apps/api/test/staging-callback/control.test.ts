@@ -126,4 +126,25 @@ describe("isolated no-auth staging control", () => {
       });
     }
   });
+  it("acknowledges only a signed project envelope at the exact requested revision", async () => {
+    const project = crypto.randomUUID();
+    const url = `https://fixture.invalid/a?project=${project}&revision=4`;
+    const now = new Date();
+    const event = { eventId: crypto.randomUUID(), name: "project.changed", timestamp: now.toISOString(), cursor: null,
+      data: { project_id: project, revision: 4 } };
+    async function send(payload: unknown, to = url, signed = true) {
+      const body = JSON.stringify(payload);
+      return receiver.fetch(new Request(to, { method: "POST", body, headers: {
+        "x-mcp-subscription-id": "synthetic-project-regression", "webhook-id": event.eventId,
+        "webhook-timestamp": String(Math.floor(now.getTime() / 1000)),
+        "webhook-signature": signed ? new Webhook(key).sign(event.eventId, now, body) : "invalid",
+      } }), callbackEnv);
+    }
+    expect((await send(event)).status).toBe(204);
+    expect((await send(event, url, false)).status).toBe(401);
+    expect((await send(event, url.replace(project, crypto.randomUUID()))).status).toBe(400);
+    expect((await send(event, url.replace("revision=4", "revision=5"))).status).toBe(400);
+    expect((await send({ ...event, text: "unexpected" })).status).toBe(400);
+    expect((await send({ ...event, data: { ...event.data, text: "unexpected" } })).status).toBe(400);
+  });
 });

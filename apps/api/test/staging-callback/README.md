@@ -12,6 +12,14 @@ reply. Provision those two `whsec_` keys through Wrangler's secret input; never
 put them in source or arguments. The local probe reads the ignored root
 `.sharedmind/receiver.json` (or `SHAREDMIND_RECEIVER_SECRETS`) in memory only.
 
+The signed routes also verify `project.changed` when the callback URL specifies
+`?project=<uuid>&revision=<integer>`. A 204 confirms the signed envelope
+specified that exact project and revision and contained only the protocol
+metadata. The receiver stores no callback body. Run
+`python3 scripts/test-project-events-staging.py` from the repository root for
+the end-to-end probe. It needs staging Wrangler access to create and remove two
+disposable accounts and inspect their delivery attempts.
+
 ## Temporary no-auth control
 
 `/control/mcp` is currently disabled after the native experiment. It can be enabled **only** by this staging fixture's explicit
