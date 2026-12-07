@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { api, useResource } from "@/lib/api";
+import { clearPersonalInvitation } from "@/lib/personal-invitation";
 import { clearPendingProjectInvitation } from "@/lib/pending-project-invitation";
 import {
   useReturnPath,
@@ -247,6 +248,7 @@ export function AppShell({
                 try {
                   await api("/auth/logout", {});
                   clearPendingProjectInvitation();
+                  clearPersonalInvitation();
                   router.replace("/login/");
                 } catch (e) {
                   toast.error(errorText(e));

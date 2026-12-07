@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { installTarget } from "./fixtures/web-target";
 
 const token = "smpi_" + "u".repeat(43);
 const start = "/projects/#invite=" + token;
@@ -33,6 +34,12 @@ async function seed(page: Page, authenticated: boolean, projectRole = "editor") 
     paths.push(p);
     if (p === "/api/auth/session")
       return route.fulfill({ json: { user: signedIn ? { id: "u", username: "alex" } : null } });
+    if (p === "/api/profile" && m === "PUT") {
+      expect(signedIn).toBe(true);
+      expect(req.postDataJSON()).toEqual({ displayName: "Alex", handle: "alex" });
+      profileReady = true;
+      return route.fulfill({ json: { ok: true } });
+    }
     if (p === "/api/profile")
       return route.fulfill({
         json: { profile: profileReady ? { agentId: "alex", handle: "alex", displayName: "Alex" } : null },
@@ -195,6 +202,88 @@ test("new account can complete its project identity with a clean return path", a
   );
   expect(state.paths).not.toContain("/api/project-invitations/preview");
   expect(state.seen.some((v) => v.includes(token))).toBe(false);
+});
+
+test("a new collaborator joins, completes an exact-project ChatGPT handoff, and keeps the project during install", async ({
+  page, context, baseURL,
+}) => {
+  const state = await seed(page, false);
+  state.noProfile();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const callback = new URL("/api/auth/github/callback?code=fixture", baseURL!);
+  const provider = "https://github.com/login/oauth/authorize?state=fixture";
+  await page.route("**/api/auth/github/status", route => route.fulfill({ json: { available: true } }));
+  await page.route("**/api/auth/github/start", route => {
+    expect(route.request().postDataJSON()).toMatchObject({ mode: "register", username: "alex", next: "/projects/" });
+    return route.fulfill({ json: { authorizationUrl: provider } });
+  });
+  await context.route(provider, route => route.fulfill({
+    contentType: "text/html", body: `<a href="${callback.href}">Finish test registration</a>`,
+  }));
+  await page.route("**/api/auth/github/callback?code=fixture", route => {
+    state.signIn();
+    return route.fulfill({ status: 303, headers: { Location: "/onboarding/?next=%2Fprojects%2F" } });
+  });
+
+  await page.goto(start);
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await page.getByLabel("Account username").fill("alex");
+  await page.getByRole("button", { name: /GitHub/ }).click();
+  await page.getByRole("link", { name: "Finish test registration" }).click();
+  await page.getByLabel("Display name").fill("Alex");
+  await page.getByLabel("Unique handle").fill("alex");
+  await page.getByRole("button", { name: "Save and continue" }).click();
+  await expect(page.getByRole("heading", { name: project.title })).toBeVisible();
+  expect(state.accepted()).toBe(0);
+  await page.getByRole("button", { name: "Accept invitation" }).click();
+  await expect(page).toHaveURL(/\/projects\/\?id=tide$/);
+  await expect(page.getByRole("heading", { name: project.title })).toBeVisible();
+  const ask = page.getByRole("button", { name: "Ask in ChatGPT", exact: true });
+  if (installTarget === "development") {
+    await expect(ask).toHaveCount(0);
+    return;
+  }
+
+  const writes: string[] = [];
+  page.on("request", req => {
+    if (req.method() !== "GET" && new URL(req.url()).pathname.startsWith("/api/")) writes.push(req.url());
+  });
+  await ask.click();
+  const dialog = page.getByRole("dialog", { name: "Ask in ChatGPT" });
+  await expect(dialog.getByRole("link", { name: project.title })).toHaveAttribute("href", "/projects/?id=tide");
+  const prompt = await dialog.getByLabel("Project request").inputValue();
+  expect(prompt).toContain('open_project_workspace with {"projectId":"tide"}');
+  expect(prompt).toContain("get_project_context for the same project");
+  for (const omitted of [project.title, owner.handle, token, "project.changed", "subscribe", "publish"]) {
+    expect(prompt).not.toContain(omitted);
+  }
+  await dialog.getByRole("button", { name: "Copy project request" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(prompt);
+  const guidePage = page.waitForEvent("popup");
+  await dialog.getByRole("link", { name: /Open the install guide/ }).click();
+  const guide = await guidePage;
+  await expect(guide).toHaveURL(/\/install\/#chatgpt$/);
+  await expect(guide.getByRole("heading", { name: "Personal ChatGPT" })).toBeVisible();
+  await guide.close();
+  await page.bringToFront();
+  await expect(dialog.getByLabel("Project request")).toHaveValue(prompt);
+  const openChat = dialog.getByRole("link", { name: /Open ChatGPT/ });
+  await expect(openChat).toHaveAttribute("href", "https://chatgpt.com/");
+  await expect(openChat).toHaveAttribute("rel", /noreferrer/);
+  await context.route("https://chatgpt.com/", route => {
+    expect(route.request().headers().referer).toBeUndefined();
+    return route.fulfill({ contentType: "text/html", body: "<h1>Empty test chat</h1>" });
+  });
+  const chatPage = page.waitForEvent("popup");
+  await openChat.click();
+  const chat = await chatPage;
+  await expect(chat.getByRole("heading", { name: "Empty test chat" })).toBeVisible();
+  await expect(chat).toHaveURL("https://chatgpt.com/");
+  await chat.close();
+  expect(await storedSecrets(page)).not.toContain(token);
+  expect(state.seen.some(value => value.includes(token))).toBe(false);
+  expect(state.accepted()).toBe(1);
+  expect(writes).toEqual([]);
 });
 
 test("an unavailable tab store still redacts the fragment and explains how to return", async ({ page }) => {

@@ -123,10 +123,10 @@ test("fresh invitation recipient keeps destination through registration and requ
     });
     expect(response.ok()).toBe(true);
     const { invitation } = await response.json();
-    const returnTo = `/invite/?code=${encodeURIComponent(invitation.code)}`;
+    const returnTo = "/invite/";
     const guest = recipient.pages()[0];
-    await guest.goto(returnTo);
-    await guest.getByRole("link", { name: "Sign in to accept" }).click();
+    await guest.goto(returnTo + "#code=" + invitation.code);
+    await guest.getByRole("link", { name: "Sign in to review" }).click();
     await expect(guest).toHaveURL(/\/login\//);
     expect(new URL(guest.url()).searchParams.get("next") === returnTo).toBe(
       true,
@@ -172,9 +172,9 @@ test("fresh invitation recipient keeps destination through registration and requ
     await guest.getByLabel("Unique handle").fill(recipientName);
     await guest.getByRole("button", { name: "Save and continue" }).click();
     await expect(guest).toHaveURL(/\/invite\//);
-    expect(
-      new URL(guest.url()).searchParams.get("code") === invitation.code,
-    ).toBe(true);
+    await expect(guest).toHaveURL((url) => url.pathname === returnTo && !url.search && !url.hash);
+    await expect(guest.getByRole("heading", { name: "Connect with Synthetic Inviter?" })).toBeVisible();
+    await expect(guest.getByText("@" + ownerName, { exact: false })).toBeVisible();
     await guest.getByRole("button", { name: "Accept invitation" }).click();
     await expect(
       guest.getByText("You’re connected with Synthetic Inviter.", {

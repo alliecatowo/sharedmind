@@ -85,8 +85,20 @@ def verify(owner, guest, cleanup):
     target = call(owner, path + "/entries", {"kind": "decision", "text": DECISION, "idempotencyKey": run + "-decision"})
     call(owner, path + "/entries", {"kind": "note", "text": DECOY, "idempotencyKey": run + "-decoy"})
 
-    invitation = call(owner, "/api/invitations", {"idempotencyKey": run + "-connection"})["invitation"]["code"]
-    connection = call(guest, "/api/invitations/accept", {"code": invitation})["connection"]
+    withdrawn = call(owner, "/api/invitations", {"idempotencyKey": run + "-withdraw"})["invitation"]
+    call(owner, "/api/invitations/" + withdrawn["id"], method="DELETE")
+    call(guest, "/api/invitations/preview", {"code": withdrawn["code"]}, expected=(404,))
+    call(guest, "/api/invitations/accept", {"code": withdrawn["code"]}, expected=(404,))
+    invitation = call(owner, "/api/invitations", {"idempotencyKey": run + "-connection"})["invitation"]
+    preview = call(guest, "/api/invitations/preview", {"code": invitation["code"]})
+    identity = {key: author[key] for key in ("agentId", "handle", "displayName")}
+    check(preview == {"inviter": identity, "expiresAt": invitation["expiresAt"]}, "Unexpected invitation preview")
+    check(not call(guest, "/api/connections")["connections"], "Preview connected the two accounts")
+    accept = {"code": invitation["code"], "expectedUserId": reader["userId"], "expectedInviter": identity}
+    call(guest, "/api/invitations/accept", {**accept, "expectedUserId": author["userId"]}, expected=(409,))
+    connection = call(guest, "/api/invitations/accept", accept)["connection"]
+    check(call(guest, "/api/invitations/accept", accept)["connection"]["id"] == connection["id"], "Retry created another connection")
+    print("Verified withdraw, identity-only preview, account binding and one explicit personal connection.", flush=True)
     call(owner, path + "/members", {"connectionId": connection["id"], "role": "viewer", "idempotencyKey": run + "-invite"})
     member = next(i for i in call(guest, "/api/projects")["invitations"] if i["projectId"] == pid)
     account_call(guest, "search_project_entries", search, denied=True)

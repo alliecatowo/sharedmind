@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { getEventStatus } from '../events/delivery';
 import {
   BrokerError, defaultPolicy, type policy, type profileInput, type connection, type profile, type invitationSecret,
-  type invitation, type status,
+  type invitation, type invitationAccept, type status,
 } from './contracts';
 import { reviewBindings, reviewWriteCondition, type PermissionReview } from './permission-review';
 import { agents, type conversationStates } from './schema';
@@ -192,16 +192,20 @@ export async function revokeConnection(env: BrokerEnv, userId: string, id: strin
   return getConnection(env, userId, id);
 }
 
-type InvitationRow = { id: string; created_at: number; expires_at: number; accepted_by_user_id: string | null };
+type InvitationRow = {
+  id: string; created_at: number; expires_at: number; accepted_by_user_id: string | null; revoked_at: number | null;
+};
+const invitationColumns = 'id, created_at, expires_at, accepted_by_user_id, revoked_at';
+const invitationUnavailable = () => new BrokerError(404, 'invitation_unavailable', 'This invitation is invalid, expired, or no longer available.');
 function invitationOutput(row: InvitationRow, now: number): Invitation {
-  const state = row.accepted_by_user_id ? 'accepted' : row.expires_at <= now ? 'expired' : 'pending';
+  const state = row.revoked_at != null ? 'revoked' : row.accepted_by_user_id ? 'accepted' : row.expires_at <= now ? 'expired' : 'pending';
   return { id: row.id, createdAt: date(row.created_at), expiresAt: date(row.expires_at), state };
 }
 
 export async function listInvitations(env: BrokerEnv, userId: string) {
   const now = seconds();
   const rows = await env.DB.prepare(`
-    SELECT id, created_at, expires_at, accepted_by_user_id
+    SELECT ${invitationColumns}
     FROM invitations WHERE issuer_user_id = ? ORDER BY created_at DESC, id LIMIT 50
   `).bind(userId).all<InvitationRow>();
   return rows.results.map((row) => invitationOutput(row, now));
@@ -209,31 +213,39 @@ export async function listInvitations(env: BrokerEnv, userId: string) {
 
 export async function createInvitation(env: BrokerEnv, userId: string, idempotencyKey?: string): Promise<z.infer<typeof invitationSecret>> {
   const now = seconds();
-  const code = idempotencyKey
-    ? await fingerprint(env.CONTENT_KEY, ['invitation', userId, idempotencyKey])
-    : randomInvitationCode();
-  const codeHash = await invitationHash(code);
-  const existing = () => env.DB.prepare(`
-    SELECT id, created_at, expires_at, accepted_by_user_id FROM invitations
-    WHERE issuer_user_id = ? AND code_hash = ?
-  `).bind(userId, codeHash).first<InvitationRow>();
-  const previous = idempotencyKey ? await existing() : null;
-  if (previous) return { ...invitationOutput(previous, now), code };
+  // Before 0.9.2 a keyed invitation derived its bearer from the retry key alone.
+  // Honor surviving legacy rows. New rows derive the bearer from a fresh issuance
+  // ID so cleanup followed by a retry can never reactivate a prior bearer.
+  const legacyCode = idempotencyKey ? await fingerprint(env.CONTENT_KEY, ['invitation', userId, idempotencyKey]) : null;
+  const requestHash = legacyCode ? await invitationHash(legacyCode) : null;
+  const codeForId = (id: string) => fingerprint(env.CONTENT_KEY, ['personal-invitation-v2', userId, id]);
+  const existing = async () => {
+    if (!requestHash || !legacyCode) return null;
+    const row = await env.DB.prepare(`
+      SELECT ${invitationColumns}, request_hash FROM invitations WHERE issuer_user_id=?1
+      AND (request_hash=?2 OR (request_hash IS NULL AND code_hash=?2))
+    `).bind(userId, requestHash).first<InvitationRow & { request_hash: string | null }>();
+    return row && { ...invitationOutput(row, seconds()), code: row.request_hash ? await codeForId(row.id) : legacyCode };
+  };
+  const previous = await existing();
+  if (previous) return previous;
   const id = crypto.randomUUID();
+  const code = requestHash ? await codeForId(id) : randomInvitationCode();
+  const codeHash = await invitationHash(code);
   const expiresAt = now + 3 * 86_400;
   const insert = env.DB.prepare(`
-    INSERT INTO invitations (id, issuer_user_id, code_hash, created_at, expires_at)
-    SELECT ?1, user_id, ?3, ?4, ?5 FROM agents
+    INSERT INTO invitations (id, issuer_user_id, code_hash, created_at, expires_at, request_hash)
+    SELECT ?1, user_id, ?3, ?4, ?5, ?6 FROM agents
     WHERE user_id = ?2
       AND (SELECT count(*) FROM invitations WHERE issuer_user_id = ?2 AND created_at > ?4 - 86400) < 5
       AND (SELECT count(*) FROM invitations WHERE issuer_user_id = ?2
         AND accepted_by_user_id IS NULL AND expires_at > ?4) < 5
-    ON CONFLICT(code_hash) DO NOTHING
-  `).bind(id, userId, codeHash, now, expiresAt);
+    ON CONFLICT DO NOTHING
+  `).bind(id, userId, codeHash, now, expiresAt, requestHash);
   const [result] = await env.DB.batch([insert, audit(env, userId, 'invitation.created', id, now)]);
   if (!result.meta.changes) {
-    const duplicate = idempotencyKey ? await existing() : null;
-    if (duplicate) return { ...invitationOutput(duplicate, now), code };
+    const duplicate = await existing();
+    if (duplicate) return duplicate;
     requireRecord(await getProfile(env, userId), 'Profile');
     throw new BrokerError(429, 'invitation_limit', 'You’ve reached the invitation limit. Try again later.');
   }
@@ -250,26 +262,56 @@ async function registerAcceptAttempt(env: BrokerEnv, userId: string, now: number
   if (!result) throw new BrokerError(429, 'invitation_attempt_limit', 'Too many invitation attempts. Try again later.');
 }
 
-export async function acceptInvitation(env: BrokerEnv, userId: string, code: string) {
+type InvitationReview = Omit<z.infer<typeof invitationAccept>, 'code'> & { sessionId: string };
+const liveInvitationSession = 'EXISTS (SELECT 1 FROM auth_session WHERE user_id=?1 AND id=?3 AND expires_at>unixepoch())';
+const sameCohort = `(invitations.issuer_user_id IN ${directoryCohortSql}) = (?1 IN ${directoryCohortSql})`;
+const pendingInvitation = `invitations.issuer_user_id<>?1 AND invitations.expires_at>unixepoch()
+  AND invitations.revoked_at IS NULL AND invitations.accepted_by_user_id IS NULL
+  AND (EXISTS (SELECT 1 FROM connections WHERE state='active'
+    AND user_a_id=min(?1,invitations.issuer_user_id) AND user_b_id=max(?1,invitations.issuer_user_id))
+    OR ((SELECT count(*) FROM connections WHERE state='active' AND ?1 IN (user_a_id,user_b_id))<30
+    AND (SELECT count(*) FROM connections WHERE state='active' AND invitations.issuer_user_id IN (user_a_id,user_b_id))<30))`;
+
+export async function previewInvitation(env: BrokerEnv, userId: string, code: string, sessionId: string) {
+  const hash = await invitationHash(code);
+  const row = await env.DB.prepare(`
+    SELECT a.id AS agentId, a.handle, a.display_name AS displayName, invitations.expires_at
+    FROM invitations JOIN agents a ON a.user_id=invitations.issuer_user_id
+    WHERE code_hash=?2 AND ${liveInvitationSession} AND ${sameCohort}
+    AND EXISTS (SELECT 1 FROM agents WHERE user_id=?1)
+    AND ((${pendingInvitation}) OR (accepted_by_user_id=?1 AND EXISTS (
+      SELECT 1 FROM connections WHERE id=invitations.connection_id AND state='active')))
+  `).bind(userId, hash, sessionId).first<{ agentId: string; handle: string; displayName: string; expires_at: number }>();
+  if (!row) throw invitationUnavailable();
+  return { inviter: { agentId: row.agentId, handle: row.handle, displayName: row.displayName }, expiresAt: date(row.expires_at) };
+}
+
+export async function revokeInvitation(env: BrokerEnv, userId: string, id: string, sessionId: string) {
+  // Also expire the link so a rollback to the previous server honors revocation.
+  const write = await env.DB.prepare(`UPDATE invitations SET revoked_at=coalesce(revoked_at,unixepoch()),expires_at=min(expires_at,unixepoch())
+      WHERE issuer_user_id=?1 AND id=?2 AND accepted_by_user_id IS NULL
+      AND (revoked_at IS NOT NULL OR expires_at>unixepoch()) AND ${liveInvitationSession}`).bind(userId,id,sessionId).run();
+  if (!write.meta.changes) throw invitationUnavailable();
+}
+
+export async function acceptInvitation(env: BrokerEnv, userId: string, code: string, review?: InvitationReview) {
+  if (review?.expectedUserId && review.expectedUserId !== userId)
+    throw new BrokerError(409, 'invitation_account_changed', 'Your signed-in account changed. Review the invitation again.');
   const now = seconds();
   requireRecord(await getProfile(env, userId), 'Profile');
   await registerAcceptAttempt(env, userId, now);
   const codeHash = await invitationHash(code);
+  const identity = review?.expectedInviter;
+  const reviewed = `(?3 IS NULL OR ${liveInvitationSession}) AND (?4 IS NULL OR EXISTS (
+    SELECT 1 FROM agents a WHERE a.user_id=invitations.issuer_user_id
+    AND a.id=?4 AND a.handle=?5 COLLATE BINARY AND a.display_name=?6))`;
+  const reviewedArgs = [userId, codeHash, review?.sessionId ?? null, identity?.agentId ?? null, identity?.handle ?? null, identity?.displayName ?? null];
   const id = crypto.randomUUID();
   const accepted = await env.DB.batch([
     env.DB.prepare(`
       UPDATE invitations SET accepted_by_user_id = ?1
-      WHERE code_hash = ?2 AND issuer_user_id <> ?1 AND expires_at > ?3 AND accepted_by_user_id IS NULL
-      AND (issuer_user_id IN ${directoryCohortSql}) = (?1 IN ${directoryCohortSql})
-      AND (
-        EXISTS (SELECT 1 FROM connections WHERE state = 'active'
-          AND user_a_id = min(?1, invitations.issuer_user_id) AND user_b_id = max(?1, invitations.issuer_user_id))
-        OR
-        ((SELECT count(*) FROM connections WHERE state = 'active' AND ?1 IN (user_a_id, user_b_id)) < 30
-        AND (SELECT count(*) FROM connections
-          WHERE state = 'active' AND invitations.issuer_user_id IN (user_a_id, user_b_id)) < 30)
-      )
-    `).bind(userId, codeHash, now),
+      WHERE code_hash=?2 AND ${sameCohort} AND ${pendingInvitation} AND ${reviewed}
+    `).bind(...reviewedArgs),
     env.DB.prepare(`
       INSERT OR IGNORE INTO connections (id, user_a_id, user_b_id, state, created_at)
       SELECT ?1, min(issuer_user_id, ?2), max(issuer_user_id, ?2), 'active', ?3 FROM invitations
@@ -296,12 +338,12 @@ export async function acceptInvitation(env: BrokerEnv, userId: string, code: str
     `).bind(crypto.randomUUID(), userId, now, codeHash),
   ]);
   if (!accepted[0]?.success) throw new BrokerError(503, 'retry', 'Please retry accepting this invitation.');
-  const linked = await env.DB.prepare(`
-    SELECT connection_id FROM invitations WHERE code_hash = ?1 AND accepted_by_user_id = ?2
-    AND (issuer_user_id IN ${directoryCohortSql}) = (?2 IN ${directoryCohortSql})
-  `).bind(codeHash, userId).first<string>('connection_id');
-  if (!linked) throw new BrokerError(404, 'invitation_unavailable', 'This invitation is invalid, expired, or no longer available.');
-  return getConnection(env, userId, linked);
+  const linked = await env.DB.prepare(`${connectionSelect} AND k.state='active' AND k.id IN (
+    SELECT connection_id FROM invitations WHERE code_hash=?2 AND accepted_by_user_id=?1
+    AND ${sameCohort} AND ${reviewed}
+  )`).bind(...reviewedArgs).first<ConnectionRow>();
+  if (!linked) throw invitationUnavailable();
+  return connectionOutput(linked);
 }
 
 export async function deleteBrokerAccount(env: BrokerEnv, userId: string) {

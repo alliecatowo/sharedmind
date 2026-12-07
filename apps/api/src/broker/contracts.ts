@@ -29,9 +29,13 @@ export const profileInput = record({
   displayName: z.string().trim().min(1).max(48).regex(/^[^\p{Cc}\p{Cf}]+$/u),
   retentionDays: z.number().int().min(1).max(90).optional(),
 });
-export const invitation = record({ id: uid, createdAt: instant, expiresAt: instant, state: z.enum(['pending', 'accepted', 'expired']) });
+export const invitation = record({ id: uid, createdAt: instant, expiresAt: instant, state: z.enum(['pending', 'accepted', 'expired', 'revoked']) });
 export const invitationSecret = invitation.extend({ code: z.string() });
-export const invitationAccept = record({ code: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/) });
+export const invitationCode = record({ code: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/) });
+export const invitationAccept = invitationCode.extend({
+  expectedUserId: z.string().min(1).max(256).optional(),
+  expectedInviter: profile.pick({ agentId: true, handle: true, displayName: true }).optional(),
+});
 export const connection = record({
   id: uid, state: z.enum(['active', 'revoked']), agentId: uid, handle: z.string(), displayName: z.string(),
   createdAt: instant, revokedAt: instant.nullable(), policy,

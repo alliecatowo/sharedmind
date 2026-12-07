@@ -15,6 +15,7 @@ import {
   History,
   ListTodo,
   Mail,
+  MessageCircle,
   NotebookPen,
   Pencil,
   Plus,
@@ -35,10 +36,12 @@ import {
   Handoff,
   InviteMember,
   NewProject,
+  ProjectChat,
   ProjectDialog,
   RoleSelect,
 } from "@/components/project-dialogs";
 import { api, useResource } from "@/lib/api";
+import { webEnvironment } from "@/lib/site-environment";
 import type { ProjectEntry, ProjectKind, ProjectPerson, ProjectRole } from "@/lib/project-handoff";
 import {
   projectPath,
@@ -288,7 +291,7 @@ function ManageMember({
 type Panel =
   | { kind: "entry"; type: ProjectKind; entry?: ProjectEntry }
   | { kind: "member"; member: Member }
-  | { kind: "activity" | "invite" | "handoff" | "leave" | "memory" | "invite-link" }
+  | { kind: "activity" | "chat" | "invite" | "handoff" | "leave" | "memory" | "invite-link" }
   | { kind: "delete"; revision: number }
   | null;
 
@@ -376,6 +379,9 @@ function ProjectCanvas({ id }: { id: string }) {
           </p>
         </div>
         <div className="project-head-actions">
+          {webEnvironment !== "development" && (
+            <Button onClick={() => setPanel({ kind: "chat" })}><MessageCircle />Ask in ChatGPT</Button>
+          )}
           <ContextSearch key={project.id + "-" + project.revision} endpoint={projectPath(id) + "/search"} scope="project"
             onSelect={openEntry} />
           <Button variant="outline" onClick={() => setPanel({ kind: "activity" })}><History />Activity</Button>
@@ -541,7 +547,8 @@ function ProjectCanvas({ id }: { id: string }) {
       {panel?.kind === "memory" && writable && (
         <ProjectMemory detail={resource.data} onClose={close} reloadProject={resource.reload} />
       )}
-      {panel?.kind === "handoff" && <Handoff project={project} onClose={close} />}
+      {panel?.kind === "chat" && <ProjectChat project={project} onClose={close} />}
+      {panel?.kind === "handoff" && <Handoff project={project} onClose={close} onAskInChat={() => setPanel({ kind: "chat" })} />}
       {panel?.kind === "delete" && owner && (
         <ProjectDialog
           title="Delete this project?"

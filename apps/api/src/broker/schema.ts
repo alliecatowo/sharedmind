@@ -31,11 +31,16 @@ export const invitations = sqliteTable('invitations', {
   id: text('id').primaryKey(),
   issuerUserId: text('issuer_user_id').notNull().references(() => agents.userId, { onDelete: 'cascade' }),
   codeHash: text('code_hash').notNull().unique(),
+  requestHash: text('request_hash'),
+  revokedAt: integer('revoked_at'),
   acceptedByUserId: text('accepted_by_user_id').references(() => agents.userId, { onDelete: 'cascade' }),
   connectionId: text('connection_id').references(() => connections.id, { onDelete: 'cascade' }),
   createdAt: integer('created_at').notNull(),
   expiresAt: integer('expires_at').notNull(),
-}, (table) => [index('invitations_issuer').on(table.issuerUserId, sql`${table.createdAt} desc`)]);
+}, (table) => [
+  index('invitations_issuer').on(table.issuerUserId, sql`${table.createdAt} desc`),
+  uniqueIndex('invitations_request').on(table.issuerUserId, table.requestHash).where(sql`${table.requestHash} IS NOT NULL`),
+]);
 
 const modes = ['auto', 'approval', 'deny'] as const;
 export const connectionPolicies = sqliteTable('connection_policies', {

@@ -605,7 +605,7 @@ describe("directory reviewer authentication boundary", () => {
   let server: Hono<{ Bindings: Env; Variables: { userId: string } }>;
 
   beforeEach(async () => {
-    for (const migration of ["0002_broker.sql", "0003_events.sql", "0010_local_reply.sql",
+    for (const migration of ["0002_broker.sql", "0031_personal_invitation_review.sql", "0003_events.sql", "0010_local_reply.sql",
       "0013_chatgpt_sign_in.sql", "0014_outgoing_messages.sql", "0016_unattended_channels.sql", "0018_message_topics.sql", "0017_directory_review.sql", "0028_passkey_enrollment.sql"]) {
       db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), "utf8"));
     }

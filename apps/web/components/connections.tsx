@@ -2,19 +2,13 @@
 
 import { NamedTopicPermissions } from "@/components/message-topics";
 import { UnattendedChannel } from "./unattended-channel";
-import Link from "next/link";
+import { personalInvitationCode, personalInvitationPath } from "@/lib/personal-invitation";
 import { ConnectionDisclosures } from "@/components/connection-disclosures";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
-import { Link2, Plus, Users, ShieldCheck, LoaderCircle } from "lucide-react";
+import { useState } from "react";
+import { Plus, Users, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardDescription,
-} from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -40,8 +34,6 @@ import {
   CopyButton,
   StatusBadge,
   dateText,
-  Header,
-  Footer,
 } from "@/components/shared";
 import {
   api,
@@ -49,7 +41,6 @@ import {
   type Connection,
   type Invitation,
   type Policy,
-  type Profile,
 } from "@/lib/api";
 export function Connections() {
   const router = useRouter();
@@ -62,8 +53,24 @@ export function Connections() {
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [editing, setEditing] = useState<Connection | null>(null);
+  const [revoking, setRevoking] = useState<string | null>(null);
+  async function revokeInvitation(id: string) {
+    if (revoking) return;
+    setRevoking(id);
+    setError(null);
+    try {
+      await api("/invitations/" + encodeURIComponent(id), undefined, "DELETE");
+      setCreated(current => current?.id === id ? null : current);
+      toast.success("Invitation revoked.");
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      await invitations.reload();
+      setRevoking(null);
+    }
+  }
   const link = created?.code
-    ? `${typeof window !== "undefined" ? window.location.origin : ""}/invite/?code=${encodeURIComponent(created.code)}`
+    ? `${typeof window !== "undefined" ? window.location.origin : ""}${personalInvitationPath(created.code)}`
     : "";
   return (
     <AppShell active="Connections">
@@ -201,7 +208,15 @@ export function Connections() {
                         <h3>Invitation {i.id.slice(-6)}</h3>
                         <p>Expires {dateText(i.expiresAt)}</p>
                       </div>
-                      <StatusBadge state={i.state} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusBadge state={i.state} />
+                        {i.state === "pending" && (
+                          <Button variant="outline" size="sm" disabled={!!revoking}
+                            onClick={() => revokeInvitation(i.id)}>
+                            {revoking === i.id ? "Revoking…" : "Revoke invitation"}
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   ))
                 ) : (
@@ -216,7 +231,7 @@ export function Connections() {
             className="workspace-connection-aside"
             aria-label="Invitations"
           >
-            {created && (
+            {created && !invitations.data?.invitations.some(i => i.id === created.id && i.state !== "pending") && (
               <section className="workspace-invitation-slip workspace-ready-slip">
                 <div className="workspace-section-heading">
                   <h2>Your invitation is ready.</h2>
@@ -248,11 +263,12 @@ export function Connections() {
                   className="form-stack"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    let value = code.trim();
-                    try {
-                      value = new URL(value).searchParams.get("code") ?? value;
-                    } catch {}
-                    router.push(`/invite/?code=${encodeURIComponent(value)}`);
+                    const value = personalInvitationCode(code);
+                    if (!value) {
+                      setError("Paste a SharedMind invitation code or link for this site.");
+                      return;
+                    }
+                    router.push(personalInvitationPath(value));
                   }}
                 >
                   <div className="field">
@@ -431,125 +447,5 @@ export function PolicyEditor({
         )}
       </div>
     </div>
-  );
-}
-export function InvitationPage() {
-  const initialCode = useSyncExternalStore(
-    () => () => {},
-    () => new URLSearchParams(window.location.search).get("code") ?? "",
-    () => "",
-  );
-  const [editedCode, setCode] = useState<string | null>(null);
-  const code = editedCode ?? initialCode;
-  const [busy, setBusy] = useState(false);
-  const [accepted, setAccepted] = useState<Connection | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const session = useResource<{ user: { id: string } | null }>("/auth/session");
-  const profile = useResource<{ profile: Profile | null }>(
-    session.data?.user ? "/profile" : null,
-  );
-  const returnTo = `/invite/?code=${encodeURIComponent(code)}`;
-  return (
-    <>
-      <Header returnTo={returnTo} />
-      <main className="max-w-xl px-5 py-20 mx-auto">
-        <Card>
-          <CardHeader>
-            <div className="step-icon">
-              <Link2 />
-            </div>
-            <h1 className="text-2xl tracking-tight font-medium">
-              A new connection, with your consent.
-            </h1>
-            <CardDescription className="leading-relaxed">
-              The person inviting you creates a code in Connections. Accepting
-              pairs your assistants. You choose which notes each person can see.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {accepted ? (
-              <div className="space-y-5">
-                <div className="notice">
-                  You’re connected with {accepted.displayName}. Start with
-                  sharing permissions, then set up ChatGPT.
-                </div>
-                <Button asChild>
-                  <Link href="/connections/">
-                    Review connection permissions
-                  </Link>
-                </Button>
-              </div>
-            ) : (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setBusy(true);
-                  setError(null);
-                  try {
-                    setAccepted(
-                      (
-                        await api<{ connection: Connection }>(
-                          "/invitations/accept",
-                          { code },
-                        )
-                      ).connection,
-                    );
-                  } catch (e) {
-                    setError(errorText(e));
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                className="form-stack"
-              >
-                <div className="field">
-                  <Label htmlFor="invitation">Invitation code</Label>
-                  <Input
-                    id="invitation"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    required
-                  />
-                </div>
-                <p className="text-sm text-muted-foreground leading-relaxed">
-                  Only accept an invitation from someone you know. Your outgoing
-                  replies start with conservative sharing permissions. You can
-                  revoke the connection at any time.
-                </p>
-                {error && <ErrorBox message={error} />}{" "}
-                {session.data?.user === null ? (
-                  <Button asChild>
-                    <Link href={`/login/?next=${encodeURIComponent(returnTo)}`}>
-                      Sign in to accept
-                    </Link>
-                  </Button>
-                ) : profile.data?.profile === null ? (
-                  <Button asChild>
-                    <Link
-                      href={`/onboarding/?next=${encodeURIComponent(returnTo)}`}
-                    >
-                      Complete profile to accept
-                    </Link>
-                  </Button>
-                ) : (
-                  <Button
-                    disabled={busy || !code || !profile.data?.profile}
-                    type="submit"
-                  >
-                    {busy ? (
-                      <LoaderCircle className="animate-spin" />
-                    ) : (
-                      <Link2 />
-                    )}
-                    Accept invitation
-                  </Button>
-                )}
-              </form>
-            )}
-          </CardContent>
-        </Card>
-      </main>
-      <Footer />
-    </>
   );
 }

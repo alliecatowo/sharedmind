@@ -1,5 +1,13 @@
 # SharedMind verification
 
+## Invitation consent and project handoff in release 0.9.2
+
+Two independent browser profiles registered passkeys against a local Worker and completed the personal invitation flow. The recipient resumed setup in the same tab, saw the inviter’s name before connecting, and could then use the connection for a message. Desktop and mobile browser checks covered cancellation, issuer withdrawal, switching accounts, old query links and blocked tab storage.
+
+On staging, a withdrawn invitation could neither be previewed nor accepted. A fresh invitation returned only the inviter’s public profile fields and expiry. Preview left both accounts disconnected. The server rejected a different account than the one shown in the review. An explicit acceptance and its retry returned the same connection. The two accounts then shared a project decision, retrieved it through both MCP surfaces, and lost access after revocation. The probe removed both accounts and their data. [Repeat the staging check](../scripts/test-project-search-staging.py)
+
+Private library tests interrupted decryption during a website read and changed the note or the signed-in session. A signed-out request received no private wording. The library used the latest filing and sharing information, excluded deleted or expired notes, and required a retry for conflicting wording. [Read and write checks](../apps/api/src/broker/memories.test.ts)
+
 ## Private delivery receipts in release 0.9.1
 
 Two disposable staging accounts edited a shared decision. The subscribed owner saw the same revision 5, delivery state and timestamps through the project website and the account MCP tool. The independent receiver acknowledged exactly one signed callback on its first attempt, observed after 5.5 seconds. The editor could read the project but could not see the owner’s receipt. Unsubscribing cleared the receipt, and removing the editor blocked a fresh status read. Both accounts, grants and fixture data were removed. [Repeat the check](../scripts/test-project-events-staging.py)
