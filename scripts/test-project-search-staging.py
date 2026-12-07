@@ -85,16 +85,18 @@ def verify(owner, guest, cleanup):
     target = call(owner, path + "/entries", {"kind": "decision", "text": DECISION, "idempotencyKey": run + "-decision"})
     call(owner, path + "/entries", {"kind": "note", "text": DECOY, "idempotencyKey": run + "-decoy"})
 
+    identity = {key: author[key] for key in ("agentId", "handle", "displayName")}
+    reviewed = {"expectedUserId": reader["userId"], "expectedInviter": identity}
     withdrawn = call(owner, "/api/invitations", {"idempotencyKey": run + "-withdraw"})["invitation"]
     call(owner, "/api/invitations/" + withdrawn["id"], method="DELETE")
     call(guest, "/api/invitations/preview", {"code": withdrawn["code"]}, expected=(404,))
-    call(guest, "/api/invitations/accept", {"code": withdrawn["code"]}, expected=(404,))
+    call(guest, "/api/invitations/accept", {"code": withdrawn["code"], **reviewed}, expected=(404,))
     invitation = call(owner, "/api/invitations", {"idempotencyKey": run + "-connection"})["invitation"]
     preview = call(guest, "/api/invitations/preview", {"code": invitation["code"]})
-    identity = {key: author[key] for key in ("agentId", "handle", "displayName")}
     check(preview == {"inviter": identity, "expiresAt": invitation["expiresAt"]}, "Unexpected invitation preview")
     check(not call(guest, "/api/connections")["connections"], "Preview connected the two accounts")
-    accept = {"code": invitation["code"], "expectedUserId": reader["userId"], "expectedInviter": identity}
+    call(guest, "/api/invitations/accept", {"code": invitation["code"]}, expected=(409,))
+    accept = {"code": invitation["code"], **reviewed}
     call(guest, "/api/invitations/accept", {**accept, "expectedUserId": author["userId"]}, expected=(409,))
     connection = call(guest, "/api/invitations/accept", accept)["connection"]
     check(call(guest, "/api/invitations/accept", accept)["connection"]["id"] == connection["id"], "Retry created another connection")
@@ -144,6 +146,15 @@ def verify(owner, guest, cleanup):
     native = Client()
     params = {"name": "search_project_entries", "arguments": {"query": QUERY, "limit": 2}}
     ranked_search(lambda: project_rpc(native, key, "tools/call", params)["result"]["structuredContent"], expected, preview["revision"])
+    handoffs = [
+        account_call(guest, "get_project_context", {"projectId": pid}),
+        account_call(guest, "open_project_workspace", {"projectId": pid})["project"],
+        project_rpc(native, key, "tools/call", {"name": "get_project_context", "arguments": {}})["result"]["structuredContent"],
+    ]
+    for handoff in handoffs:
+        cited = next(entry for entry in handoff["entries"] if entry["id"] == target["entryId"])
+        check(handoff["projectId"] == pid and cited["url"] == expected["url"], "Handoff source missed the exact decision")
+    print("Website-bound account tools and the dedicated reader returned the same canonical decision link.", flush=True)
     activity = project_rpc(native, key, "tools/call", {"name": "get_project_changes", "arguments": {"afterRevision": 1}})["result"]["structuredContent"]
     check(any(c["entryId"] == target["entryId"] and c["actorHandle"] == author["handle"] for c in activity["changes"]),
           "Dedicated reader could not catch up from the prior project revision")

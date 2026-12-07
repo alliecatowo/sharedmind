@@ -65,7 +65,8 @@ function Review({
   refreshAccount: () => Promise<void>;
 }) {
   const profile = useResource<{ profile: Profile | null }>("/profile");
-  const ready = !!profile.data?.profile;
+  const recipient = profile.data?.profile;
+  const ready = !!recipient && recipient.userId === pending.userId;
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -96,7 +97,7 @@ function Review({
   }, [pending, ready, attempt, onEnd]);
 
   async function accept() {
-    if (!preview || accepting || !currentPersonalInvitation(pending)) return;
+    if (!ready || !preview || accepting || !currentPersonalInvitation(pending)) return;
     const current = () => mounted.current && currentPersonalInvitation(pending);
     setAccepting(true);
     setError("");
@@ -127,6 +128,19 @@ function Review({
     }
   }
 
+  if (recipient && !ready)
+    return (
+      <>
+        <h1 className="text-2xl tracking-tight">Check your SharedMind identity</h1>
+        <p>
+          Your open invitation and profile belong to different accounts. Check your account before connecting.
+        </p>
+        <Button onClick={() => Promise.all([refreshAccount(), profile.reload()])}>Check account</Button>
+        <Button variant="ghost" onClick={() => onEnd("You closed the invitation.")}>
+          Cancel
+        </Button>
+      </>
+    );
   if (profile.data?.profile === null)
     return (
       <>
@@ -144,12 +158,15 @@ function Review({
   return (
     <>
       <h1 className="text-2xl tracking-tight">
-        {preview ? "Connect with " + preview.inviter.displayName + "?" : "Review your invitation"}
+        {preview && ready ? "Connect with " + preview.inviter.displayName + "?" : "Review your invitation"}
       </h1>
-      {preview ? (
+      {preview && ready ? (
         <>
           <p>
             <strong>{preview.inviter.displayName}</strong> (@{preview.inviter.handle}) invited you to connect.
+          </p>
+          <p>
+            You’re connecting as <strong>{recipient.displayName}</strong> (@{recipient.handle}).
           </p>
           <p>
             Your assistants can exchange messages. You choose which memories to share. New connections start
@@ -207,14 +224,25 @@ export function InvitationPage() {
     setAccepted(null);
   }, []);
 
+  const reloadSession = session.reload;
+  const startNewReview = useCallback(
+    async (incoming: PendingPersonalInvitation) => {
+      setPending(undefined);
+      setAccepted(null);
+      setNotice("");
+      // Opening a second link in this tab can be a fragment-only navigation after an account switch.
+      await reloadSession();
+      if (currentPersonalInvitation(incoming)) setPending(incoming);
+    },
+    [reloadSession],
+  );
+
   useLayoutEffect(() => {
     const capture = () => {
       if (window.location.pathname !== returnPath || (!window.location.search && !window.location.hash))
         return;
       const incoming = capturePersonalInvitation();
-      setPending(incoming);
-      setAccepted(null);
-      setNotice("");
+      if (incoming) void startNewReview(incoming);
     };
     const initial = capturePersonalInvitation();
     queueMicrotask(() => setPending((previous) => initial ?? (previous === undefined ? null : previous)));
@@ -224,7 +252,7 @@ export function InvitationPage() {
       window.removeEventListener("hashchange", capture);
       window.removeEventListener("popstate", capture);
     };
-  }, []);
+  }, [startNewReview]);
 
   const account = session.data?.user?.id;
   useEffect(() => {
@@ -247,9 +275,7 @@ export function InvitationPage() {
 
   const open = (code: string) => {
     clearPersonalInvitation();
-    setPending(rememberPersonalInvitation(code, null));
-    setAccepted(null);
-    setNotice("");
+    void startNewReview(rememberPersonalInvitation(code, null));
   };
   function content() {
     if (pending === undefined || (!session.data && !session.error))
@@ -321,7 +347,7 @@ export function InvitationPage() {
 
   return (
     <>
-      <Header returnTo={returnPath} />
+      <Header returnTo={returnPath} signedIn={session.data ? !!account : null} />
       <main className="mx-auto max-w-xl px-5 py-16">
         <section className="space-y-5 rounded-xl border bg-card p-6 sm:p-8">
           <div className="step-icon">

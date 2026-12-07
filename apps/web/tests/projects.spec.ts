@@ -121,7 +121,7 @@ async function fixture(page: Page, mode: "empty" | "invite" | "conflict" | "edit
     }
     return route.fulfill({ status: 404, json: { error: "Fixture route unavailable." } });
   });
-  return { revisions, paths };
+  return { revisions, paths, entries };
 }
 
 test("create a project, add its first entry, and manage a reader invitation", async ({ page }) => {
@@ -668,6 +668,46 @@ test("a project edit refreshes open reader status and a later fetch can be check
   await panel.getByRole("button", { name: "Refresh status" }).click();
   await expect(page.getByText("Project access removed.")).toBeVisible();
   await expect(panel.getByText("Current · fetched revision 5")).toHaveCount(0);
+});
+
+test("an entry citation focuses its named source and lets the reader move on during refresh", async ({ page }) => {
+  const { entries } = await fixture(page, "editor");
+  await page.goto("/projects/?id=harbor#entry-d");
+  const decision = page.getByRole("article", { name: "Cited decision" });
+  await expect(decision).toBeFocused();
+  await expect(decision).toHaveAttribute("aria-current", "location");
+  await expect(decision).toBeInViewport();
+  const elsewhere = page.getByRole("button", { name: "Add note" });
+  await elsewhere.focus();
+  entries.find(item => item.id === "d")!.text = "Use heavier waterproof paper.";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(decision).toContainText("Use heavier waterproof paper.");
+  await expect(elsewhere).toBeFocused();
+
+  await page.evaluate(() => { window.location.hash = "entry-missing"; });
+  const notice = page.getByRole("status").filter({ hasText: "This entry is unavailable in this project." });
+  await expect(notice).toBeFocused();
+  await expect(page.getByRole("article", { name: "Cited decision" })).toHaveCount(0);
+  await page.evaluate(() => { window.location.hash = "entry-t"; });
+  await expect(page.getByRole("article", { name: "Cited task" })).toBeFocused();
+  await expect(notice).toHaveCount(0);
+});
+
+test("a cited entry can become available on refresh and a failed project read never reveals entry status", async ({ page }) => {
+  const { entries } = await fixture(page, "editor");
+  await page.goto("/projects/?id=harbor#entry-new");
+  const notice = page.getByRole("status").filter({ hasText: "This entry is unavailable in this project." });
+  await expect(notice).toBeFocused();
+  entries.push(entry("new", "note", "The latest field survey."));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("article", { name: "Cited note" })).toBeFocused();
+  await expect(notice).toHaveCount(0);
+
+  await page.route("**/api/projects/harbor", route => route.fulfill({ status: 404, json: { error: "Project unavailable" } }));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("article", { name: "Cited note" })).toHaveCount(0);
 });
 
 test("search opens the cited entry and the editor previews checklists without fetching embedded images", async ({ page }) => {

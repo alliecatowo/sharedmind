@@ -33,8 +33,8 @@ export const invitation = record({ id: uid, createdAt: instant, expiresAt: insta
 export const invitationSecret = invitation.extend({ code: z.string() });
 export const invitationCode = record({ code: z.string().trim().regex(/^[A-Za-z0-9_-]{43}$/) });
 export const invitationAccept = invitationCode.extend({
-  expectedUserId: z.string().min(1).max(256).optional(),
-  expectedInviter: profile.pick({ agentId: true, handle: true, displayName: true }).optional(),
+  expectedUserId: z.string().min(1).max(256),
+  expectedInviter: profile.pick({ agentId: true, handle: true, displayName: true }),
 });
 export const connection = record({
   id: uid, state: z.enum(['active', 'revoked']), agentId: uid, handle: z.string(), displayName: z.string(),

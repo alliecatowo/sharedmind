@@ -3,3 +3,7 @@ export function projectUrl(origin: string, projectId: string) {
   url.searchParams.set('id', projectId);
   return url.href;
 }
+
+export function projectEntryUrl(origin: string, projectId: string, entryId: string) {
+  return projectUrl(origin, projectId) + '#entry-' + encodeURIComponent(entryId);
+}

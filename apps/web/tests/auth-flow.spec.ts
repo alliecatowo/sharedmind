@@ -175,6 +175,16 @@ test("fresh invitation recipient keeps destination through registration and requ
     await expect(guest).toHaveURL((url) => url.pathname === returnTo && !url.search && !url.hash);
     await expect(guest.getByRole("heading", { name: "Connect with Synthetic Inviter?" })).toBeVisible();
     await expect(guest.getByText("@" + ownerName, { exact: false })).toBeVisible();
+    await expect(guest.getByText(/You’re connecting as/)).toContainText(`Synthetic Recipient (@${recipientName})`);
+    const unreviewed = await recipient.request.post("/api/invitations/accept", {
+      headers: { Origin: origin },
+      data: { code: invitation.code },
+    });
+    expect(unreviewed.status()).toBe(409);
+    for (const account of [owner, recipient]) {
+      const contacts = await account.request.get("/api/connections");
+      expect((await contacts.json()).connections).toHaveLength(0);
+    }
     await guest.getByRole("button", { name: "Accept invitation" }).click();
     await expect(
       guest.getByText("You’re connected with Synthetic Inviter.", {

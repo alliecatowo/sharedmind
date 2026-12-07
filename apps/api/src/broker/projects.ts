@@ -5,6 +5,7 @@ import { date, requireRecord, type BrokerEnv } from './db';
 import { currentReader, type MemoryReadAccess } from './memory-access';
 import { enqueueProjectRevision } from '../events/project-queue';
 import { readMemoryContent } from './memories';
+import { projectEntryUrl } from './project-url';
 
 const record = z.strictObject;
 const person = record({ agentId: uid, handle: z.string(), displayName: z.string() });
@@ -25,7 +26,7 @@ export const projectListOutput = record({ projects: z.array(project), invitation
 export const projectCanvasOutput = record({ project, entries: z.array(entry), members: z.array(member) });
 export const projectCursor = record({ beforeRevision: positive, atRevision: positive });
 export const projectHandoffOutput = record({
-  projectId: uid, title: z.string(), role, revision: positive, entries: z.array(entry), omittedCount: z.number().int().nonnegative(),
+  projectId: uid, title: z.string(), role, revision: positive, entries: z.array(entry.extend({ url: z.url().describe('Canonical source link to this entry in the selected project.') })), omittedCount: z.number().int().nonnegative(),
   nextCursor: projectCursor.nullable(),
 });
 export const createProjectInput = record({ title: z.string().trim().min(1).max(100).refine(s => !/[\p{Cc}\p{Cf}]/u.test(s)), idempotencyKey });
@@ -223,8 +224,9 @@ export async function getProjectHandoff(env: BrokerEnv, user: string, id: string
   const omittedCount = (count!.results[0] as { n: number }).n - entries.length;
   const nextCursor = omittedCount ? { beforeRevision: rows[entries.length-1]!.project_revision, atRevision: row.revision } : null;
   await checkRevision(scope, row);
-  return { projectId: id, title, role: access.channel === 'project-reader' ? 'viewer' as const : row.role,
-    revision: row.revision, entries, omittedCount, nextCursor };
+  return { projectId: row.id, title, role: access.channel === 'project-reader' ? 'viewer' as const : row.role,
+    revision: row.revision, entries: entries.map(entry => ({ ...entry, url: projectEntryUrl(env.ORIGIN, row.id, entry.id) })),
+    omittedCount, nextCursor };
 }
 
 type WriteSpec = {

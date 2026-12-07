@@ -411,7 +411,12 @@
 .project-invite-link-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:space-between; padding-block:8px; border-bottom:1px solid var(--border); font-size:14px; }
 .project-invite-link-row small { display:block; color:var(--muted-foreground); }
 
-.project-entry:target { outline: 2px solid var(--primary); outline-offset: -2px; scroll-margin-top: 5rem; }
+.project-citation-notice {
+  border-left: 2px solid var(--muted-foreground);
+  padding: .5rem .75rem;
+  font-size: .875rem;
+}
+.project-entry[aria-current="location"] { outline: 2px solid var(--primary); outline-offset: -2px; scroll-margin-top: 5rem; }
 .project-prose { line-height: 1.55; overflow-wrap: anywhere; }
 .project-prose > * + * { margin-top: .65rem; }
 .project-prose h3, .project-prose h4, .project-prose h5, .project-prose h6 { font-weight: 650; font-size: 1.1em; }

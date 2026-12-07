@@ -131,9 +131,10 @@ def check_staging(credential_path, expected_worker_version):
             invite = browser.api("alice", "/api/invitations", {}, status=201)[
                 "invitation"
             ]
-            connection = browser.api(
-                "bob", "/api/invitations/accept", {"code": invite["code"]}
-            )["connection"]
+            preview = browser.api("bob", "/api/invitations/preview", {"code": invite["code"]})
+            connection = browser.api("bob", "/api/invitations/accept", {
+                "code": invite["code"], "expectedInviter": preview["inviter"], "expectedUserId": peer["userId"],
+            })["connection"]
             cleanup.callback(
                 browser.api,
                 "alice",

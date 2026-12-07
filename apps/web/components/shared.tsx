@@ -69,7 +69,7 @@ export function ThemeToggle() {
     </Button>
   );
 }
-export function Header({ returnTo }: { returnTo?: string } = {}) {
+export function Header({ returnTo, signedIn = false }: { returnTo?: string; signedIn?: boolean | null } = {}) {
   const requestedNext = useReturnPath();
   const next = safeReturnPath(returnTo ?? requestedNext);
   return (
@@ -95,21 +95,23 @@ export function Header({ returnTo }: { returnTo?: string } = {}) {
             <Link href="/vault/">Browser notebook & Mac Vault</Link>
             <Link href="/how-it-works/">How connections work</Link>
             <Link href="/privacy/">Privacy</Link>
-            <Link href={withReturnPath("/register/", next)}>
-              Create an account
-            </Link>
+            {signedIn === false && (
+              <Link href={withReturnPath("/register/", next)}>Create an account</Link>
+            )}
           </div>
         </details>
         <ThemeToggle />
-        <Link
-          className="nav-text header-sign-in"
-          href={withReturnPath("/login/", next)}
-        >
-          Sign in
-        </Link>
-        <Button asChild className="header-join">
-          <Link href={withReturnPath("/register/", next)}>Create account</Link>
-        </Button>
+        {signedIn === true && (
+          <Link className="nav-text header-sign-in" href="/dashboard/">My workspace</Link>
+        )}
+        {signedIn === false && (
+          <>
+            <Link className="nav-text header-sign-in" href={withReturnPath("/login/", next)}>Sign in</Link>
+            <Button asChild className="header-join">
+              <Link href={withReturnPath("/register/", next)}>Create account</Link>
+            </Button>
+          </>
+        )}
       </nav>
     </header>
   );

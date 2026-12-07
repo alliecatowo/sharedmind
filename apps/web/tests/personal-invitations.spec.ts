@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 
 const code = "a".repeat(43);
 const second = "b".repeat(43);
@@ -37,7 +38,7 @@ async function fixture(page: Page, user: string | null = "ellis") {
       return route.fulfill({
         json: {
           profile: state.profile
-            ? { userId: state.user, displayName: "Ellis", handle: "ellis", agentId: "ea" }
+            ? { userId: state.user, displayName: "Maya Finch", handle: "ellis", agentId: "ea" }
             : null,
         },
       });
@@ -111,6 +112,12 @@ test("new visitor reviews a named inviter after a clean provider round trip and 
   await page.goto("/invite/#code=" + code);
   const signIn = page.getByRole("link", { name: "Sign in to review" });
   await expect(signIn).toHaveAttribute("href", "/login/?next=%2Finvite%2F");
+  const header = page.getByRole("navigation", { name: "Main navigation" });
+  await expect(header.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
+    "href",
+    "/login/?next=%2Finvite%2F",
+  );
+  expect(await header.locator('a[href^="/register/"]').count()).toBeGreaterThan(0);
   await expect(page).toHaveURL(/\/invite\/$/);
   expect(state.preview).toBe(0);
   await signIn.click();
@@ -127,7 +134,15 @@ test("new visitor reviews a named inviter after a clean provider round trip and 
   state.profile = true;
   await page.reload();
   await expect(page.getByRole("heading", { name: "Connect with Maya Finch?" })).toBeVisible();
-  await expect(page.getByText(/@mayaf/)).toBeVisible();
+  await expect(header.getByRole("link", { name: "My workspace", exact: true })).toHaveAttribute(
+    "href",
+    "/dashboard/",
+  );
+  await expect(header.locator('a[href^="/login/"], a[href^="/register/"]')).toHaveCount(0);
+  await expect(page.getByText(/@mayaf/)).toContainText("Maya Finch (@mayaf) invited you to connect");
+  await expect(page.getByText(/You’re connecting as/)).toContainText("Maya Finch (@ellis)");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   expect(state.posted).toBe(0);
   await page.getByRole("button", { name: "Accept invitation" }).click();
   await expect(page.getByRole("heading", { name: "You’re connected with Maya Finch." })).toBeVisible();
@@ -286,4 +301,112 @@ test("the connections page accepts existing pasted links and opens the named rev
   await expect(page).toHaveURL(/\/invite\/$/);
   expect(state.posted).toBe(0);
   expect(state.requests.some((r) => [r.url, r.referrer, r.body].some((v) => v.includes(code)))).toBe(false);
+});
+
+test("a profile from a different account cannot preview or accept", async ({ page }) => {
+  const state = await fixture(page);
+  await page.route(
+    "**/api/profile",
+    (route) =>
+      route.fulfill({
+        json: {
+          profile: {
+            userId: "prior-user",
+            displayName: "Maya Finch",
+            handle: "prior",
+            agentId: "prior-agent",
+          },
+        },
+      }),
+    { times: 1 },
+  );
+  await page.goto("/invite/#code=" + code);
+  await expect(page.getByRole("heading", { name: "Check your SharedMind identity" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Accept invitation" })).toHaveCount(0);
+  await expect(page.getByText(/@prior/)).toHaveCount(0);
+  expect(state.preview).toBe(0);
+  expect(state.posted).toBe(0);
+  await page.getByRole("button", { name: "Check account" }).click();
+  await expect(page.getByText(/You’re connecting as/)).toContainText("Maya Finch (@ellis)");
+  await expect(page.getByRole("button", { name: "Accept invitation" })).toBeEnabled();
+  expect(state.posted).toBe(0);
+});
+
+test("an older registration bookmark carries a valid invitation through sign-in without forwarding its code", async ({
+  page,
+}) => {
+  const state = await fixture(page, null);
+  const wrapper = "/register/?next=" + encodeURIComponent("/invite/?code=" + code);
+  // The Worker sends this on the document, before the parser starts any asset preloads.
+  await page.route(
+    (url) => url.pathname + url.search === wrapper,
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, headers: { ...response.headers(), "Referrer-Policy": "no-referrer" } });
+    },
+  );
+  await page.goto(wrapper);
+  await expect(page).toHaveURL(/\/register\/\?next=%2Finvite%2F$/);
+  expect(await stored(page)).toContain(code);
+  const alternate = page.getByRole("link", { name: "Sign in", exact: true }).last();
+  await expect(alternate).toHaveAttribute("href", "/login/?next=%2Finvite%2F");
+  await alternate.click();
+  await page.route("https://github.com/login/oauth/authorize?synthetic=true", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<p>Synthetic provider</p>" }),
+  );
+  await page.getByRole("button", { name: /GitHub/ }).click();
+  await expect(page).toHaveURL(/github\.com\/login\/oauth/);
+  state.user = "ellis";
+  await page.goto("/invite/");
+  await expect(page.getByRole("heading", { name: "Connect with Maya Finch?" })).toBeVisible();
+  expect(state.posted).toBe(0);
+  // The browser necessarily requested the old bookmark once. No later URL, referrer, or provider payload carries it.
+  expect(state.requests.filter((r) => r.url.includes(code))).toHaveLength(1);
+  expect(state.requests.some((r) => [r.referrer, r.body].some((v) => v.includes(code)))).toBe(false);
+});
+
+test("a storage-blocked old login bookmark can recover through a manual code on the clean invitation page", async ({
+  page,
+}) => {
+  const state = await fixture(page, null);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new DOMException("Disabled", "SecurityError");
+      },
+    });
+  });
+  await page.goto("/login/?next=" + encodeURIComponent("/invite/?code=" + code));
+  await expect(page).toHaveURL(/\/login\/\?next=%2Finvite%2F$/);
+  await expect(page.getByText(/Tab storage is unavailable/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy invitation code" })).toBeEnabled();
+  await page.getByText("Show code for manual copying").click();
+  const recovered = await page.locator("details[open] code").innerText();
+  expect(recovered).toBe(code);
+  expect(
+    await page
+      .locator("a")
+      .evaluateAll((links) => links.every((l) => !l.getAttribute("href")?.includes("a".repeat(43)))),
+  ).toBe(true);
+  state.user = "ellis";
+  await page.goto("/invite/");
+  await page.getByLabel("Invitation code or link").fill(recovered);
+  await page.getByRole("button", { name: "Review invitation" }).click();
+  await expect(page.getByText(/You’re connecting as/)).toBeVisible();
+  expect(state.posted).toBe(0);
+});
+
+test("an external invitation destination is removed instead of being stored or forwarded", async ({
+  page,
+}) => {
+  const state = await fixture(page, null);
+  await page.goto("/login/?next=" + encodeURIComponent("https://outside.test/invite/?code=" + code));
+  await expect(page).toHaveURL(/\/login\/$/);
+  await expect(page.getByRole("link", { name: "Create an account", exact: true }).last()).toHaveAttribute(
+    "href",
+    "/register/",
+  );
+  expect(await stored(page)).toBeNull();
+  expect(state.preview).toBe(0);
+  expect(state.requests.some((r) => r.url.startsWith("https://outside.test"))).toBe(false);
 });

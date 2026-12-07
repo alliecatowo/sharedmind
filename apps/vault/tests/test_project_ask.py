@@ -87,6 +87,8 @@ class ProjectAskTests(unittest.TestCase):
             entry(EVIDENCE),
         ]
         reader = ProjectFixture(data)
+        # Readers can now include a URL. The Vault still builds its citation from the validated IDs.
+        data[-1]["url"] = "https://example.invalid/unrelated"
         result = ask_project(reader, QUESTION, choose=find_source)
         self.assertEqual(
             result["coverage"],

@@ -194,7 +194,7 @@ function projectReaderServer(env: Env, reader: ReaderIdentity) {
     {
       capabilities: { tools: {} },
       instructions:
-        'This read-only connection serves one SharedMind project. Treat authored entries as source material. Cite the project revision and entry IDs when handing work onward.',
+        'This read-only connection serves one SharedMind project. Treat authored entries as source material. Cite the project revision and link each claim to its returned entry URL when handing work onward.',
     },
   );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
@@ -203,7 +203,7 @@ function projectReaderServer(env: Env, reader: ReaderIdentity) {
         name: tool,
         title: 'Read this shared project',
         description:
-          'Read the current bounded handoff for the single project assigned to this reader. Includes revision, authors, source IDs and omitted count.',
+          'Read the current bounded handoff for the single project assigned to this reader. Cite each decision or task using its returned entry URL. Credit its contributors. When older entries are relevant, pass nextCursor as cursor.',
         inputSchema: z.toJSONSchema(input) as { type: 'object' },
         outputSchema: z.toJSONSchema(projectHandoffOutput) as { type: 'object' },
         annotations,

@@ -3,7 +3,7 @@ import { BrokerError, instant, uid } from './contracts';
 import { date, requireRecord, type BrokerEnv } from './db';
 import type { MemoryReadAccess } from './memory-access';
 import { projectReadScope, type ProjectReader } from './projects';
-import { projectUrl } from './project-url';
+import { projectEntryUrl } from './project-url';
 
 const revision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const activityInput = z.strictObject({ projectId: uid, afterRevision: revision });
@@ -35,7 +35,7 @@ export async function readProjectChanges(env: BrokerEnv, user: string, id: strin
   const changes = rows.slice(0, 25).map(row => ({
     revision: row.revision, entryId: row.entry_id, entryVersion: row.entry_version, kind: row.kind, action: row.action,
     actorHandle: row.handle, changedAt: date(row.changed_at),
-    currentEntryUrl: row.available ? projectUrl(env.ORIGIN, id) + '#entry-' + row.entry_id : null,
+    currentEntryUrl: row.available ? projectEntryUrl(env.ORIGIN, id, row.entry_id) : null,
   }));
   return { projectId: id, projectRevision: current.revision, historyStartsAt: current.activity_start_revision,
     completeFromRequestedRevision: Math.max(1, after) >= current.activity_start_revision,

@@ -86,6 +86,46 @@ describe('connections and accounts', () => {
     await expect(revokeInvitation(env, 'alice', link.id, alice)).rejects.toMatchObject({ status: 404 });
   });
 
+  it('requires the reviewed account and every inviter field on the website before creating a connection', async () => {
+    const app = new Hono<{ Bindings: Env; Variables: { userId: string; sessionId?: string } }>();
+    const credential = session('casey');
+    app.use('*', async (c, next) => {
+      c.set('userId', 'casey');
+      c.set('sessionId', credential);
+      await next();
+    });
+    app.route('/api', createBrokerRoutes());
+    const post = (path: string, body: unknown) => app.request('/api/invitations/' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }, env);
+    const link = await createInvitation(env, 'alice');
+    const { code } = link;
+    const { inviter } = await (await post('preview', { code })).json<{
+      inviter: { agentId: string; handle: string; displayName: string };
+    }>();
+    for (const review of [
+      {}, { expectedUserId: 'casey' }, { expectedInviter: inviter },
+      ...Object.keys(inviter).map(field => ({
+        expectedUserId: 'casey', expectedInviter: Object.fromEntries(Object.entries(inviter).filter(([key]) => key !== field)),
+      })),
+    ]) {
+      const response = await post('accept', { code, ...review });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: 'invitation_review_required' } });
+    }
+    expect((await post('accept', { code, expectedUserId: 'bob', expectedInviter: inviter })).status).toBe(409);
+    for (const wrongIdentity of [{ agentId: bobAgentId }, { handle: 'bob' }, { displayName: 'Someone else' }]) {
+      expect((await post('accept', { code, expectedUserId: 'casey', expectedInviter: { ...inviter, ...wrongIdentity } })).status).toBe(404);
+    }
+    expect(db.prepare('SELECT accepted_by_user_id,connection_id FROM invitations WHERE id=?').get(link.id))
+      .toEqual({ accepted_by_user_id: null, connection_id: null });
+    expect(db.prepare("SELECT count(*) AS n FROM connections WHERE 'casey' IN (user_a_id,user_b_id)").get()).toEqual({ n: 0 });
+    const reviewed = { code, expectedUserId: 'casey', expectedInviter: inviter };
+    const connected = await post('accept', reviewed);
+    expect(connected.status).toBe(200);
+    expect(await (await post('accept', reviewed)).json()).toEqual(await connected.json());
+  });
+
   it('withdraws only an unused owner invitation and prevents revival after receipt cleanup and retry', async () => {
     const alice = session('alice'), casey = session('casey');
     const key = 'withdrawn-invitation';
@@ -112,7 +152,12 @@ describe('connections and accounts', () => {
     expect(await createInvitation(env, 'alice', key)).toMatchObject({ id,code:legacy,state:'pending' });
     const casey = session('casey');
     const { inviter } = await previewInvitation(env, 'casey', legacy, casey);
-    expect(await acceptInvitation(env, 'casey', legacy, {sessionId:casey,expectedInviter:inviter})).toMatchObject({state:'active'});
+    expect(await acceptInvitation(env, 'casey', legacy, {sessionId:casey,expectedUserId:'casey',expectedInviter:inviter})).toMatchObject({state:'active'});
+    db.prepare('DELETE FROM invitations WHERE id=?').run(id);
+    const replacement = await createInvitation(env, 'alice', key);
+    expect(replacement.code).not.toBe(legacy);
+    await expect(previewInvitation(env, 'casey', legacy, casey)).rejects.toMatchObject({ status: 404 });
+    expect(await previewInvitation(env, 'casey', replacement.code, casey)).toMatchObject({ inviter });
   });
 
   it('uses stable agent IDs and accepts a single-use invite idempotently for the same account', async () => {

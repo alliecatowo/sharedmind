@@ -1,3 +1,5 @@
+import { safeReturnPath } from "./navigation";
+
 export const personalInvitationStorageKey = "sharedmind.pending-personal-invitation";
 const codePattern = /^[A-Za-z0-9_-]{43}$/;
 let generation = 0;
@@ -79,4 +81,41 @@ export function capturePersonalInvitation(): PendingPersonalInvitation | null {
     // Invalid or inaccessible storage requires the original invitation.
   }
   return null;
+}
+
+/** Recover the old auth bookmark before any sign-in or alternate-account link uses its return path. */
+export function captureLegacyAuthInvitation() {
+  const location = new URL(window.location.href);
+  if (!/^\/(login|register)\/?$/.test(location.pathname)) return null;
+  const destinations = location.searchParams.getAll("next");
+  if (!destinations.length) return null;
+
+  const raw = destinations[0]!;
+  const localPath = safeReturnPath(raw) !== null;
+  let target: URL | null = null;
+  try {
+    if (localPath || raw.startsWith(location.origin + "/")) target = new URL(raw, location.origin);
+  } catch {
+    // Drop an invalid or external return destination from the auth address.
+  }
+  const invitation =
+    target?.origin === location.origin && /^\/invite\/?$/.test(target.pathname) ? target : null;
+  if (destinations.length === 1 && localPath && !invitation) return null;
+  if (destinations.length === 1 && raw === "/invite/" && !location.hash) return null;
+
+  location.searchParams.delete("next");
+  location.hash = "";
+  if (invitation && destinations.length === 1) location.searchParams.set("next", "/invite/");
+  window.history.replaceState(window.history.state, "", location.pathname + location.search);
+  if (!invitation || destinations.length !== 1) return null;
+
+  const fragment = new URLSearchParams(invitation.hash.slice(1));
+  const fields = [...invitation.searchParams.entries(), ...fragment.entries()];
+  if (!fields.length) return null;
+  clearPersonalInvitation();
+  if (fields.length !== 1 || fields[0]![0] !== "code" || !codePattern.test(fields[0]![1])) {
+    return { invalid: true, recoveryCode: null };
+  }
+  const pending = rememberPersonalInvitation(fields[0]![1], null);
+  return { invalid: false, recoveryCode: pending.stored ? null : pending.code };
 }

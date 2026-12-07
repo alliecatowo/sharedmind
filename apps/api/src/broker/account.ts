@@ -295,29 +295,30 @@ export async function revokeInvitation(env: BrokerEnv, userId: string, id: strin
 }
 
 export async function acceptInvitation(env: BrokerEnv, userId: string, code: string, review?: InvitationReview) {
-  if (review?.expectedUserId && review.expectedUserId !== userId)
+  if (review && review.expectedUserId !== userId)
     throw new BrokerError(409, 'invitation_account_changed', 'Your signed-in account changed. Review the invitation again.');
   const now = seconds();
   requireRecord(await getProfile(env, userId), 'Profile');
   await registerAcceptAttempt(env, userId, now);
   const codeHash = await invitationHash(code);
-  const identity = review?.expectedInviter;
-  const reviewed = `(?3 IS NULL OR ${liveInvitationSession}) AND (?4 IS NULL OR EXISTS (
+  const reviewed = review ? `${liveInvitationSession} AND EXISTS (
     SELECT 1 FROM agents a WHERE a.user_id=invitations.issuer_user_id
-    AND a.id=?4 AND a.handle=?5 COLLATE BINARY AND a.display_name=?6))`;
-  const reviewedArgs = [userId, codeHash, review?.sessionId ?? null, identity?.agentId ?? null, identity?.handle ?? null, identity?.displayName ?? null];
+    AND a.id=?4 AND a.handle=?5 COLLATE BINARY AND a.display_name=?6)` : '1';
+  const reviewedArgs = [userId, codeHash];
+  if (review) reviewedArgs.push(review.sessionId, review.expectedInviter.agentId, review.expectedInviter.handle, review.expectedInviter.displayName);
+  const scope = `code_hash=?2 AND ${sameCohort} AND ${reviewed}`;
   const id = crypto.randomUUID();
   const accepted = await env.DB.batch([
     env.DB.prepare(`
       UPDATE invitations SET accepted_by_user_id = ?1
-      WHERE code_hash=?2 AND ${sameCohort} AND ${pendingInvitation} AND ${reviewed}
+      WHERE ${scope} AND ${pendingInvitation}
     `).bind(...reviewedArgs),
     env.DB.prepare(`
+      WITH eligible AS (SELECT issuer_user_id FROM invitations WHERE ${scope}
+        AND accepted_by_user_id=?1 AND connection_id IS NULL)
       INSERT OR IGNORE INTO connections (id, user_a_id, user_b_id, state, created_at)
-      SELECT ?1, min(issuer_user_id, ?2), max(issuer_user_id, ?2), 'active', ?3 FROM invitations
-      WHERE code_hash = ?4 AND accepted_by_user_id = ?2 AND connection_id IS NULL
-        AND (issuer_user_id IN ${directoryCohortSql}) = (?2 IN ${directoryCohortSql})
-    `).bind(id, userId, now, codeHash),
+      SELECT ?, min(issuer_user_id, ?1), max(issuer_user_id, ?1), 'active', ? FROM eligible
+    `).bind(...reviewedArgs, id, now),
     // Seed both directions only for the connection that this acceptance just created.
     // A repeated invitation must preserve each owner's existing disclosure choices.
     env.DB.prepare(`
@@ -327,11 +328,11 @@ export async function acceptInvitation(env: BrokerEnv, userId: string, code: str
       WHERE c.id=?1
     `).bind(id, now),
     env.DB.prepare(`
-      UPDATE invitations AS i SET connection_id = (
+      UPDATE invitations SET connection_id = (
         SELECT id FROM connections WHERE state = 'active'
-          AND user_a_id = min(i.issuer_user_id, ?1) AND user_b_id = max(i.issuer_user_id, ?1)
-      ) WHERE code_hash = ?2 AND accepted_by_user_id = ?1 AND connection_id IS NULL
-    `).bind(userId, codeHash),
+          AND user_a_id = min(invitations.issuer_user_id, ?1) AND user_b_id = max(invitations.issuer_user_id, ?1)
+      ) WHERE ${scope} AND accepted_by_user_id=?1 AND connection_id IS NULL
+    `).bind(...reviewedArgs),
     env.DB.prepare(`
       INSERT INTO broker_audit (id, actor_user_id, action, entity_id, created_at)
       SELECT ?, ?, 'invitation.accepted', id, ? FROM invitations WHERE code_hash = ? AND changes() > 0
@@ -339,8 +340,7 @@ export async function acceptInvitation(env: BrokerEnv, userId: string, code: str
   ]);
   if (!accepted[0]?.success) throw new BrokerError(503, 'retry', 'Please retry accepting this invitation.');
   const linked = await env.DB.prepare(`${connectionSelect} AND k.state='active' AND k.id IN (
-    SELECT connection_id FROM invitations WHERE code_hash=?2 AND accepted_by_user_id=?1
-    AND ${sameCohort} AND ${reviewed}
+    SELECT connection_id FROM invitations WHERE ${scope} AND accepted_by_user_id=?1
   )`).bind(...reviewedArgs).first<ConnectionRow>();
   if (!linked) throw invitationUnavailable();
   return connectionOutput(linked);

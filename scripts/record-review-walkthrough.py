@@ -95,7 +95,10 @@ def review(state):
     alice, bob = Synthetic("alice"), Synthetic("bob")
     assert alice.grant() != bob.grant()
     invitation = alice.web("/invitations", {"idempotencyKey": "fictional-review-connection"})["invitation"]
-    connection = bob.web("/invitations/accept", {"code": invitation["code"]})["connection"]["id"]
+    preview = bob.web("/invitations/preview", {"code": invitation["code"]})
+    connection = bob.web("/invitations/accept", {
+        "code": invitation["code"], "expectedInviter": preview["inviter"], "expectedUserId": bob.web("/profile")["profile"]["userId"],
+    })["connection"]["id"]
     owners = {client.owner: {"web": site_owners[client.owner], "oauth": client.bearer} for client in (alice, bob)}
     # Only stdin carries temporary local credentials. The browser recording excludes
     # login and browser chrome. No storage state, traces or headers are published.
