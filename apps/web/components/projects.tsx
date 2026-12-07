@@ -27,6 +27,7 @@ import { ProjectActivity } from "@/components/project-activity";
 import { ProjectEntryBody } from "@/components/project-writing";
 import { ProjectMemory } from "@/components/project-memory";
 import { ProjectInviteLinks } from "@/components/project-invite-links";
+import { ProjectFollow } from "@/components/project-follow";
 import { ProjectReaders } from "@/components/project-readers";
 import { DialogFooter } from "@/components/ui/dialog";
 import {
@@ -505,6 +506,7 @@ function ProjectCanvas({ id }: { id: string }) {
             <ClipboardList aria-hidden="true" size={16} />
             Members can read and export the entries in this project.
           </p>
+          <ProjectFollow projectId={project.id} revision={project.revision} openHandoff={() => setPanel({ kind: "handoff" })} />
           <ProjectReaders projectId={project.id} role={project.role} projectRevision={project.revision} />
           {owner && (
             <button

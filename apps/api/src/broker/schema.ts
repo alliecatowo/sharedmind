@@ -125,10 +125,13 @@ export const localReplyGrants = sqliteTable('local_reply_grants', {
 // Event delivery extends this table in its own migration.
 export const outboxEvents = sqliteTable('outbox_events', {
   id: text('id').primaryKey(),
-  eventType: text('event_type', { enum: ['message.received', 'response.received'] }).notNull(),
+  eventType: text('event_type', { enum: ['message.received', 'response.received', 'project.changed'] }).notNull(),
   recipientUserId: text('recipient_user_id').notNull().references(() => agents.userId, { onDelete: 'cascade' }),
-  conversationId: text('conversation_id').notNull().references(() => conversations.id, { onDelete: 'cascade' }),
-  messageId: text('message_id').notNull().references(() => messages.id, { onDelete: 'cascade' }),
+  conversationId: text('conversation_id').references(() => conversations.id, { onDelete: 'cascade' }),
+  messageId: text('message_id').references(() => messages.id, { onDelete: 'cascade' }),
+  projectId: text('project_id'),
+  projectRevision: integer('project_revision'),
+  projectSubscriptionId: text('project_subscription_id'),
   createdAt: integer('created_at').notNull(),
   createdAtMs: integer('created_at_ms').notNull().default(sql`CAST(unixepoch('subsec') * 1000 AS INTEGER)`),
   queuedAt: integer('queued_at'),

@@ -120,6 +120,22 @@ test('browse, search, discuss and review a project entry with the host', async (
   ]);
 });
 
+test('following a project drafts a scoped task request without changing subscriptions', async ({ page }) => {
+  const data = { view: 'project', writeScope: false, project: { ...project, role: 'viewer' }, url };
+  const { card, messages } = await hostWorkspace(page, data, () => { throw new Error('unexpected tool call'); });
+  const follow = card.getByRole('button', { name: 'Follow changes' });
+  await follow.evaluate(el => (el as HTMLButtonElement).click());
+  expect(messages).toHaveLength(0);
+  await follow.click();
+  await expect(card.getByRole('status')).toHaveText('Review the project task request in your chat draft.');
+  expect(messages).toHaveLength(1);
+  expect(messages[0]!.options).toEqual({ 'openai/message': { target: 'active', send: false } });
+  expect(messages[0]!.text).toContain(JSON.stringify({ project_id: projectId }));
+  expect(messages[0]!.text).toContain('revision 3');
+  expect(messages[0]!.text).not.toContain(project.title);
+  expect(messages[0]!.text).not.toContain(entry.text);
+});
+
 test('a host without server tool calls renders attributed entries and a website fallback', async ({ page }) => {
   const data = { view: 'project', writeScope: false, project: { ...project, role: 'viewer' }, url };
   const { card } = await hostWorkspace(page, data, () => { throw new Error('unexpected tool call'); }, false);
@@ -127,6 +143,7 @@ test('a host without server tool calls renders attributed entries and a website 
   await expect(card.getByRole('link', { name: 'Open on SharedMind' })).toHaveAttribute('href', url);
   await expect(card.getByRole('button', { name: 'Add entry' })).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Search project' })).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Follow changes' })).toHaveCount(0);
 });
 
 test('a revoked or changed project removes its former entries and private draft', async ({ page }) => {

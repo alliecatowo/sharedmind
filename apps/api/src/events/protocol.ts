@@ -19,9 +19,12 @@ const minimumLifetime = 5 * 60_000;
 export const eventMethods = ['events/list', 'events/subscribe', 'events/unsubscribe'] as const;
 type EventMethod = typeof eventMethods[number];
 export type EventPrincipal = { userId: string; grantId: string; tokenHash: string };
-export type EventName = 'message.received' | 'response.received';
+export type EventName = 'message.received' | 'response.received' | 'project.changed';
 
-const filtersSchema = z.object({ connection_id: z.string().min(1).max(128).optional() }).strict().default({});
+const filtersSchema = z.strictObject({
+  connection_id: z.string().min(1).max(128).optional(),
+  project_id: z.uuid().optional(),
+}).default({});
 const cursorSchema = z.string().max(1024).nullable().optional();
 const metadataSchema = z.record(z.string(), z.unknown()).optional();
 const eventParams = {
@@ -73,6 +76,23 @@ export const eventDefinitions = [
     inputSchema,
     payloadSchema,
   },
+  {
+    name: 'project.changed',
+    description: 'Another contributor added, edited, or removed an entry in one shared project. Supply the project ID to subscribe. Call get_project_changes with your previous revision to catch up.',
+    delivery: ['webhook'],
+    inputSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string', format: 'uuid', description: 'The ID of the shared project to monitor.' } },
+      required: ['project_id'],
+      additionalProperties: false,
+    },
+    payloadSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string', format: 'uuid' }, revision: { type: 'integer', minimum: 1 } },
+      required: ['project_id', 'revision'],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function parsed<Output>(schema: z.ZodType<Output>, input: unknown): Output {
@@ -81,9 +101,15 @@ function parsed<Output>(schema: z.ZodType<Output>, input: unknown): Output {
   return result.data;
 }
 
-function eventName(name: string): EventName {
-  if (name === 'message.received' || name === 'response.received') return name;
-  throw new McpError(-32023, 'Event not found', { kind: 'event' });
+function eventFilter(name: string, args: z.infer<typeof filtersSchema>) {
+  if (name === 'project.changed') {
+    if (!args.project_id || args.connection_id !== undefined) throw new McpError(-32602, 'Supply one project_id for project.changed');
+  } else if (name === 'message.received' || name === 'response.received') {
+    if (args.project_id !== undefined) throw new McpError(-32602, 'Use only an optional connection_id for messaging events');
+  } else {
+    throw new McpError(-32023, 'Event not found', { kind: 'event' });
+  }
+  return { name, connectionId: args.connection_id ?? null, projectId: args.project_id ?? null };
 }
 
 function validateDestination(value: string): URL {
@@ -97,9 +123,9 @@ function callbackError(reason: string): McpError {
 }
 
 export async function eventSubscriptionId(
-  userId: string, url: string, name: string, connectionId: string | null,
+  userId: string, url: string, name: string, connectionId: string | null, projectId: string | null = null,
 ): Promise<string> {
-  const canonicalArguments = connectionId ? { connection_id: connectionId } : {};
+  const canonicalArguments = projectId ? { project_id: projectId } : connectionId ? { connection_id: connectionId } : {};
   const digest = await hash(JSON.stringify([userId, url, name, canonicalArguments]));
   return `sub_${digest}`;
 }
@@ -118,6 +144,13 @@ async function assertConnection(env: Env, userId: string, connectionId: string |
   const accessible = await env.DB.prepare(`SELECT 1 AS allowed FROM connections WHERE
     id=?1 AND state='active' AND (user_a_id=?2 OR user_b_id=?2)`).bind(connectionId, userId).first();
   if (!accessible) throw new McpError(-32024, 'Connection unavailable');
+}
+
+async function projectMembership(env: Env, userId: string, projectId: string): Promise<string | null> {
+  const row = await env.DB.prepare('SELECT member_id FROM project_event_audience WHERE project_id=? AND user_id=?')
+    .bind(projectId, userId).first<{ member_id: string | null }>();
+  if (!row) throw new McpError(-32024, 'Project unavailable');
+  return row.member_id;
 }
 
 async function verifyCallback(
@@ -168,12 +201,12 @@ async function verifyCallback(
 
 async function subscribe(env: Env, principal: EventPrincipal, params: unknown) {
   const request = parsed(subscribeParams, params);
-  const name = eventName(request.name);
+  const { name, connectionId, projectId } = eventFilter(request.name, request.arguments);
   if (request.delivery.mode !== 'webhook') {
     throw new McpError(-32026, 'Unsupported delivery mode', { feature: 'deliveryMode', value: request.delivery.mode });
   }
-  const connectionId = request.arguments.connection_id ?? null;
   await assertConnection(env, principal.userId, connectionId);
+  const membership = projectId ? await projectMembership(env, principal.userId, projectId) : null;
   if (!transportConfigured(env)) throw callbackError('connection_refused');
 
   const url = validateDestination(request.delivery.url);
@@ -182,7 +215,7 @@ async function subscribe(env: Env, principal: EventPrincipal, params: unknown) {
   catch { throw new McpError(-32602, 'Invalid Standard Webhooks signing secret'); }
 
   const [id, urlHash, secretHash] = await Promise.all([
-    eventSubscriptionId(principal.userId, url.href, name, connectionId), hash(url.href), hash(secret),
+    eventSubscriptionId(principal.userId, url.href, name, connectionId, projectId), hash(url.href), hash(secret),
   ]);
   await verifyCallback(env, principal, url, urlHash, secret, secretHash, id);
 
@@ -196,11 +229,13 @@ async function subscribe(env: Env, principal: EventPrincipal, params: unknown) {
   const expiresAt = now + lifetime;
 
   const saved = await env.DB.prepare(`INSERT INTO event_subscriptions
-      (id,user_id,grant_id,event_type,connection_id,callback_url,secret,secret_hash,active_since,expires_at)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10
+      (id,user_id,grant_id,event_type,connection_id,callback_url,secret,secret_hash,active_since,expires_at,project_id,project_member_id)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?14,?15
     WHERE ${currentAccessTokenCondition('?2', '?3', '?13')}
       AND (?5 IS NULL OR EXISTS (SELECT 1 FROM connections
         WHERE id=?5 AND state='active' AND (user_a_id=?2 OR user_b_id=?2)))
+      AND (?14 IS NULL OR EXISTS (SELECT 1 FROM project_event_audience
+        WHERE project_id=?14 AND user_id=?2 AND member_id IS ?15))
       AND (EXISTS (SELECT 1 FROM event_subscriptions WHERE id=?1 AND grant_id=?3 AND expires_at>?9)
         OR (SELECT COUNT(*) FROM event_subscriptions WHERE user_id=?2 AND grant_id=?3 AND expires_at>?9)<?11)
     ON CONFLICT(id) DO UPDATE SET
@@ -219,10 +254,13 @@ async function subscribe(env: Env, principal: EventPrincipal, params: unknown) {
         THEN event_subscriptions.active_since ELSE excluded.active_since END,
       expires_at=excluded.expires_at RETURNING id`)
     .bind(id, principal.userId, principal.grantId, name, connectionId, savedUrl, savedSecret, secretHash, now,
-      expiresAt, maxSubscriptions, now + previousKeyWindow, principal.tokenHash).first();
+      expiresAt, maxSubscriptions, now + previousKeyWindow, principal.tokenHash, projectId, membership).first();
   if (!saved) {
     await assertPrincipal(env, principal);
     await assertConnection(env, principal.userId, connectionId);
+    if (projectId && await projectMembership(env, principal.userId, projectId) !== membership) {
+      throw new McpError(-32024, 'Project unavailable');
+    }
     throw new McpError(-32025, 'Subscription limit reached', { limit: 'subscriptions', max: maxSubscriptions });
   }
   return { id, refreshBefore: new Date(expiresAt).toISOString(), cursor: null, truncated: false };
@@ -238,12 +276,12 @@ export async function handleEventMethod(method: EventMethod, params: unknown, en
   if (method === 'events/subscribe') return subscribe(env, principal, params);
 
   const request = parsed(unsubscribeParams, params);
-  const name = eventName(request.name);
+  const { name, connectionId, projectId } = eventFilter(request.name, request.arguments);
   if (request.delivery.mode !== undefined && request.delivery.mode !== 'webhook') {
     throw new McpError(-32026, 'Unsupported delivery mode', { feature: 'deliveryMode', value: request.delivery.mode });
   }
   const url = validateDestination(request.delivery.url);
-  const id = await eventSubscriptionId(principal.userId, url.href, name, request.arguments.connection_id ?? null);
+  const id = await eventSubscriptionId(principal.userId, url.href, name, connectionId, projectId);
   const removed = await env.DB.prepare(`DELETE FROM event_subscriptions WHERE id=?1 AND user_id=?2 AND grant_id=?3
     AND ${currentAccessTokenCondition('?2', '?3', '?4')}`)
     .bind(id, principal.userId, principal.grantId, principal.tokenHash).run();

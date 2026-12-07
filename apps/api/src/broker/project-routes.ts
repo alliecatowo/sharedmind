@@ -1,3 +1,4 @@
+import { getProjectSubscriptionStatus } from '../events/project-changes';
 import { activityInput, readProjectChanges } from './project-activity';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
@@ -23,6 +24,8 @@ projectRoutes.get('/projects', async c => c.json(await listProjects(c.env, c.get
 projectRoutes.post('/projects', async c => c.json(await createProject(c.env, c.get('userId'),
   parse(createProjectInput, await c.req.json()), proof(c)), 201));
 projectRoutes.get('/projects/:id', async c => c.json(await readProject(c.env, c.get('userId'), projectId(c), proof(c))));
+projectRoutes.get('/projects/:id/change-subscription', async c =>
+  c.json(await getProjectSubscriptionStatus(c.env, c.get('userId'), projectId(c), proof(c))));
 const pageNumber = z.string().regex(/^[1-9][0-9]*$/).transform(Number);
 const handoffPage = z.strictObject({ beforeRevision: pageNumber, atRevision: pageNumber }).pipe(projectCursor);
 projectRoutes.get('/projects/:id/handoff', async c => {

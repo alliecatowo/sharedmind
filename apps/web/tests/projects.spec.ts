@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
+import { installTarget } from "./fixtures/web-target";
 import type { ProjectEntry, ProjectRole } from "../lib/project-handoff";
 import type { Member, Project } from "../lib/projects";
 
@@ -415,6 +416,58 @@ test("a permission downgrade closes the personal picker and removes its action",
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText(/Viewer access/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Add from my memories" })).toHaveCount(0);
+});
+
+test("following a project copies its exact filter and reports only confirmed subscription state", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await fixture(page, "editor");
+  let checkCount = 0;
+  let active = false;
+  let available = true;
+  const writes: string[] = [];
+  page.on("request", request => {
+    if (request.method() !== "GET" && new URL(request.url()).pathname.startsWith("/api/")) writes.push(request.url());
+  });
+  await page.route("**/api/projects/harbor/change-subscription", route => {
+    checkCount++;
+    expect(route.request().method()).toBe("GET");
+    return available
+      ? route.fulfill({ json: { active, checkedAt: "2026-12-07T06:40:00Z" } })
+      : route.fulfill({ status: 403, json: { error: "Access ended." } });
+  });
+
+  await page.goto("/projects/?id=harbor");
+  const panel = page.locator("details").filter({ has: page.locator("summary", { hasText: /^Follow changes in ChatGPT$/ }) });
+  await expect(panel.locator("summary").first()).toBeVisible();
+  expect(checkCount).toBe(0);
+  await panel.locator("summary").first().click();
+  if (installTarget === "development") {
+    await expect(panel).toContainText("Cloud Work needs a hosted project");
+    expect(checkCount).toBe(0);
+    return;
+  }
+
+  await expect(panel).toContainText("No active subscription for this project.");
+  await panel.getByRole("button", { name: "Copy project task prompt" }).click();
+  const prompt = await page.evaluate(() => navigator.clipboard.readText());
+  expect(prompt).toContain('project.changed with the exact filter {"project_id":"harbor"}');
+  expect(prompt).toContain("Start a new task at project revision 4");
+  expect(prompt).toContain("the last revision successfully processed");
+  expect(prompt).toContain("get_project_context");
+  for (const omitted of [projectTitle, owner.displayName, "waterproof paper", "north route"]) expect(prompt).not.toContain(omitted);
+  await expect(panel).toContainText("No active subscription for this project.");
+
+  active = true;
+  await panel.getByRole("button", { name: "Refresh subscription status" }).click();
+  await expect(panel).toContainText("Your project-change subscription is active.");
+  await expect(panel.locator("time")).toHaveAttribute("datetime", "2026-12-07T06:40:00Z");
+  available = false;
+  await panel.getByRole("button", { name: "Refresh subscription status" }).click();
+  await expect(panel).toContainText("Couldn’t check your subscription");
+  await expect(panel).not.toContainText("subscription is active");
+  await panel.getByRole("button", { name: "Open the current handoff" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Harbor field study");
+  expect(writes).toEqual([]);
 });
 
 test("a project reader key is shown once and can be revoked from the workspace", async ({ page }) => {
