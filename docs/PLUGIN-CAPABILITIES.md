@@ -4,6 +4,8 @@ SharedMind lets two people give their assistants a shared place to work. A proje
 
 ## Verified host behavior
 
+**Staging 0.9.1.** A viewer asked ordinary ChatGPT about an unfollowed project. The private plugin and the website agreed that the viewer had no active subscription or receipt. In a separate two-account test, the website and account MCP returned matching revision and acknowledgment times for a signed delivery. [Receipt checks](VERIFICATION.md#private-delivery-receipts-in-release-091)
+
 **Staging 0.9.0.** A native ChatGPT Work task subscribed to one project as a viewer. Another contributor changed a decision. Work posted the exact previously unseen wording, editor, revision and a source link without a manual prompt. The private plugin’s Events section showed the required project ID after a refresh. A fresh chat successfully registered the task. [Verification record](VERIFICATION.md#following-a-project-in-release-09) · [Install guide](https://sharedmind.alliecatowo.workers.dev/install/#project-changes)
 
 On December 6, 2026, a signed-in Dot in Safari called SharedMind Production on 0.6.1 and reported zero projects. An independent account read matched. On staging, the same Dot then found a newly created private project at revision 3 with two entries. [Dot guide](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
@@ -16,7 +18,7 @@ In ChatGPT’s plugin directory, **Open plugin** launched the native global proj
 | --- | --- | --- |
 | ChatGPT conversation | Discover tools, read a project handoff, review an exact change in a card | Return the same essential result in structured text. Link to the project for a durable source. [MCP tools and UI](https://developers.openai.com/plugins/build/chatgpt-ui) |
 | Dot | Call the connected tools directly, or delegate a continuing responsibility | Give it a short, read-only account brief. Dot's current host cannot render iframe-based MCP components. Include actionable IDs and links for work that needs the owner. [Headless interaction](https://developers.openai.com/commerce/guides/build-a-plugin) · [Dot responsibilities](https://developers.openai.com/training/walkthroughs/personalize-your-dot) |
-| Work tasks | Subscribe to an incoming request or a released reply | Installation, subscription, receipt and release are separate milestones. Inspect the subscribed chat, verify receipt by event ID, and recover a missed item from the inbox. Scheduling requires an eligible host and an owner-chosen task. [SharedMind event lifecycle](EVENTS.md) · [Plugin events](https://developers.openai.com/plugins/build/mcp-events) · [ChatGPT tasks](https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt) |
+| Work tasks | Follow one project’s changes, incoming requests or released replies | Installation, subscription, receipt and release are separate milestones. Inspect the subscribed chat, verify receipt by event ID, and recover a missed item from the inbox. Scheduling requires an eligible host and an owner-chosen task. [SharedMind event lifecycle](EVENTS.md) · [Plugin events](https://developers.openai.com/plugins/build/mcp-events) · [ChatGPT tasks](https://help.openai.com/en/articles/10291617-scheduled-tasks-in-chatgpt) |
 
 ## Project handoff in 0.8
 

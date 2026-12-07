@@ -1,6 +1,6 @@
 # OpenAI access and native test status
 
-Observed December 1, 2026. [SharedMind staging](https://sharedmind-staging.alliecatowo.workers.dev/) is available. Its public OAuth metadata resolved, advertised PKCE S256 and dynamic client registration, and an unauthenticated MCP POST returned 401 with the protected-resource challenge. The current staging release advertises 15 tools and two events. The signed request reached a synthetic callback in 5.9 seconds, and a manually driven request/reply exchange took 12.3 seconds. These timings measure SharedMind and the test receiver. The [native two-account test](TWO_ACCOUNT_TESTING.md) is the remaining check for Work execution, write confirmations, and memory behavior.
+Observed December 1, 2026. [SharedMind staging](https://sharedmind-staging.alliecatowo.workers.dev/) is available. Its public OAuth metadata resolved, advertised PKCE S256 and dynamic client registration, and an unauthenticated MCP POST returned 401 with the protected-resource challenge. The December 1 staging release advertised 15 tools and two events. The signed request reached a synthetic callback in 5.9 seconds, and a manually driven request/reply exchange took 12.3 seconds. These timings measure SharedMind and the test receiver. At that point the [native two-account test](TWO_ACCOUNT_TESTING.md) was the remaining check for Work execution, write confirmations, and memory behavior.
 
 ## Verified in ChatGPT
 

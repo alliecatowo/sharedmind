@@ -4,6 +4,8 @@
 
 Two disposable staging accounts edited a shared decision. The subscribed owner saw the same revision 5, delivery state and timestamps through the project website and the account MCP tool. The independent receiver acknowledged exactly one signed callback on its first attempt, observed after 5.5 seconds. The editor could read the project but could not see the owner’s receipt. Unsubscribing cleared the receipt, and removing the editor blocked a fresh status read. Both accounts, grants and fixture data were removed. [Repeat the check](../scripts/test-project-events-staging.py)
 
+A separate check used a fresh ordinary ChatGPT conversation in Safari. After refreshing the existing private staging plugin, the viewer asked about a project they had never followed. ChatGPT’s activity showed it used SharedMind Staging. Its result and the website both showed no active subscription and no receipt. After the disposable project was deleted, its project and follow-status endpoints returned 404.
+
 The website reports pending, acknowledged or missed for the latest eligible revision in the previous 24 hours. The desktop and mobile tests cover all three states, including a notice disappearing when access changes. The sandboxed ChatGPT workspace calls the same read-only tool when someone selects **Check delivery**. Whether ChatGPT ran the task is visible in its host history. [How to check delivery](EVENTS.md#check-your-project-delivery)
 
 ## Following a project in release 0.9

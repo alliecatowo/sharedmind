@@ -39,9 +39,9 @@ Open a new session after installing. Run `codex plugin marketplace upgrade share
 
 ## Try a handoff with a teammate
 
-Invite a collaborator as an editor and ask them to revise a decision. In **Connect another agent**, issue a read-only key for Codex. Open a fresh session and ask “What changed since revision 3? Quote the current decision, name its original author and latest editor, and link the source.” Use the revision from your own project. On an Apple Intelligence Mac, the Vault CLI can select the source on-device with a separate key. [Project reader setup](https://sharedmind-staging.alliecatowo.workers.dev/install/#projects) · [Mac CLI instructions](apps/vault/README.md#ask-about-one-shared-project-on-your-mac)
+Invite a collaborator as an editor and ask them to revise a decision. In **Connect another agent**, issue a read-only key for Codex. Open a fresh session and ask “What changed since revision 3? Quote the current decision, name its original author and latest editor, and link the source.” Use the revision from your own project. On an Apple Intelligence Mac, the Vault CLI can select the source on-device with a separate key. [Project reader setup](https://sharedmind.alliecatowo.workers.dev/install/#projects) · [Mac CLI instructions](apps/vault/README.md#ask-about-one-shared-project-on-your-mac)
 
-The two-week studio pilot is for teams handing work between a client and a collaborator. Try a timed handoff in your usual tools, repeat with SharedMind, and decide whether the time saved would justify the proposed $29 monthly price. [Studio pilot](https://sharedmind-staging.alliecatowo.workers.dev/pilot/) · [Pair scorecard](docs/PROJECT-PLAYBOOK.md#a-90-second-handoff-scorecard)
+The two-week studio pilot is for teams handing work between a client and a collaborator. Try a timed handoff in your usual tools, repeat with SharedMind, and decide whether the time saved would justify the proposed $29 monthly price. [Studio pilot](https://sharedmind.alliecatowo.workers.dev/pilot/) · [Pair scorecard](docs/PROJECT-PLAYBOOK.md#a-90-second-handoff-scorecard)
 
 ## Memory library
 
