@@ -19,6 +19,7 @@ import {
   NotebookPen,
   Pencil,
   Plus,
+  Share2,
   UserPlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -290,6 +291,7 @@ function ManageMember({
 
 type Panel =
   | { kind: "entry"; type: ProjectKind; entry?: ProjectEntry }
+  | { kind: "share"; entryId: string }
   | { kind: "member"; member: Member }
   | { kind: "activity" | "chat" | "invite" | "handoff" | "leave" | "memory" | "invite-link" }
   | { kind: "delete"; revision: number }
@@ -345,6 +347,8 @@ function ProjectCanvas({ id }: { id: string }) {
       await resource.reload();
     }
   }
+  const sharedEntry = panel?.kind === "share" ? resource.data?.entries.find(entry => entry.id === panel.entryId) : null;
+  if (panel?.kind === "share" && !sharedEntry) setPanel(null);
   if (panel?.kind === "memory" && (!resource.data || resource.data.project.role === "viewer")) {
     setPanel(null);
   }
@@ -462,16 +466,25 @@ function ProjectCanvas({ id }: { id: string }) {
                           </>
                         )}
                       </span>
-                      {writable && (
-                        <button
-                          className="project-edit"
-                          aria-label={"Edit " + section.kind + ": " + entry.text.slice(0, 50)}
-                          onClick={() => setPanel({ kind: "entry", type: section.kind, entry })}
-                        >
-                          <Pencil size={13} aria-hidden="true" />
-                          Edit
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center justify-end gap-x-3">
+                        {projectSourcePath(project.id, entry.id) && (
+                          <button type="button" className="project-edit"
+                            aria-label={"Share " + entry.kind + ": " + entry.text.slice(0, 50)}
+                            onClick={() => setPanel({ kind: "share", entryId: entry.id })}>
+                            <Share2 size={13} aria-hidden="true" /> Share
+                          </button>
+                        )}
+                        {writable && (
+                          <button
+                            className="project-edit"
+                            aria-label={"Edit " + section.kind + ": " + entry.text.slice(0, 50)}
+                            onClick={() => setPanel({ kind: "entry", type: section.kind, entry })}
+                          >
+                            <Pencil size={13} aria-hidden="true" />
+                            Edit
+                          </button>
+                        )}
+                      </div>
                     </footer>
                   </article>
                 ))}
@@ -561,6 +574,7 @@ function ProjectCanvas({ id }: { id: string }) {
         />
       )}
       {panel?.kind === "invite-link" && owner && <ProjectInviteLinks project={project} onClose={close} />}
+      {sharedEntry && <ProjectInviteLinks key={sharedEntry.id + project.role} project={project} entry={sharedEntry} onClose={close} refreshProject={resource.reload} />}
       {panel?.kind === "invite" && owner && (
         <InviteMember project={project} members={members} onClose={close} onSaved={resource.reload} onInviteByLink={() => setPanel({ kind: "invite-link" })} />
       )}

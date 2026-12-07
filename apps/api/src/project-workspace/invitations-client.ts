@@ -2,6 +2,9 @@
 export const invitationsClient = String.raw`
 let inviteSequence = 0;
 let inviteBusy = false;
+let selectedInviteEntry = null;
+let inviteTrigger = null;
+let rootInviteEntry = null;
 let expireInvite;
 let inviteExpiresAt = 0;
 const unconfirmedIssues = new Set();
@@ -12,6 +15,11 @@ function canInvite() {
 function clearInvitation() {
   inviteSequence++;
   inviteBusy = false;
+  selectedInviteEntry = null;
+  inviteTrigger = null;
+  show("inviteSource",false);
+  el("inviteSourceText").textContent = "";
+  el("inviteSourceLink").removeAttribute("href");
   clearTimeout(expireInvite);
   inviteExpiresAt = 0;
   el("inviteUrl").value = "";
@@ -45,13 +53,20 @@ function checkExistingInvitation() {
   show("inviteResult", false);
   el("inviteNotice").textContent = "A link may already have been created. In the project’s People section, choose Invite by link to check or revoke unused links.";
 }
-function openInvitation() {
+function openInvitation(entry = rootInviteEntry, trigger = el("invite")) {
   if (!project) return;
   if (!canInvite()) {
     message(project.role === "owner" ? "Open this project on SharedMind to invite a teammate." : "Only the project owner can invite a teammate.");
     return;
   }
   clearInvitation();
+  selectedInviteEntry = entry;
+  inviteTrigger = trigger;
+  if (entry) {
+    el("inviteSourceLink").href = editSource(site,project.projectId,entry.id);
+    el("inviteSourceText").textContent = entry.excerpt || "";
+    show("inviteSource",true);
+  }
   el("inviteHeading").textContent = "Invite to " + project.title;
   el("manageInvites").href = projectLink(project.projectId) + "#project-people-head";
   el("invite").setAttribute("aria-expanded", "true");
@@ -61,11 +76,11 @@ function openInvitation() {
   if (unconfirmedIssues.has(project.projectId)) checkExistingInvitation();
   el("inviteHeading").focus();
 }
-function privateInvitation(result, projectId, role) {
+function privateInvitation(result, projectId, role, entryId) {
   const data = result?.structuredContent;
   const receipt = result?._meta?.["sharedmind/project-invite"];
-  if (result?.isError || data?.status !== "issued" || data.projectId !== projectId || data.role !== role ||
-      receipt?.projectId !== projectId || receipt.role !== role || receipt.expiresAt !== data.expiresAt ||
+  if (result?.isError || data?.status !== "issued" || data.projectId !== projectId || data.role !== role || data.entryId !== entryId ||
+      receipt?.projectId !== projectId || receipt.role !== role || receipt.entryId !== entryId || receipt.expiresAt !== data.expiresAt ||
       typeof receipt.url !== "string" || typeof receipt.expiresAt !== "string" || !(Date.parse(receipt.expiresAt) > Date.now())) return null;
   // Compare the raw URL, rejecting alternate hosts, credentials, query strings and encoded fragments.
   const prefix = site + "/projects/#invite=smpi_";
@@ -76,13 +91,14 @@ async function issueInvitation(event) {
   if (!event.isTrusted || !canInvite() || inviteBusy || el("invitePanel").hidden || el("inviteOptions").hidden) return;
   const projectId = project.projectId;
   if (unconfirmedIssues.has(projectId)) { checkExistingInvitation(); return; }
+  const entryId = selectedInviteEntry?.id;
   const role = el("inviteRole").value;
   const days = Number(el("inviteDays").value);
   if (!["viewer","editor"].includes(role) || ![1,7].includes(days)) return;
   const seq = ++inviteSequence;
   const current = () => seq === inviteSequence && canInvite() && project.projectId === projectId &&
     el("inviteRole").value === role && Number(el("inviteDays").value) === days;
-  const args = { projectId, role, days, idempotencyKey:newKey("invite-") };
+  const args = { projectId, ...(entryId && { entryId }), role, days, idempotencyKey:newKey("invite-") };
   inviteBusy = true;
   el("generateInvite").disabled = true;
   el("inviteNotice").textContent = "Checking owner access…";
@@ -92,7 +108,7 @@ async function issueInvitation(event) {
     if (!current()) return;
     const ready = review?.structuredContent;
     const proof = review?._meta?.["sharedmind/project-invite-review"]?.proof;
-    if (review?.isError || ready?.status !== "ready" || ready.projectId !== projectId || ready.role !== role ||
+    if (review?.isError || ready?.status !== "ready" || ready.projectId !== projectId || ready.role !== role || ready.entryId !== entryId ||
         ready.days !== days || typeof proof !== "string" || !proof) throw new Error();
     issued = true;
     unconfirmedIssues.add(projectId);
@@ -100,7 +116,7 @@ async function issueInvitation(event) {
     el("inviteNotice").textContent = "Creating your invitation…";
     const result = await callTool("create_project_invite_link", { ...args, proof });
     if (!current()) return;
-    const link = privateInvitation(result, projectId, role);
+    const link = privateInvitation(result, projectId, role, entryId);
     if (!link) throw new Error();
     unconfirmedIssues.delete(projectId);
     show("inviteOptions", false);
@@ -134,8 +150,8 @@ function bindInvitations() {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && !el("invitePanel").hidden) clearInvitation();
   });
-  el("invite").onclick = openInvitation;
-  el("closeInvite").onclick = () => { clearInvitation(); el("invite").focus(); };
+  el("invite").onclick = () => openInvitation();
+  el("closeInvite").onclick = () => { const trigger = inviteTrigger; clearInvitation(); trigger?.focus(); };
   const change = () => {
     inviteSequence++;
     inviteBusy = false;

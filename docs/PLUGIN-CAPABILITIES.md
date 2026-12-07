@@ -4,6 +4,10 @@ SharedMind lets two people give their assistants a shared place to work. A proje
 
 ## Verified host behavior
 
+**Staging 0.12.0.** In ordinary ChatGPT, naming a project and a decision opened the matching invitation card. A separate website guest accepted the viewer link and landed on that decision, even with a newer, similarly named entry in the project. [Native handoff](VERIFICATION.md#opening-a-shared-decision-in-release-0120)
+
+**Recipient lookup in ordinary ChatGPT.** A synthetic viewer took a decision’s source link into a fresh chat. It found the revised wording on page two, credited the contributor and cited the same entry in 19 seconds. After removal, another fresh chat declined the same request. [Recipient check](VERIFICATION.md#opening-a-shared-decision-in-release-0120)
+
 **Staging 0.11.0.** An ordinary request to invite a read-only teammate opened the named project's invitation card. A separate account accepted the single-use Viewer link, joined the intended project and kept its existing personal connections. [Native invitation and recipient checks](VERIFICATION.md#project-invitations-in-release-0110)
 
 **Staging 0.10.0.** A fresh ordinary ChatGPT conversation found an existing decision, opened its versioned comparison and saved the confirmed replacement. Both the website and an independent account API read showed one corrected entry at its original citation. [Native edit and concurrent-change checks](VERIFICATION.md#revising-a-cited-decision-in-release-0100)

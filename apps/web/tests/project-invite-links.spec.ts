@@ -72,7 +72,7 @@ async function seed(page: Page, authenticated: boolean, projectRole = "editor") 
       return route.fulfill({ json: { projectId: "tide" } });
     }
     if (p === "/api/projects/tide/invite-links" && m === "POST") {
-      expect(req.postDataJSON()).toMatchObject({ role: "editor", days: 1 });
+      expect(req.postDataJSON()).toEqual({ role: "editor", days: 1, idempotencyKey: expect.any(String) });
       expect(req.postDataJSON().idempotencyKey).toBeTruthy();
       links = [link];
       return route.fulfill({ status: 201, json: { ...link, token } });
@@ -117,6 +117,7 @@ test("owner creates a role-bound link, copies it once, and revokes it without di
   await page.goto("/projects/?id=tide");
   const open = page.getByRole("button", { name: "Invite by link", exact: true });
   await open.click();
+  await expect(page.getByLabel("Link expires in")).toHaveValue("7");
   await page.getByLabel("Project role").selectOption("editor");
   await page.getByLabel("Link expires in").selectOption("1");
   await page.getByRole("button", { name: "Create invitation link" }).click();
@@ -161,7 +162,7 @@ test("signed-out invitation survives a provider roundtrip and joins only after e
   await expect(page.getByText(/Maya Hall.*invited you as an editor/)).toBeVisible();
   await expect(page.getByText("You’re joining as Alex (@alex).")).toBeVisible();
   await expect(page.getByText(/You can read, export, add, and edit entries/)).toBeVisible();
-  await expect(page.getByText(/Single-use link · Expires/)).toBeVisible();
+  await expect(page.getByText(/Accept by .*membership continues until you leave or the owner removes you/)).toBeVisible();
   expect(state.accepted()).toBe(0);
   await page.getByRole("button", { name: "Accept invitation" }).click();
   await expect(page).toHaveURL(/\/projects\/\?id=tide$/);

@@ -18,7 +18,9 @@ test("a visitor can find the native evidence, the studio pilot and the two-perso
   await expect(setup.getByRole("heading")).toBeInViewport();
   await expect(setup.getByRole("link", { name: "Create your own project" })).toHaveAttribute("href", "/projects/");
   await setup.getByRole("link", { name: "Invite a collaborator" }).click();
-  await expect(page.locator("#projects")).toContainText("Invite by link");
+  const invitationGuide = page.locator("#projects");
+  await expect(invitationGuide.getByText("Invite to this decision", { exact: true })).toBeVisible();
+  await expect(invitationGuide).toContainText("It gives access to the whole project");
   await page.goBack();
   await setup.getByRole("link", { name: "Follow a project in ChatGPT" }).click();
   await expect(page).toHaveURL(/\/install\/#project-changes$/);

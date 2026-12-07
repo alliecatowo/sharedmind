@@ -118,7 +118,7 @@ def verify(owner, guest, workspace_issuer=None):
     link_path = path + "/invite-links"
     review_path = "/api/project-invitations/preview"
     accept_path = "/api/project-invitations/accept"
-    call(owner, path + "/entries", {"kind": "decision", "text": public_text, "idempotencyKey": run + "-decision"})
+    first_entry = call(owner, path + "/entries", {"kind": "decision", "text": public_text, "idempotencyKey": run + "-decision"})["entryId"]
     other = call(owner, "/api/projects", {"title": private_text, "idempotencyKey": run + "-other"})["project"]
     note = call(owner, "/api/memories", {"title": "Private fixture", "text": private_text,
         "source": {"kind": "import", "label": "synthetic", "reference": "fixture"}, "idempotencyKey": run + "-memory"})["memory"]
@@ -127,8 +127,8 @@ def verify(owner, guest, workspace_issuer=None):
     check(call(guest, "/api/projects") == {"projects": [], "invitations": []}, "Fresh guest already has project access.")
     call(guest, path, expected=(404,))
 
-    def issue(key):
-        body = {"role": "viewer", "days": 1, "idempotencyKey": run + key}
+    def issue(key, **destination):
+        body = {"role": "viewer", "days": 1, "idempotencyKey": run + key, **destination}
         link = workspace_issuer(owner, guest, pid, body) if workspace_issuer else call(owner, link_path, body)
         check(link["role"] == "viewer" and re.fullmatch(r"smpi_[A-Za-z0-9_-]{43}", link["token"]),
               "Staging did not issue a viewer invitation.")
@@ -138,7 +138,7 @@ def verify(owner, guest, workspace_issuer=None):
     call(owner, link_path + "/" + revoked["id"], method="DELETE")
     for action in (review_path, accept_path):
         call(guest, action, {"token": revoked["token"]}, expected=(404,))
-    link = issue("-accept")
+    link = issue("-accept", entryId=first_entry)
     token = {"token": link["token"]}
     call(owner, link_path, {"role": "viewer", "days": 1, "idempotencyKey": run + "-accept"}, expected=(409,))
     listed = call(owner, link_path)["links"]
@@ -159,7 +159,8 @@ def verify(owner, guest, workspace_issuer=None):
     guest_id = call(guest, "/api/auth/session")["user"]["id"]
     mismatch = call(guest, accept_path, {**token, "expectedUserId": str(uuid4())}, expected=(409,))
     check(mismatch["error"]["code"] == "invitation_account_changed", "Changed accounts could accept the previous review.")
-    check(call(guest, accept_path, {**token, "expectedUserId": guest_id}) == {"projectId": pid}, "Acceptance returned the wrong project.")
+    check(call(guest, accept_path, {**token, "expectedUserId": guest_id}) == {"projectId": pid, "entryId": first_entry},
+          "Acceptance did not return the intended project and source.")
     for action in (review_path, accept_path):
         call(guest, action, token, expected=(404,))
     check(call(owner, link_path)["links"] == [], "Consumed invitation still appears active.")
