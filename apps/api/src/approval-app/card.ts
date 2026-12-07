@@ -2,6 +2,7 @@ import { cardBridge } from '../mcp-app/card-bridge';
 
 // Kept as one self-contained resource so the sandbox requests no assets.
 export function approvalCard(decideTool: string, websiteOrigin: string) {
+  const site = new URL(websiteOrigin).origin;
   return `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
@@ -30,13 +31,12 @@ a{color:inherit;text-underline-offset:3px}
 <p class="secondary">Check the wording and recipient before you send.</p>
 <p id="status" class="secondary" role="status">Opening your reviews…</p>
 <ul id="items" aria-label="Messages awaiting your decision"></ul>
-<p><a id="website" target="_blank" rel="noopener noreferrer" hidden>Open Approvals on the website</a></p>
-<p><a id="outgoing" target="_blank" rel="noopener noreferrer" hidden>Open outgoing drafts on the website</a></p>
+<p><a id="website" href="${site}/approvals/" target="_blank" rel="noopener noreferrer">Open Approvals on the website</a></p>
+<p><a id="outgoing" href="${site}/compose/" target="_blank" rel="noopener noreferrer">Open outgoing drafts on the website</a></p>
 </main>
 <script>
 (() => {
   const decideTool = ${JSON.stringify(decideTool)};
-  const websiteOrigin = ${JSON.stringify(websiteOrigin)};
   const list = document.getElementById("items");
   const status = document.getElementById("status");
   const website = document.getElementById("website");
@@ -47,20 +47,8 @@ a{color:inherit;text-underline-offset:3px}
   function dataFrom(result) {
     return result?._meta?.["sharedmind/review"] ?? result?.["sharedmind/review"];
   }
-  function fallback(link, url, pathname) {
-    if (typeof url !== "string") return;
-    try {
-      const target = new URL(url);
-      if (target.origin === websiteOrigin && target.pathname === pathname && !target.search && !target.hash) {
-        link.href = target.href;
-        link.hidden = false;
-      }
-    } catch { /* keep fallback hidden for invalid details */ }
-  }
-  function render(result, summary = result?.structuredContent) {
+  function render(result) {
     const data = dataFrom(result);
-    fallback(website, summary?.reviewUrl, "/approvals/");
-    fallback(outgoing, summary?.outgoingReviewUrl, "/compose/");
     if (!Array.isArray(data?.items)) return;
     hydrated = true;
     list.replaceChildren();

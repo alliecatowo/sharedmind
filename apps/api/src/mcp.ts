@@ -18,7 +18,7 @@ import { projectMentionTool, findProjectMentions, readMentionedProject } from ".
 import { workspaceApp } from "./project-workspace";
 import { callProjectApp, projectResource, projectReviewTools, readProjectResource } from "./project-app";
 import { callPermissionApp, permissionAppResource, permissionAppTools, readPermissionAppResource } from "./permission-app";
-import { approvalAppResource, approvalAppTools, callApprovalApp, readApprovalAppResource } from "./approval-app";
+import { approvalAppResource, approvalAppTools, callApprovalApp, legacyApprovalAppUri, readApprovalAppResource } from "./approval-app";
 import {
   EventListRequestSchema,
   EventSubscribeRequestSchema,
@@ -114,6 +114,8 @@ export function resourceServer(env: Env) {
         server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
           const app = apps.find(app => app.resource.uri === params.uri);
           if (app) return app.read(bindings.ORIGIN);
+          // Existing conversations can reopen the review card they originally received.
+          if (params.uri === legacyApprovalAppUri) return readApprovalAppResource(params.uri, bindings.ORIGIN);
           if (ctx.auth.scope.includes("sharedmind:read")) {
             const project = await readMentionedProject(bindings, subject, params.uri);
             if (project) return project;

@@ -12,7 +12,8 @@ import type { Env } from '../env';
 import { approvalCard } from './card';
 
 const APP_META = 'sharedmind/review';
-const RESOURCE_URI = 'ui://sharedmind/review-pending-messages-v1.html';
+export const legacyApprovalAppUri = 'ui://sharedmind/review-pending-messages-v1.html';
+const RESOURCE_URI = 'ui://sharedmind/review-pending-messages-v2.html';
 const OPEN_TOOL = 'review_pending_messages';
 const DECIDE_TOOL = 'approve_private_message';
 const proofSchema = z.strictObject({
@@ -87,7 +88,7 @@ export const approvalAppResource = {
 };
 
 export function readApprovalAppResource(uri: string, origin: string) {
-  if (uri !== RESOURCE_URI) throw new McpError(-32602, 'Unknown resource');
+  if (uri !== RESOURCE_URI && uri !== legacyApprovalAppUri) throw new McpError(-32602, 'Unknown resource');
   return inlineResource(uri, origin, approvalCard(DECIDE_TOOL, origin));
 }
 

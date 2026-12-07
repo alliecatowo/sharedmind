@@ -139,9 +139,12 @@ describe('MCP approval card', () => {
     }, capabilities: {} });
     expect(init).toMatchObject({ capabilities: { resources: {}, tools: {} } });
     expect(await rpc('resources/list')).toEqual({ resources: [workspaceApp.resource, approvalAppResource, permissionAppResource, personalReplyResource, memoryAppResource, projectResource] });
-    expect(await rpc('resources/read', { uri: approvalAppResource.uri })).toMatchObject({
-      contents: [{ mimeType: 'text/html;profile=mcp-app' }],
-    });
+    expect(approvalAppResource.uri).toBe('ui://sharedmind/review-pending-messages-v2.html');
+    for (const uri of [approvalAppResource.uri, 'ui://sharedmind/review-pending-messages-v1.html']) {
+      expect(await rpc('resources/read', { uri })).toMatchObject({
+        contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: expect.stringContaining(env.ORIGIN + '/approvals/') }],
+      });
+    }
     expect(await rpc('tools/list')).toMatchObject({ tools: expect.arrayContaining([
       expect.objectContaining({ name: 'review_pending_messages', annotations: expect.objectContaining({ readOnlyHint: true, destructiveHint: false }) }),
       expect.objectContaining({ name: 'approve_private_message', annotations: expect.objectContaining({ readOnlyHint: false, destructiveHint: true }) }),
