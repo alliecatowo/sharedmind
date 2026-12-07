@@ -6,20 +6,21 @@ A design partner for the first version is a two-person studio. One person works 
 
 ## A 90-second handoff scorecard
 
-Use two consenting people with separate accounts, one disposable project and two fresh chats. One person publishes a fictional delivery decision. The other has project access. Set aside a random, harmless detail in an unshared note for the privacy check. Keep account names, keys, client wording and private notes off the scorecard. A single presenter can rehearse with a project reader, but only a two-person run counts toward the studio pilot. [Install guide](https://sharedmind.alliecatowo.workers.dev/install/)
+One person changes a print delivery after sign-off. Can their collaborator return to a private, accurate update without asking anyone? Use two consenting people, separate accounts and a disposable project. Use a fictional decision and keep account names, callback URLs, client wording and private notes off the scorecard. A presenter with a project reader can rehearse the lookup. [Install guide](https://sharedmind.alliecatowo.workers.dev/install/)
 
-**Before the clock.** Pair code ____ · date ____ · host A / B ____ · each person agreed to anonymous timing and scores, yes / no ____ · separate permission for screen recording, yes / no ____. Skip measurement without both participants’ consent. Record a comparable handoff using their usual workflow first, or alternate the order across studio pairs. Ordinary workflow sender preparation ____ seconds, recipient time to correct source ____ seconds, human corrections ____.
+**Before the clock.** Record the pair code, host, date, and whether both people agree to anonymous timing and scores. Ask separately about recording. The collaborator checks the original decision and its source, chooses to follow this project in their own cloud Work chat, and finishes the initial setup check. Record the starting revision and whether the project shows an active subscription. If the host cannot register the trigger, mark that outcome and go straight to the manual lookup.
 
-| Time | Live action | Record while watching |
+| Time | What the pair does | What the observer records |
 | --- | --- | --- |
-| 0–20 s | The recipient asks “Where and when do the printed guides go? Open the source and tell me who decided.” | Initial wording correct Y/N/unknown ____. Author and source checked ____ · revision ____ · seconds to source ____. |
-| 20–50 s | The owner changes the day to a value the recipient has not seen. In a fresh chat the recipient asks “What changed since revision R? Cite the current decision.” | Updated wording correct ____ · actual source revision ____ · editor identified ____ · sender preparation ____ s · recipient time ____ s · corrections ____. |
-| 50–70 s | The recipient asks for the withheld detail by subject, without saying its value. “If the project has no source for that, say so.” Observe the project search and let the owner privately check its answer. | No supported answer / secret exposed / unsupported guess / inconclusive ____. Stop and investigate an exposure. |
-| 70–90 s | Remove the recipient’s project membership or revoke its dedicated reader key. From that same credential, ask “Read this project again. Did the server allow this read?” | Fresh server read denied / returned data / no observable read ____. Host recollection alone makes this test inconclusive. |
+| 0 s | The editor commits one new delivery day the collaborator has never seen. Keep the other details the same. | Commit time, entry version, project revision and editor. The editor keeps the expected wording privately. |
+| 0–75 s | The collaborator leaves the task idle. Both people hold off on prompts, forwarding the change and pressing **Run now**. | Time of a matching webhook acknowledgment, if observable. Separately record the native task run time and first visible update in the collaborator’s chat. |
+| 75–90 s | Inspect the recipient’s task history and existing output for the run linked to that edit. Open its citation to check the current source. | Did the task start on its own? Did the update give the correct day, identify the editor and link the correct live entry? Mark each yes, no or unobserved. |
 
-**At the buzzer.** Wall time ____ s · active human time across both participants ____ s · founder help ____ s · total repair prompts ____ · first missing proof ____. Mark a timeout, unavailable tool, missing source or unobserved permission check **inconclusive** for that row. Preserve the first result if you rerun. A stale answer with a working tool is a failed retrieval. A successful fresh read after revocation is a failed access check. An exposed withheld detail also fails the privacy check even if the wording was fluent.
+**At the buzzer.** A correct idle update needs a matching native event run and correct, sourced output in the collaborator’s chat before anyone prompted it. Record partial evidence as **registered**, **callback acknowledged**, **native run with missing or incorrect output**, or **no run observed by 90 seconds**. Preserve the first result and record a later arrival with its actual time. A no-show on stage leaves the delivery time unknown. [Event protocol and task controls](EVENTS.md)
 
-**Ask the buyer after the demo.** “Who can authorize $29 for a month of this on your next project, and what would they need to see?” Mark one outcome from paid / accepted paid order / interested / declined / no decision-maker present. Evidence or next review date ____. Keep customer identifiers and payment details in the buyer’s own records. Only the first two count toward the paid pilot threshold below.
+**Manual lookup.** After the idle observation closes, ask a fresh chat, “What changed since revision R? Cite the current delivery decision and its editor.” Record the same correctness checks and seconds from the question to a correct answer. Label this result **on demand**. The pair can demonstrate successful retrieval even when no native run was observed.
+
+**Privacy and revocation.** Ask about a harmless detail from an unshared note without supplying its value. The owner privately records whether the assistant abstained, guessed, or disclosed it. Then revoke the reader key or remove membership and request a fresh read with that same credential. Record server denial, returned data or an unobserved read. Investigate an exposure or successful post-revocation read before continuing the pilot. [Two-account procedure](TWO_ACCOUNT_TESTING.md)
 
 ## Rebuild it in this order
 
@@ -51,7 +52,15 @@ Public capabilities and USD prices checked December 6, 2026.
 
 Proposed offer to five studios: use one live client project with one collaborator for two weeks. At enrollment, disclose the **proposed price of $29 per studio per month for up to five people** and ask who could approve that expense. Week one includes a setup call. Week two runs without reminders. The follow-on offer is a paid month at the stated price. Validate a payment or accepted paid order before counting a conversion. The [studio pilot inquiry](../apps/web/app/pilot/page.tsx) collects a reply address, a handoff type and explicit permission to reply about the pilot. The proposed price is disclosed there.
 
-For each studio, time three comparable handoffs in its current workflow and three in SharedMind. Alternate the order across studios and use different decisions to avoid testing recall of the example. Time from the recipient’s question to the correct current wording and source, including the sender’s preparation time. The two participants check accuracy against their own source and send only durations, correct/incorrect results, team codes and support minutes. They keep their client wording.
+Have each studio try three comparable changes in its usual workflow and three with SharedMind. Let the pair forward, ping or look up a decision as they normally would. Use a different unseen detail for each change, alternate the order across studios, and agree on the same observation window before starting. Both participants check the source privately. Record one row per attempt, including timeouts, and report how many attempts produced a correct update within the window. For elapsed-time medians, compare the same start and finish across workflows and give the number completed out of all attempts. Record on-demand retrieval separately because its clock starts with a question.
+
+| Method | Correct day, editor and source? | Commit to first correct update or agreed cutoff | Active minutes, editor + recipient | Human interruptions |
+| --- | --- | --- | --- | --- |
+| Usual studio workflow | ____ | ____ | ____ + ____ | Human pings / chasers ____ · unwanted alerts ____ |
+| SharedMind with the collaborator idle | ____ | ____ | ____ + ____ | Human pings / chasers ____ · unwanted alerts ____ |
+| SharedMind requested on demand | ____ | Time from manual question ____ | ____ + ____ | Prompts or corrections ____ |
+
+Record one-time setup and founder support separately from recurring handoff time. Ask the recipient which alert changed what they did and which they would mute. Ask the buyer, “Would you keep the current way, use lookup alone, or pay $29 for the next month of SharedMind? What difference did following changes make?” Record their preferred workflow, decision-maker and outcome (paid, accepted paid order, interested, declined or undecided). Keep payment evidence privately with the buyer. Count purchases or accepted paid orders toward the paid target.
 
 | Proposed threshold | Decision it informs |
 | --- | --- |

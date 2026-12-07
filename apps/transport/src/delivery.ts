@@ -8,6 +8,7 @@ const maxEventBytes = 256 * 1024;
 const maxRequestBytes = maxEventBytes * 2 + 4096;
 const maxChallengeBytes = 4096;
 const tokenPattern = /^[A-Za-z0-9_-]{43,128}$/;
+const projectIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const webhookIdPattern = /^[A-Za-z0-9_:-]{1,128}$/;
 const signaturePattern = /^v1,[A-Za-z0-9+/]{43}=(?: v1,[A-Za-z0-9+/]{43}=)?$/;
 
@@ -214,10 +215,16 @@ function validEnvelope(encoded: string, webhookId: string, verification: boolean
       return Object.keys(body).length === 2 && body.type === 'verification' &&
         typeof body.challenge === 'string' && /^[A-Za-z0-9_-]{32,128}$/.test(body.challenge);
     }
-    return Object.keys(body).length === 5 && body.eventId === webhookId &&
-      ['message.received','response.received'].includes(body.name) && body.cursor === null &&
-      typeof body.timestamp === 'string' && Number.isFinite(Date.parse(body.timestamp)) &&
-      body.data && typeof body.data === 'object' && Object.keys(body.data).length === 2 &&
+    if (Object.keys(body).length !== 5 || body.eventId !== webhookId || body.cursor !== null ||
+        typeof body.timestamp !== 'string' || !Number.isFinite(Date.parse(body.timestamp)) ||
+        !body.data || typeof body.data !== 'object' || Array.isArray(body.data) || Object.keys(body.data).length !== 2) {
+      return false;
+    }
+    if (body.name === 'project.changed') {
+      return typeof body.data.project_id === 'string' && projectIdPattern.test(body.data.project_id) &&
+        Number.isSafeInteger(body.data.revision) && body.data.revision > 0;
+    }
+    return ['message.received', 'response.received'].includes(body.name) &&
       typeof body.data.conversation_id === 'string' && webhookIdPattern.test(body.data.conversation_id) &&
       typeof body.data.message_id === 'string' && webhookIdPattern.test(body.data.message_id);
   } catch {

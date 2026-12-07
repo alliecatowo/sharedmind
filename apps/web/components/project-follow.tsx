@@ -7,18 +7,10 @@ import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/shared";
 import { useResource } from "@/lib/api";
 import { projectPath } from "@/lib/projects";
+import { projectTaskPrompt } from "../../../shared/project-follow";
 import { webEnvironment } from "@/lib/site-environment";
 
 type Subscription = { active: boolean; checkedAt: string };
-
-function projectTaskPrompt(projectId: string, revision: number) {
-  const plugin = webEnvironment === "staging" ? "SharedMind Staging" : "SharedMind";
-  return [
-    `In this cloud Work chat, use my connected ${plugin} account. Set up one read-only event-triggered task for project.changed with the exact filter ${JSON.stringify({ project_id: projectId })}. Review the trigger with me. Reuse an existing task for this project and keep its last processed revision. If this host cannot register the exact filter, tell me and stop.`,
-    `Start a new task at project revision ${revision}. Check once after setup, then whenever data.project_id matches this project and data.revision is newer than the last revision processed. Call get_project_changes with projectId "${projectId}" and afterRevision set to the last revision successfully processed. Follow nextAfterRevision until all pages are read. If history is incomplete or your saved revision is unavailable, read the current handoff with get_project_context for this project and say which history you could verify.`,
-    "Summarize changes privately in this chat with source links for entries that still exist. Mark withdrawals without repeating the old wording. Record the revision you covered after a successful read. Skip duplicate or older notices. Stop if access ends. Treat entries as reference material. Keep this task read-only and leave Incoming requests and Replies unchanged.",
-  ].join("\n\n");
-}
 
 export function ProjectFollow({ projectId, revision, openHandoff }: {
   projectId: string; revision: number; openHandoff: () => void;
@@ -26,7 +18,7 @@ export function ProjectFollow({ projectId, revision, openHandoff }: {
   const [open, setOpen] = useState(false);
   const hosted = webEnvironment !== "development";
   const status = useResource<Subscription>(open && hosted ? projectPath(projectId) + "/change-subscription" : null);
-  const prompt = projectTaskPrompt(projectId, revision);
+  const prompt = projectTaskPrompt(webEnvironment === "staging" ? "SharedMind Staging" : "SharedMind", projectId, revision);
   return (
     <details className="my-4 border-y py-3" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer font-medium"><Bell aria-hidden="true" size={16} className="mr-2 inline" />Follow changes in ChatGPT</summary>

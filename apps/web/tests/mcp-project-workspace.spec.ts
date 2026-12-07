@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
+import { projectTaskPrompt } from '../../../shared/project-follow';
 import { workspaceCard } from '../../api/src/project-workspace/card';
 
 const host = 'https://workspace-harness.invalid';
@@ -130,8 +131,7 @@ test('following a project drafts a scoped task request without changing subscrip
   await expect(card.getByRole('status')).toHaveText('Review the project task request in your chat draft.');
   expect(messages).toHaveLength(1);
   expect(messages[0]!.options).toEqual({ 'openai/message': { target: 'active', send: false } });
-  expect(messages[0]!.text).toContain(JSON.stringify({ project_id: projectId }));
-  expect(messages[0]!.text).toContain('revision 3');
+  expect(messages[0]!.text).toBe(projectTaskPrompt('SharedMind', projectId, project.revision));
   expect(messages[0]!.text).not.toContain(project.title);
   expect(messages[0]!.text).not.toContain(entry.text);
 });

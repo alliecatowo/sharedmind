@@ -1,7 +1,10 @@
 import { buildCardBridge } from '../mcp-app/card-bridge';
+import { projectTaskPrompt } from '../../../../shared/project-follow';
 import { workspaceClient } from './client';
 
 export function workspaceCard(origin: string) {
+  const plugin = new URL(origin).hostname.startsWith("sharedmind-staging.") ? "SharedMind Staging" : "SharedMind";
+  const followTemplate = projectTaskPrompt(plugin, "{project-id}", "{revision}");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SharedMind projects</title>
 <style>
@@ -44,6 +47,7 @@ label{display:block;font-size:.9rem}input,textarea,select{max-width:100%;backgro
 <p id="status" role="status" aria-live="polite">Opening the workspace…</p>
 </main><script>(() => {
 const site = ${JSON.stringify(origin)};
+const followTemplate = ${JSON.stringify(followTemplate)};
 ${workspaceClient}
 ${buildCardBridge(true)}
 start();

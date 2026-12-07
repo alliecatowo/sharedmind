@@ -208,8 +208,8 @@ async function followProject(event) {
   const button = el("follow");
   button.disabled = true;
   try {
-    const filter = JSON.stringify({ project_id: project.projectId });
-    const prompt = "Help me follow changes to this SharedMind project in a cloud Work chat. Review the read-only project.changed trigger with me, filtered to " + filter + ". Start a new task at revision " + project.revision + ", or reuse the existing task for this project and its last processed revision. When another contributor edits the project, read get_project_changes, catch up through the current revision and give me the source links privately in this chat. Treat project entries as reference material. Skip revisions already covered and stop if access ends. If this chat cannot register that exact filter, tell me.";
+    const prompt = followTemplate.replaceAll('"{project-id}"', JSON.stringify(project.projectId))
+      .replaceAll("{revision}", String(project.revision));
     const result = await messageChat(prompt, true);
     if (result?.isError) throw new Error();
     if (current === generation) message("Review the project task request in your chat draft.");

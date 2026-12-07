@@ -92,3 +92,19 @@ test('rejects unauthorized, malformed, or stale gateway calls before opening a c
   assert.equal(good.headers.get('cache-control'), 'no-store');
   assert.equal(count, 1);
 });
+
+test('forwards only an opaque project ID and positive revision for a project change', async () => {
+  const projectId = '349dca55-c4b2-4041-9335-a7cf38125fa2';
+  const notice = { ...JSON.parse(input.body), name: 'project.changed' };
+  const send = (name: string, data: object) => handleDelivery(request({
+    ...input, body: JSON.stringify({ ...notice, name, data }),
+  }, `Bearer ${token}`), token, async () => ({ status: 204 }));
+  const data = { project_id: projectId, revision: 1 };
+  assert.deepEqual(await (await send(notice.name, data)).json(), { status: 204 });
+  for (const invalid of [{ ...data, text: 'private' }, { ...data, project_id: 'wrong' }, { ...data, revision: 0 },
+    { ...data, revision: 1.5 }, { ...data, revision: '1' }, { conversation_id: 'c1', message_id: 'm1' }]) {
+    assert.equal((await send(notice.name, invalid)).status, 400);
+  }
+  assert.equal((await send('message.received', data)).status, 400);
+  assert.equal((await send('unknown.event', data)).status, 400);
+});
