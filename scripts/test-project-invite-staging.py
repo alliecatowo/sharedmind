@@ -108,7 +108,7 @@ def disconnected(*clients):
         check(call(c, "/api/connections")["connections"] == [], "A project invitation created a personal connection.")
 
 
-def verify(owner, guest):
+def verify(owner, guest, workspace_issuer=None):
     run = uuid4().hex
     public_text = "Use the fictional lighthouse door " + run[:6] + "."
     private_text = "Private synthetic archive " + run
@@ -129,7 +129,7 @@ def verify(owner, guest):
 
     def issue(key):
         body = {"role": "viewer", "days": 1, "idempotencyKey": run + key}
-        link = call(owner, link_path, body)
+        link = workspace_issuer(owner, guest, pid, body) if workspace_issuer else call(owner, link_path, body)
         check(link["role"] == "viewer" and re.fullmatch(r"smpi_[A-Za-z0-9_-]{43}", link["token"]),
               "Staging did not issue a viewer invitation.")
         return link
@@ -156,7 +156,10 @@ def verify(owner, guest):
         check(public_text not in json.dumps(preview) and private_text not in json.dumps(preview), "Preview exposed wording.")
     check(call(guest, "/api/projects") == {"projects": [], "invitations": []}, "Preview granted membership.")
     call(guest, path + "/handoff", expected=(404,))
-    check(call(guest, accept_path, token) == {"projectId": pid}, "Acceptance returned the wrong project.")
+    guest_id = call(guest, "/api/auth/session")["user"]["id"]
+    mismatch = call(guest, accept_path, {**token, "expectedUserId": str(uuid4())}, expected=(409,))
+    check(mismatch["error"]["code"] == "invitation_account_changed", "Changed accounts could accept the previous review.")
+    check(call(guest, accept_path, {**token, "expectedUserId": guest_id}) == {"projectId": pid}, "Acceptance returned the wrong project.")
     for action in (review_path, accept_path):
         call(guest, action, token, expected=(404,))
     check(call(owner, link_path)["links"] == [], "Consumed invitation still appears active.")

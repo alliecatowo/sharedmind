@@ -35,7 +35,7 @@ export async function api<T = Record<string, unknown>>(
 }
 export function useResource<T>(path: string | null, refreshWhileVisibleMs?: number) {
   const [resource, setResource] = useState<{
-    path: string; data: T | null; error: string | null; loading: boolean;
+    path: string; data: T | null; error: string | null; status: number | null; loading: boolean;
   } | null>(null);
   const requests = useRef({ version: 0, pending: false });
   const reload = useCallback(async () => {
@@ -44,17 +44,19 @@ export function useResource<T>(path: string | null, refreshWhileVisibleMs?: numb
     const version = ++state.version;
     state.pending = true;
     setResource(previous => ({
-      path, data: previous?.path === path ? previous.data : null, error: null, loading: true,
+      path, data: previous?.path === path ? previous.data : null, error: null,
+      status: previous?.path === path ? previous.status : null, loading: true,
     }));
     try {
       const data = await api<T>(path);
-      if (state.version === version) setResource({ path, data, error: null, loading: false });
+      if (state.version === version) setResource({ path, data, error: null, status: null, loading: false });
     } catch (error) {
       if (state.version === version) {
         const inaccessible = error instanceof ApiError && [401, 403, 404, 410].includes(error.status);
         setResource(previous => ({
           path, data: !inaccessible && previous?.path === path ? previous.data : null, loading: false,
           error: error instanceof Error ? error.message : "Unable to load.",
+          status: error instanceof ApiError ? error.status : null,
         }));
       }
     } finally {
@@ -89,7 +91,7 @@ export function useResource<T>(path: string | null, refreshWhileVisibleMs?: numb
   }, [path, reload, refreshWhileVisibleMs]);
 
   const current = resource?.path === path ? resource : null;
-  return { data: current?.data ?? null, error: current?.error ?? null, loading: current?.loading ?? Boolean(path), reload };
+  return { data: current?.data ?? null, error: current?.error ?? null, status: current?.status ?? null, loading: current?.loading ?? Boolean(path), reload };
 }
 export type Profile = {
   userId: string;

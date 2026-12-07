@@ -224,6 +224,70 @@ test("fresh invitation recipient keeps destination through registration and requ
       new URL(guest.url()).searchParams.get("id") === receipt.conversationId,
     ).toBe(true);
     await expect(guest.getByText(question, { exact: true })).toBeVisible();
+    await test.step("the invited viewer signs in and opens the exact cited project entry", async () => {
+      const headers = { Origin: origin };
+      const contacts = await owner.request.get("/api/connections");
+      expect(contacts.ok()).toBe(true);
+      const { connections } = await contacts.json();
+      const title = "Synthetic project citation";
+      const response = await owner.request.post("/api/projects", {
+        headers, data: { title, idempotencyKey: crypto.randomUUID() },
+      });
+      expect(response.status()).toBe(201);
+      const { project } = await response.json();
+      const projectPath = "/api/projects/" + project.id;
+      const wording = "Use the eastern studio door for the paper delivery.";
+      const created = await owner.request.post(projectPath + "/entries", {
+        headers, data: { kind: "decision", text: wording, idempotencyKey: crypto.randomUUID() },
+      });
+      expect(created.status()).toBe(201);
+      const { entryId } = await created.json();
+      const invited = await owner.request.post(projectPath + "/members", {
+        headers, data: { connectionId: connections[0].id, role: "viewer", idempotencyKey: crypto.randomUUID() },
+      });
+      expect(invited.status()).toBe(200);
+      const source = "/projects/?id=" + project.id + "#entry-" + entryId;
+      expect((await recipient.request.get(projectPath)).status()).toBe(404);
+      expect((await recipient.request.post("/api/auth/logout", { headers, data: {} })).ok()).toBe(true);
+      const invitationLookups: string[] = [];
+      guest.on("request", req => {
+        const url = new URL(req.url());
+        if (req.method() === "GET" && url.origin === origin &&
+            (url.pathname === "/api/projects" || url.pathname.endsWith("/my-invitation"))) {
+          invitationLookups.push(url.pathname);
+        }
+      });
+      await guest.goto(source);
+      await guest.getByRole("link", { name: "Sign in", exact: true }).click();
+      await expect(guest).toHaveURL(url => url.pathname === "/login/" && url.searchParams.get("next") === source);
+      await guest.getByRole("button", { name: "Sign in with passkey" }).click();
+      await expect(guest).toHaveURL(origin + source);
+      const review = guest.getByRole("region", { name: "Invitation to " + title });
+      await expect(review).toContainText("Synthetic Inviter");
+      await expect(review).toContainText("invited you as a viewer");
+      await expect(review).toContainText(recipientName);
+      expect(new Set(invitationLookups)).toEqual(new Set([projectPath + "/my-invitation"]));
+      await expect(guest.getByText(wording, { exact: true })).toHaveCount(0);
+      const acceptances: string[] = [];
+      guest.on("request", req => {
+        if (req.method() === "POST" && req.url().startsWith(origin + projectPath + "/members/") &&
+            req.url().endsWith("/respond")) acceptances.push(req.postDataJSON().decision);
+      });
+      await review.getByRole("button", { name: "Accept and open source" }).click();
+      const entry = guest.getByRole("article", { name: "Cited decision" });
+      await expect(entry).toBeFocused();
+      await expect(entry).toHaveAttribute("id", "entry-" + entryId);
+      await expect(entry).toContainText(wording);
+      await expect(guest).toHaveURL(origin + source);
+      expect(acceptances).toEqual(["accept"]);
+      const canvas = await recipient.request.get(projectPath);
+      expect(canvas.ok()).toBe(true);
+      expect((await canvas.json()).project.role).toBe("viewer");
+      const denied = await recipient.request.post(projectPath + "/entries", {
+        headers, data: { kind: "note", text: "Viewer edit check.", idempotencyKey: crypto.randomUUID() },
+      });
+      expect(denied.status()).toBe(403);
+    });
   } finally {
     for (const [context, username] of [
       [owner, ownerName],

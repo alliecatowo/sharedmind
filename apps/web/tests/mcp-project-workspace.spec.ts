@@ -444,3 +444,267 @@ test('an expired revision checks access before showing any earlier wording again
   await expect(card.locator('article')).toHaveCount(0);
   expect(calls.map(c=>c.name)).toEqual(['review_project_edit','get_project_context']);
 });
+
+const ownerProject = { ...project, role: 'owner' };
+const ownerView = { view: 'project', writeScope: true, project: ownerProject, url };
+const invitationView = {
+  view: 'invite', intent: 'invite', writeScope: true, url,
+  inviteProject: { id: projectId, title: project.title, role: 'owner', revision: project.revision, owner: author },
+};
+const invitationUrl = origin + '/projects/#invite=smpi_' + 'a'.repeat(43);
+
+function invitationResponse(call: Call, link = invitationUrl): Result {
+  const { projectId: id, role, days } = call.arguments;
+  if (call.name === 'prepare_project_invite_link') return {
+    structuredContent: { status: 'ready', projectId: id, role, days },
+    _meta: { 'sharedmind/project-invite-review': { proof: 'owner-reviewed' } },
+  };
+  if (call.name !== 'create_project_invite_link') throw new Error('Unexpected tool call');
+  const expiresAt = new Date(Date.now() + Number(days) * 86_400_000).toISOString();
+  return {
+    structuredContent: { status: 'issued', projectId: id, role, expiresAt },
+    _meta: { 'sharedmind/project-invite': { projectId: id, role, expiresAt, url: link } },
+  };
+}
+
+async function hostResult(page: Page, result: object) {
+  await page.evaluate(params => {
+    document.querySelector('iframe')!.contentWindow!.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params }, '*');
+  }, result);
+}
+
+test('an owner explicitly issues one private project invitation and can select it when clipboard is unavailable', async ({page}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+  const calls: Call[] = [];
+  const { card, messages } = await hostWorkspace(page, ownerView, call => { calls.push(call); return invitationResponse(call); });
+  await card.getByRole('button', { name: 'Invite teammate' }).click();
+  const panel = card.getByRole('region', { name: 'Invite to Field guide' });
+  const role = panel.getByLabel('Project role');
+  const days = panel.getByLabel('Link expires in');
+  await expect(role).toHaveValue('viewer');
+  await expect(days).toHaveValue('1');
+  await expect(panel).toContainText('The first person to accept this link joins the project');
+  await expect(panel).toContainText('Viewers can read and export entries and connect a read-only project reader');
+  await expect(panel).toContainText('personal connections and private memories stay separate');
+  await role.selectOption('editor');
+  await days.selectOption('7');
+  await expect(panel).toContainText('Editors can add and edit entries, export them, and connect a read-only project reader');
+  const issue = panel.getByRole('button', { name: 'Create editor link' });
+  await issue.evaluate(el => (el as HTMLButtonElement).click());
+  expect(calls).toHaveLength(0);
+  await issue.click();
+  const link = panel.getByRole('textbox', { name: 'Private invitation link' });
+  await expect(link).toHaveValue(invitationUrl);
+  expect(calls.map(c => c.name)).toEqual(['prepare_project_invite_link', 'create_project_invite_link']);
+  const args = { projectId, role:'editor', days:7, idempotencyKey:expect.any(String) };
+  expect(calls[0]!.arguments).toEqual(args);
+  expect(calls[1]!.arguments).toEqual({ ...calls[0]!.arguments, proof:'owner-reviewed' });
+  expect(await link.getAttribute('readonly')).not.toBe(null);
+  await panel.getByRole('button', { name: 'Copy link' }).click();
+  await expect(panel).toContainText('Link selected. Use your device’s Copy action.');
+  expect(await link.evaluate(e => (e as HTMLInputElement).selectionEnd)).toBe(invitationUrl.length);
+  expect(messages).toEqual([]);
+  await expect(card.locator('a[href*="smpi_"]')).toHaveCount(0);
+  expect(await card.locator('html').evaluate(root => root.scrollWidth <= root.clientWidth)).toBe(true);
+  const audit = await new AxeBuilder({ page }).analyze();
+  expect(audit.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')).toEqual([]);
+  await hostResult(page, { structuredContent: { ...ownerView, project: {...ownerProject, revision:4} } });
+  await expect(card.locator('#inviteUrl')).toHaveValue('');
+  await expect(panel).toBeHidden();
+});
+
+test('an invitation-only open displays the exact project without fetching any entries and clears the private link when the host downgrades it', async({page}) => {
+  const calls: Call[] = [];
+  const {card} = await hostWorkspace(page, invitationView, call => { calls.push(call); return invitationResponse(call); });
+  await expect(card.getByRole('heading', {name:'Invite to Field guide'})).toBeVisible();
+  await expect(card.locator('article')).toHaveCount(0);
+  expect(calls).toHaveLength(0);
+  await card.getByRole('button', {name:'Create viewer link'}).click();
+  await expect(card.locator('#inviteUrl')).toHaveValue(invitationUrl);
+  expect(calls[1]!.arguments).toMatchObject({projectId,role:'viewer',days:1});
+  await hostResult(page, {structuredContent:{...invitationView, inviteProject:{...invitationView.inviteProject,role:'editor'}}});
+  await expect(card.getByRole('status')).toContainText('Only the project owner');
+  await expect(card.locator('#inviteUrl')).toHaveValue('');
+  await expect(card.getByRole('button',{name:'Invite teammate'})).toHaveCount(0);
+  expect(calls).toHaveLength(2);
+});
+
+test('an owner can invite through the exact website project if this host cannot call the private tools', async({page}) => {
+  const {card}=await hostWorkspace(page,invitationView,()=>{throw new Error('Unexpected tool call');},false);
+  await expect(card.getByRole('link',{name:'Invite a teammate on SharedMind'})).toHaveAttribute('href',url+'#project-people-head');
+  await expect(card.getByRole('button',{name:'Create viewer link'})).toHaveCount(0);
+  await expect(card.locator('article')).toHaveCount(0);
+});
+
+test('changing the role during preparation or switching projects before it finishes cannot issue an invitation', async({page}) => {
+  const calls: Call[]=[];
+  let finish: ((value:Result)=>void)|undefined;
+  const {card}=await hostWorkspace(page,invitationView,call=>{
+    calls.push(call);
+    if (call.name !== 'prepare_project_invite_link') throw new Error('Unexpected issuance');
+    return new Promise<Result>(resolve=>{finish=resolve;});
+  });
+  await card.getByRole('button',{name:'Create viewer link'}).click();
+  await expect.poll(()=>calls.length).toBe(1);
+  await card.getByLabel('Project role').selectOption('editor');
+  finish!(invitationResponse(calls[0]!));
+  await card.getByRole('button',{name:'Create editor link'}).click();
+  await expect.poll(()=>calls.length).toBe(2);
+  await hostResult(page,{structuredContent:directory});
+  await expect(card.getByRole('heading',{name:'Projects',exact:true})).toBeVisible();
+  finish!(invitationResponse(calls[1]!));
+  await expect(card.locator('#inviteUrl')).toHaveValue('');
+  expect(calls.map(c=>c.name)).toEqual(['prepare_project_invite_link','prepare_project_invite_link']);
+});
+
+test('a late issuance result stays hidden and reopening the same project cannot silently issue twice', async({page}) => {
+  const calls: Call[]=[];
+  let finish: ((value:Result)=>void)|undefined;
+  const {card}=await hostWorkspace(page,invitationView,call=>{
+    calls.push(call);
+    if (call.name === 'prepare_project_invite_link') return invitationResponse(call);
+    return new Promise<Result>(resolve=>{finish=resolve;});
+  });
+  const generate=card.getByRole('button',{name:'Create viewer link'});
+  await generate.click();
+  await expect.poll(()=>calls.length).toBe(2);
+  await expect(generate).toBeDisabled();
+  await hostResult(page,{structuredContent:directory});
+  await expect(card.getByRole('heading',{name:'Projects',exact:true})).toBeVisible();
+  finish!(invitationResponse(calls[1]!));
+  await hostResult(page,{structuredContent:invitationView});
+  await expect(card.locator('#inviteUrl')).toHaveValue('');
+  await expect(card.locator('#invitePanel')).toContainText('may already have been created');
+  await expect(generate).toHaveCount(0);
+  await expect(card.getByRole('link',{name:'Manage links on SharedMind'})).toHaveAttribute('href',url+'#project-people-head');
+  expect(calls).toHaveLength(2);
+});
+
+test('untrusted or missing private receipts never show a link and owner denial sends no write',async({page})=>{
+  const calls:Call[]=[];
+  let denied=true;
+  const {card}=await hostWorkspace(page,invitationView,call=>{
+    calls.push(call);
+    return denied ? {isError:true} : invitationResponse(call,origin+'/projects/?redirect=1#invite=smpi_'+'b'.repeat(43));
+  });
+  await card.getByRole('button',{name:'Create viewer link'}).click();
+  await expect(card.getByRole('status')).toContainText('Owner access could not be verified');
+  expect(calls.map(c=>c.name)).toEqual(['prepare_project_invite_link']);
+  await hostResult(page,{structuredContent:directory});
+  await expect(card.getByRole('heading',{name:'Projects',exact:true})).toBeVisible();
+  denied=false;
+  await hostResult(page,{structuredContent:invitationView});
+  await card.getByRole('button',{name:'Create viewer link'}).click();
+  await expect(card.getByRole('status')).toContainText('The link could not be confirmed');
+  await expect(card.locator('#inviteUrl')).toHaveValue('');
+  await expect(card.getByRole('link',{name:'Open on SharedMind'})).toHaveAttribute('href',url+'#project-people-head');
+  expect(calls.map(c=>c.name)).toEqual(['prepare_project_invite_link','prepare_project_invite_link','create_project_invite_link']);
+});
+
+test('only the copy button writes a link to the clipboard, and teardown erases the displayed link', async({page})=>{
+  let copied = 0;
+  await page.exposeFunction('copiedInvitation', (value: string) => {
+    expect(value).toBe(invitationUrl);
+    copied++;
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+      writeText: (value:string) => (window as unknown as {copiedInvitation:(value:string)=>Promise<void>}).copiedInvitation(value),
+    }});
+  });
+  const {card,messages}=await hostWorkspace(page,invitationView,call=>invitationResponse(call));
+  await card.getByRole('button',{name:'Create viewer link'}).click();
+  const input=card.getByLabel('Private invitation link');
+  await expect(input).toHaveValue(invitationUrl);
+  expect(copied).toBe(0);
+  const copy=card.getByRole('button',{name:'Copy link'});
+  await copy.evaluate(el=>(el as HTMLButtonElement).click());
+  expect(copied).toBe(0);
+  await copy.click();
+  await expect(card.locator('#inviteNotice')).toHaveText('Invitation link copied.');
+  expect(copied).toBe(1);
+  expect(messages).toHaveLength(0);
+  await page.evaluate(()=>document.querySelector('iframe')!.contentWindow!.postMessage({
+    jsonrpc:'2.0',method:'ui/resource-teardown',id:45,params:{},
+  },'*'));
+  await expect(input).toHaveValue('');
+  await expect(card.locator('#invitePanel')).toBeHidden();
+});
+
+test('duplicate host hydration preserves the role, one pending confirmation and the copyable private result', async ({page}) => {
+  const calls: Call[] = [];
+  let finish: ((result:Result) => void) | undefined;
+  const {card} = await hostWorkspace(page, invitationView, call => {
+    calls.push(call);
+    if (call.name === 'prepare_project_invite_link') return new Promise<Result>(resolve => { finish = resolve; });
+    return invitationResponse(call);
+  });
+  const repeat = () => hostResult(page, {structuredContent:invitationView});
+  const issue = card.getByRole('button', {name:'Create editor link'});
+  const input = card.getByLabel('Private invitation link');
+  await expect(card.locator('#status')).toBeEmpty();
+  await card.getByLabel('Project role').selectOption('editor');
+  await card.getByLabel('Link expires in').selectOption('7');
+  await repeat();
+  await expect(card.getByLabel('Link expires in')).toHaveValue('7');
+  await issue.click();
+  await expect.poll(() => calls.length).toBe(1);
+  await repeat();
+  await expect(issue).toBeDisabled();
+  finish!(invitationResponse(calls[0]!));
+  await expect(input).toHaveValue(invitationUrl);
+  await repeat();
+  await expect(card.getByRole('button', {name:'Copy link'})).toBeVisible();
+  await expect(input).toHaveValue(invitationUrl);
+  await hostResult(page, {isError:true});
+  await expect(input).toHaveValue('');
+  await expect(card.locator('#invitePanel')).toBeHidden();
+  expect(calls.map(c => c.name)).toEqual(['prepare_project_invite_link','create_project_invite_link']);
+});
+
+test('leaving the card erases the private invitation', async ({page}) => {
+  const {card} = await hostWorkspace(page, invitationView, call => invitationResponse(call));
+  await card.getByRole('button',{name:'Create viewer link'}).click();
+  const input = card.getByLabel('Private invitation link');
+  await expect(input).toHaveValue(invitationUrl);
+  await input.evaluate(el => el.ownerDocument.defaultView!.dispatchEvent(new Event('pagehide')));
+  await expect(input).toHaveValue('');
+  await expect(card.locator('#invitePanel')).toBeHidden();
+});
+
+test('a different private workspace session clears an issued invitation even for the same owner and project', async ({page}) => {
+  const {card,messages} = await hostWorkspace(page, invitationView, call => invitationResponse(call));
+  const snapshot = (id:string) => ({structuredContent:invitationView, _meta:{'sharedmind/workspace-session':id}});
+  const input = card.getByLabel('Private invitation link');
+  await hostResult(page, snapshot('test-session-a'));
+  await card.getByRole('button',{name:'Create viewer link'}).click();
+  await expect(input).toHaveValue(invitationUrl);
+  await hostResult(page, snapshot('test-session-a'));
+  await expect(input).toHaveValue(invitationUrl);
+  await hostResult(page, snapshot('test-session-b'));
+  await expect(input).toHaveValue('');
+  await expect(card.getByRole('button',{name:'Create viewer link'})).toBeVisible();
+  await expect(card.locator('body')).not.toContainText('test-session');
+  expect(messages).toHaveLength(0);
+});
+
+test('legacy host metadata preserves choices on hydration and clears them on a changed grant', async ({page}) => {
+  const shim = '<script>window.openai={toolOutput:'+JSON.stringify(invitationView)+
+    ',toolResponseMetadata:{"sharedmind/workspace-session":"legacy-a"},callTool:()=>{throw Error("Unexpected call")}};</script>';
+  await page.route(host+'/card', route=>route.fulfill({contentType:'text/html',body:workspaceCard(origin).replace('<head>','<head>'+shim)}));
+  await page.route(host+'/host', route=>route.fulfill({contentType:'text/html',body:'<iframe title="Workspace" sandbox="allow-scripts" src="/card" style="width:100%;height:720px"></iframe>'}));
+  await page.goto(host+'/host');
+  const card = page.frameLocator('iframe');
+  const role = card.getByLabel('Project role');
+  await role.selectOption('editor');
+  const notify = (id:string) => role.evaluate((input,value) => {
+    const win = input.ownerDocument.defaultView!;
+    const api = Reflect.get(win,'openai') as {toolResponseMetadata:object};
+    api.toolResponseMetadata={mcp_tool_result:{_meta:{'sharedmind/workspace-session':value}}};
+    win.dispatchEvent(new Event('openai:set_globals'));
+  },id);
+  await notify('legacy-a');
+  await expect(role).toHaveValue('editor');
+  await notify('legacy-b');
+  await expect(role).toHaveValue('viewer');
+});

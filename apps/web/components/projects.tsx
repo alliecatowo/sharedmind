@@ -27,6 +27,8 @@ import { ContextSearch } from "@/components/context-search";
 import { ProjectActivity } from "@/components/project-activity";
 import { ProjectEntryBody } from "@/components/project-writing";
 import { ProjectMemory } from "@/components/project-memory";
+import { ProjectSourceAccess, respondToProjectInvite } from "@/components/project-source-access";
+import { projectSourcePath } from "@/lib/navigation";
 import { ProjectInviteLinks } from "@/components/project-invite-links";
 import { ProjectFollow } from "@/components/project-follow";
 import { ProjectReaders } from "@/components/project-readers";
@@ -99,9 +101,7 @@ function Invitation({ invite, reload }: { invite: ProjectInvite; reload: () => P
     setBusy(true);
     setError("");
     try {
-      await api(projectPath(invite.projectId) + "/members/" + encodeURIComponent(invite.id) + "/respond", {
-        decision,
-      });
+      await respondToProjectInvite(invite, decision);
       if (decision === "accept") router.push(projectUrl(invite.projectId));
       else await reload();
     } catch (e) {
@@ -354,6 +354,10 @@ function ProjectCanvas({ id }: { id: string }) {
       All projects
     </Link>
   );
+  const source = projectSourcePath(id, citedId);
+  if (!resource.data && source && (resource.status === 404 || resource.status === 401))
+    return <div className="project-workspace">{back}<ProjectSourceAccess key={source} id={id} source={source}
+      expired={resource.status === 401} reload={resource.reload} /></div>;
   if (!resource.data)
     return (
       <div className="project-workspace">

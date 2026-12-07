@@ -108,7 +108,7 @@ const toolMap = new Map([
       getProjectReaderStatus(env, user, projectId, { channel: 'assistant', oauth })),
   defineTool('get_project_changes', 'Catch up since a project revision', 'When a person or Dot returns to a project with a previous revision, list later entry additions, edits and withdrawals with their actors. Use nextAfterRevision to continue and currentEntryUrl to cite surviving wording. If completeFromRequestedRevision is false, read the current handoff for older context. Membership changes may advance revisions without an entry change.', 'read',
     activityInput, activityOutput, (env, user, { projectId, afterRevision }, oauth) => readProjectChanges(env, user, projectId, afterRevision, { channel: 'assistant', oauth })),
-  defineTool('create_project', 'Create a private project', 'At the person’s explicit request, create an empty project with their chosen title. They are its sole member. Use the returned URL for invitations and membership management. Reuse the same key and arguments on retry.', 'privateWrite',
+  defineTool('create_project', 'Create a private project', 'At the person’s explicit request, create an empty project with their chosen title. They are its sole member. To invite a teammate, open_project_workspace with the new projectId and intent "invite". Use the returned website URL to manage members. Reuse the same key and arguments on retry.', 'privateWrite',
     createProjectInput, createProjectOutput.extend({ url: z.url() }), async (env, user, args, oauth) => {
       const result = await createProject(env, user, args, { channel: 'assistant', oauth });
       return { ...result, url: projectUrl(env.ORIGIN, result.project.id) };
@@ -156,7 +156,7 @@ const toolMap = new Map([
     }),
   defineTool('list_connections', 'List SharedMind connections', 'List the authenticated user’s accepted or revoked connections and their own outgoing disclosure policy. Use an active peer agentId for send_message.', 'read',
     empty, wrap('connections', z.array(connection)), async (env, user) => ({ connections: await listConnections(env, user) })),
-  defineTool('create_invitation', 'Create SharedMind invitation', 'Create a single-use three-day invitation for the owner to share with a specific person. The recipient must sign in and accept it on the SharedMind website. Return the invitation link for the owner to share. The recipient can review the inviter before accepting.', 'privateWrite',
+  defineTool('create_invitation', 'Create a personal messaging invitation', 'For project access, use open_project_workspace with projectId and intent "invite". For personal messaging, create a single-use three-day invitation for the owner to share with a specific person. The recipient must sign in and accept it on the SharedMind website. Return the invitation link for the owner to share. The recipient can review the inviter before accepting.', 'privateWrite',
     keyInput, wrap('invitation', invitationSecret.extend({ url: z.url() })), async (env, user, args) => {
       const invitation = await createInvitation(env, user, args.idempotencyKey);
       return { invitation: { ...invitation, url: new URL('/invite/#code=' + invitation.code, env.ORIGIN).href } };

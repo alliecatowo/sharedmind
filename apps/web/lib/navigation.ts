@@ -1,5 +1,10 @@
 "use client";
 import { useSyncExternalStore } from "react";
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+export function projectSourcePath(project: string, entry: string) {
+  return uuid.test(project) && uuid.test(entry) ? `/projects/?id=${project}#entry-${entry}` : null;
+}
+
 /** Return destinations must remain relative to this origin, including OAuth consent. */
 export function safeReturnPath(value: string | null): string | null {
   if (
@@ -13,6 +18,10 @@ export function safeReturnPath(value: string | null): string | null {
     return null;
   // A project invitation is a bearer. Auth flows only need its clean return page.
   if (/^\/projects\/?(?:\?[^#]*)?#invite=/i.test(value)) return "/projects/";
+  if (/^\/projects\/?\?[^#]*#entry-/i.test(value)) {
+    const url = new URL(value, "https://sharedmind.invalid");
+    return projectSourcePath(url.searchParams.get("id") ?? "", url.hash.slice(7)) ?? "/projects/";
+  }
   if (/^\/invite\/?(?:[?#]|$)/i.test(value)) return "/invite/";
   return value;
 }

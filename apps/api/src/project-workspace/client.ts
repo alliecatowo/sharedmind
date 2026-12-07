@@ -1,3 +1,4 @@
+import { invitationsClient } from "./invitations-client";
 import { projectEditClient } from "../project-app/edit-review";
 import { searchFallbackMessages } from "../../../../shared/search-feedback";
 
@@ -5,6 +6,7 @@ import { searchFallbackMessages } from "../../../../shared/search-feedback";
 export const workspaceClient = String.raw`
 const fallbackMessages = ${JSON.stringify(searchFallbackMessages)};
 ${projectEditClient}
+${invitationsClient}
 const el = id => document.getElementById(id);
 const labels = { brief: "Brief", decision: "Decision", task: "Task", note: "Note" };
 const plural = { all: "Entries", brief: "Brief", decision: "Decisions", task: "Tasks", note: "Notes" };
@@ -123,6 +125,10 @@ function clearDraft() {
   show("compose", false);
 }
 function reset() {
+  clearInvitation();
+  show("inviteActions", false);
+  show("invite", false);
+  show("inviteFallback", false);
   generation++;
   viewSequence++;
   clearDraft();
@@ -196,6 +202,7 @@ function directory(items, next = null, append = false) {
 function present(data, url) {
   reset();
   project = data;
+  showInvitationAccess();
   el("title").textContent = project.title;
   el("detail").textContent = project.role + " access · revision " + project.revision;
   el("website").href = websiteLink(data.projectId, url);
@@ -213,24 +220,45 @@ function present(data, url) {
 function render(result, summary = result?.structuredContent) {
   if (ended) return;
   if (result?.isError) { unavailable(); return; }
-  if (!summary || !["directory", "project"].includes(summary.view)) return;
-  const signature = JSON.stringify(summary);
+  if (!summary || !["directory", "project", "invite"].includes(summary.view)) return;
+  const session = result?._meta?.["sharedmind/workspace-session"];
+  const signature = JSON.stringify([summary, typeof session === "string" ? session : null]);
+  // A host may hydrate the identical tool result twice, including after a private action.
   if (signature === rootSignature) return;
   rootSignature = signature;
   writeScope = summary.writeScope === true;
+  if (summary.view === "invite") {
+    pendingRoute = undefined;
+    const data = summary.inviteProject;
+    if (summary.intent !== "invite" || !data?.id || typeof data.title !== "string" || !["owner","editor","viewer"].includes(data.role)) { unavailable(); return; }
+    reset();
+    project = { projectId:data.id, title:data.title, role:data.role, revision:data.revision };
+    el("title").textContent = project.title;
+    el("detail").textContent = project.role + " access";
+    el("website").href = projectLink(project.projectId);
+    show("back", canCall());
+    showInvitationAccess();
+    message("");
+    openInvitation();
+    return;
+  }
   if (pendingRoute !== undefined && canCall()) {
     const path = pendingRoute;
     pendingRoute = undefined;
     if (path) { openProject(path); return; }
     if (summary.view !== "directory") { openDirectory(); return; }
   }
-  if (summary.view === "directory" && Array.isArray(summary.projects)) directory(summary.projects, summary.nextProjectAfter);
-  if (summary.view === "project" && summary.project?.projectId && Array.isArray(summary.project.entries)) {
+  if (summary.view === "directory") {
+    if (Array.isArray(summary.projects)) directory(summary.projects, summary.nextProjectAfter);
+    else unavailable();
+    return;
+  }
+  if (summary.project?.projectId && Array.isArray(summary.project.entries)) {
     const target = editing?.projectId === summary.project.projectId && writeScope && summary.project.role !== "viewer" ? editing : null;
     const proposal = target ? el("draft").value : "";
     present(summary.project, summary.url);
     if (target) void recoverRevision(target,proposal,draftSequence);
-  }
+  } else unavailable();
 }
 // Entrypoint routes carry only a project ID. Access is checked again by the server.
 function applyHostRoute(context) {
@@ -585,6 +613,7 @@ function bindComposer() {
 
 function onTeardown() { ended = true; reset(); message(""); }
 function start() {
+  bindInvitations();
   el("follow").onclick = followProject;
   el("delivery").onclick = checkFollowStatus;
   if (!el("website").href) el("website").href = site + "/projects/";
@@ -623,6 +652,7 @@ function start() {
       const data = await read("get_project_context", { projectId, cursor });
       if (current !== viewSequence || ended) return;
       if (data.projectId !== projectId || data.revision !== project.revision) { unavailable(); return; }
+      if (project.role !== data.role) { present(data, data.url); return; }
       project = { ...data, entries: [...project.entries, ...data.entries] };
       drawEntries();
       message("");

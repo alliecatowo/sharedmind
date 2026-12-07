@@ -102,9 +102,14 @@ it('separates invitation previews from authorized content and does not revive re
   expect(bob.invitations[0]).toMatchObject({ projectId: id, title: create.title, owner: { handle: 'alice' } });
   expect(JSON.stringify(bob)).not.toContain(add.text);
   expect((await req('bob', 'GET', path() + '/handoff')).status).toBe(404);
+  const myInvite = path() + '/my-invitation';
+  expect(await (await req('bob', 'GET', myInvite)).json()).toEqual({ invitation: bob.invitations[0] });
+  expect(await (await req('casey', 'GET', myInvite)).json()).toEqual({ invitation: null });
+  expect(await (await req('bob', 'GET', '/' + crypto.randomUUID() + '/my-invitation')).json()).toEqual({ invitation: null });
   const route = path() + '/members/' + bob.invitations[0]!.id;
   expect((await req('casey', 'POST', route + '/respond', { decision: 'accept' })).status).toBe(404);
   expect((await req('bob', 'POST', route + '/respond', { decision: 'decline' })).status).toBe(200);
+  expect(await (await req('bob', 'GET', myInvite)).json()).toEqual({ invitation: null });
   await offer('viewer');
   expect((await listProjects(env, 'bob', web('bob'))).invitations).toEqual([]);
   await offer('editor', 'invite-again');
@@ -363,17 +368,83 @@ async function issueLink(role: IssuedLink['role'] = 'viewer', key = crypto.rando
   return response.json<IssuedLink>();
 }
 
-function useLink(user: string, action: 'preview' | 'accept', token: string) {
+function useLink(user: string, action: 'preview' | 'accept', token: string, expectedUserId?: string) {
   return app.request(
     '/api/project-invitations/' + action,
     {
       method: 'POST',
       headers: { 'test-user': user, 'content-type': 'application/json' },
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ token, expectedUserId }),
     },
     env,
   );
 }
+
+it('binds native invitation issuance to the selected project, authenticated owner, and exact role and expiry', async () => {
+  const { callProjectInviteLink } = await import('../project-workspace/invitations');
+  const { invitationHash } = await import('./crypto');
+  const subject = { userId: 'alice', clientId: 'app', generation: 'current', tokenHash: 'd'.repeat(64) };
+  db.prepare("INSERT INTO oauth_binding(user_id,generation,expires_at) VALUES ('alice','current',unixepoch()+7200)").run();
+  db.prepare("INSERT INTO oauth_token_ledger VALUES (?,'alice','current','testgrant','app','access',unixepoch()+7200,NULL)").run(subject.tokenHash);
+  const choice = { projectId: id, role: 'editor' as const, days: 1, idempotencyKey: 'reviewed-invitation' };
+  const prepare = (args: object = choice, actor = subject, canWrite = true) => callProjectInviteLink(env, actor, 'prepare_project_invite_link', args, canWrite);
+  const create = (args: object, actor = subject, canWrite = true) => callProjectInviteLink(env, actor, 'create_project_invite_link', args, canWrite);
+  expect((await prepare(choice, subject, false)).isError).toBe(true);
+  const ready = await prepare();
+  expect(ready.structuredContent).toEqual({ status: 'ready', projectId: id, role: 'editor', days: 1 });
+  const { proof } = ready._meta!['sharedmind/project-invite-review'] as { proof: string };
+  expect(JSON.stringify([ready.structuredContent, ready.content])).not.toContain(proof);
+  expect(db.prepare('SELECT count(*) AS n FROM project_invite_links').get()?.n).toBe(0);
+  for (const changed of [{ role: 'viewer' }, { days: 7 }, { projectId: crypto.randomUUID() }, { idempotencyKey: 'changed-key' }]) {
+    expect((await create({ ...choice, ...changed, proof })).isError).toBe(true);
+  }
+  const confirmed = { ...choice, proof };
+  expect((await create(choice)).isError).toBe(true);
+  expect((await create(confirmed, subject, false)).isError).toBe(true);
+  expect((await create(confirmed, { ...subject, userId: 'bob' })).isError).toBe(true);
+  expect((await create(confirmed, { ...subject, clientId: 'other' })).isError).toBe(true);
+  expect((await create(confirmed, { ...subject, tokenHash: 'c'.repeat(64) })).isError).toBe(true);
+  const responses = await Promise.all([create(confirmed), create(confirmed)]);
+  const issued = responses.find(response => !response.isError)!;
+  const repeated = responses.find(response => response.isError)!;
+  const details = issued._meta!['sharedmind/project-invite'] as { projectId: string; role: string; url: string; expiresAt: string };
+  expect(issued.structuredContent).toEqual({ status: 'issued', projectId: id, role: 'editor', expiresAt: details.expiresAt });
+  expect(details).toEqual({ projectId: id, role: 'editor', url: expect.stringContaining(env.ORIGIN + '/projects/#invite=smpi_'), expiresAt: expect.any(String) });
+  expect(Math.abs(Date.parse(details.expiresAt) - Date.now() - 86_400_000)).toBeLessThan(3000);
+  const token = new URL(details.url).hash.slice('#invite='.length);
+  expect(JSON.stringify([issued.structuredContent, issued.content, repeated])).not.toContain(token);
+  expect(repeated._meta).toBeUndefined();
+  expect(repeated.content).toMatchObject([{ text: expect.stringContaining('#project-people-head') }]);
+  expect(db.prepare('SELECT token_hash FROM project_invite_links').all()).toEqual([{ token_hash: await invitationHash(token) }]);
+  const otherSession = { ...subject, userId: 'bob', tokenHash: 'e'.repeat(64) };
+  db.prepare("INSERT INTO oauth_binding(user_id,generation,expires_at) VALUES ('bob','current',unixepoch()+7200)").run();
+  db.prepare("INSERT INTO oauth_token_ledger VALUES (?,'bob','current','othergrant','app','access',unixepoch()+7200,NULL)").run(otherSession.tokenHash);
+  const member = await join('viewer');
+  expect((await prepare(choice, otherSession)).isError).toBe(true);
+  await setProjectMemberRole(env, 'alice', id, member, 'editor', web('alice'));
+  expect((await prepare(choice, otherSession)).isError).toBe(true);
+  const before = db.prepare('SELECT * FROM connections').all();
+  expect((await useLink('casey', 'accept', token, 'alice')).status).toBe(409);
+  expect((await useLink('casey', 'preview', token)).status).toBe(200);
+  expect((await useLink('casey', 'accept', token, 'casey')).status).toBe(200);
+  expect(db.prepare("SELECT project_id,role,connection_id FROM project_members WHERE user_id='casey'").all()).toEqual([
+    { project_id: id, role: 'editor', connection_id: null },
+  ]);
+  expect(db.prepare('SELECT * FROM connections').all()).toEqual(before);
+  expect((await useLink('casey', 'accept', token, 'casey')).status).toBe(404);
+
+  const next = { ...choice, idempotencyKey: 'second-intent' };
+  const nextProof = ((await prepare(next))._meta!['sharedmind/project-invite-review'] as { proof: string }).proof;
+  const batch = env.DB.batch.bind(env.DB);
+  vi.spyOn(env.DB, 'batch').mockImplementationOnce(async statements => {
+    db.prepare(`INSERT INTO oauth_grant_state(id,user_id,provider_grant_id,generation,ciphertext,revision,expires_at)
+      VALUES ('grant:alice:testgrant','alice','testgrant','current',NULL,'retired',unixepoch()+3600)`).run();
+    return batch(statements) as never;
+  });
+  expect((await create({ ...next, proof: nextProof })).isError).toBe(true);
+  expect((await prepare(next)).isError).toBe(true);
+  expect(db.prepare('SELECT count(*) AS n FROM project_invite_links').get()?.n).toBe(1);
+});
 
 it('allows only the owner to issue and revoke project invitations and never lists bearer tokens', async () => {
   const links = path() + '/invite-links';

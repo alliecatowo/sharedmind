@@ -22,6 +22,40 @@ a,.flat{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 article{padding:13px 0;border-bottom:1px solid var(--line)}article p,blockquote{white-space:pre-wrap;unicode-bidi:plaintext}article .byline{font-size:.8rem;color:var(--sub);margin-bottom:3px}article button,article a{font-size:.82rem;margin-top:4px}
 label{display:block;font-size:.9rem}input,textarea,select{max-width:100%;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:7px 9px}input,textarea{width:100%}textarea{resize:vertical}#searchForm,#compose,#createProject,#approval{margin:12px 0;padding:12px;background:var(--wash);border-radius:6px}
 #compose select{margin:4px 0 9px}#compose textarea{margin-top:4px}blockquote{margin:9px 0;padding:6px 10px;border-inline-start:3px solid var(--accent)}
+#invitePanel{
+  --invite-surface:#fffefa;--invite-control:#fff;--invite-control-line:#889489;
+  display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:1rem;align-items:center;
+  grid-template-areas:"head head" "intro intro" "fields fields" "access access" "notice notice" "action manage";
+  width:100%;max-width:44rem;margin:16px 0;padding:clamp(16px,3.5vw,26px);
+  border:1px solid var(--line);border-radius:12px;background:var(--invite-surface);color-scheme:light
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #invitePanel{--invite-surface:#202623;--invite-control:#191e1b;--invite-control-line:#748078;color-scheme:dark}}
+:root[data-theme=dark] #invitePanel{--invite-surface:#202623;--invite-control:#191e1b;--invite-control-line:#748078;color-scheme:dark}
+#invitePanel .invite-head{grid-area:head;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+#inviteHeading{margin:0;font:600 clamp(1.2rem,3vw,1.45rem)/1.3 system-ui,sans-serif;letter-spacing:-.028em;text-wrap:balance}
+#closeInvite{flex:0 0 auto;display:grid;place-items:center;width:36px;height:36px;margin:-5px -6px 0 0;padding:0;border:0;background:transparent;color:var(--sub)}
+#closeInvite:hover{color:var(--ink);background:var(--wash)}
+#invitePanel .invite-intro{grid-area:intro;max-width:63ch;margin-top:4px;color:var(--sub);font-size:.94rem}
+#inviteOptions,#inviteResult{display:contents}
+#invitePanel .invite-fields{grid-area:fields;display:grid;grid-template-columns:1.28fr 1fr;gap:14px;margin-top:20px}
+#invitePanel label{display:block;font-size:.88rem;font-weight:600;line-height:1.4}
+#invitePanel .invite-select{display:block;position:relative;margin-top:6px}
+#invitePanel .invite-select::after{content:"";position:absolute;top:calc(50% - 5px);right:15px;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
+#invitePanel select,#inviteUrl{display:block;width:100%;min-width:0;min-height:42px;border:1px solid var(--invite-control-line);border-radius:7px;background:var(--invite-control);color:var(--ink)}
+#invitePanel select{appearance:none;padding:8px 34px 8px 11px;font-size:1rem;font-weight:400;cursor:pointer}
+#invitePanel select:disabled{cursor:default}
+#inviteEffect,#inviteExpires{grid-area:access;margin:8px 0 0;color:var(--sub);font-size:.87rem;line-height:1.5}
+#invitePanel .invite-link-field{grid-area:fields;min-width:0;margin-top:20px}
+#inviteUrl{margin-top:6px;padding:8px 11px;font:400 .86rem/1.5 ui-monospace,monospace}
+#inviteNotice{grid-area:notice;margin:12px 0 0;color:var(--ink);font-size:.9rem}
+#inviteNotice:empty{display:none}
+#generateInvite,#copyInvite{grid-area:action;justify-self:start;min-height:42px;margin-top:20px;padding:8px 16px;border-radius:7px;font-size:.92rem;font-weight:600}
+#manageInvites{grid-area:manage;justify-self:end;display:inline-flex;align-items:center;gap:4px;min-height:42px;margin-top:20px;color:var(--sub);font-size:.86rem;text-decoration:underline;text-decoration-color:var(--invite-control-line);text-underline-offset:3px}
+#manageInvites:hover{color:var(--ink);text-decoration-color:currentColor}
+#invitePanel :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:360px){#invitePanel .invite-fields{grid-template-columns:1fr 1fr;gap:10px}#invitePanel{column-gap:8px}#generateInvite,#copyInvite{padding-inline:11px}}
+@media(max-width:280px){#invitePanel .invite-fields{grid-template-columns:1fr}#invitePanel{grid-template-areas:"head head" "intro intro" "fields fields" "access access" "notice notice" "action action" "manage manage"}#manageInvites{justify-self:start;margin-top:2px}}
+@media(forced-colors:active){#invitePanel select{appearance:auto}#invitePanel .invite-select::after{display:none}}
 #status{margin-top:10px}.empty{padding:12px 0;color:var(--sub)}.list-heading{margin-top:16px}.search-row input{flex:1;min-width:9rem}.search-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 </style></head><body><main>
 <nav class="top" aria-label="Project navigation"><button class="flat" id="back" type="button" hidden>All projects</button><a id="website" target="_blank" rel="noopener noreferrer">Open on SharedMind</a></nav>
@@ -32,6 +66,29 @@ label{display:block;font-size:.9rem}input,textarea,select{max-width:100%;backgro
 <p class="meta">Only you and your connected assistants can read it until you invite someone or issue a reader key.</p>
 <div class="group"><button class="primary" type="button" id="create">Create project</button><button type="button" id="cancelCreate">Cancel</button></div></section>
 <button type="button" id="moreProjects" hidden>More projects</button></section>
+<div class="group" id="inviteActions" hidden><button id="invite" type="button" aria-expanded="false" aria-controls="invitePanel" hidden>Invite teammate</button><a id="inviteFallback" target="_blank" rel="noopener noreferrer" hidden>Invite a teammate on SharedMind</a></div>
+<section id="invitePanel" aria-labelledby="inviteHeading" hidden>
+<header class="invite-head">
+<h2 id="inviteHeading" tabindex="-1">Invite a teammate</h2>
+<button id="closeInvite" type="button" aria-label="Close invitation" title="Close invitation"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m5 5 10 10m0-10L5 15"/></svg></button>
+</header>
+<p class="invite-intro">The first person to accept this link joins the project. Your personal connections and private memories stay separate.</p>
+<div id="inviteOptions">
+<div class="invite-fields">
+<label for="inviteRole">Project role<span class="invite-select"><select id="inviteRole" aria-describedby="inviteEffect"><option value="viewer">Viewer</option><option value="editor">Editor</option></select></span></label>
+<label for="inviteDays">Link expires in<span class="invite-select"><select id="inviteDays"><option value="1">1 day</option><option value="7">7 days</option></select></span></label>
+</div>
+<p id="inviteEffect" class="meta"></p>
+<button class="primary" id="generateInvite" type="button">Create viewer link</button>
+</div>
+<div id="inviteResult" hidden>
+<div class="invite-link-field"><label for="inviteUrl">Private invitation link</label><input id="inviteUrl" type="text" readonly autocomplete="off" spellcheck="false" dir="ltr"></div>
+<span id="inviteExpires" class="meta"></span>
+<button class="primary" id="copyInvite" type="button">Copy link</button>
+</div>
+<p id="inviteNotice" aria-live="polite"></p>
+<a id="manageInvites" target="_blank" rel="noopener noreferrer" aria-label="Manage links on SharedMind">Manage links<svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12 12 4M5 4h7v7"/></svg></a>
+</section>
 <section id="workspace" aria-label="Project workspace" hidden>
 <div class="controls" role="group" aria-label="Project entries" id="filters">
 <button type="button" data-kind="all" aria-pressed="true">All entries</button><button type="button" data-kind="brief" aria-pressed="false">Brief</button>

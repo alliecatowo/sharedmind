@@ -111,8 +111,8 @@ async function summary(env: BrokerEnv, row: ProjectRow) {
     updatedAt: date(row.updated_at), role: row.role, owner: owner(row) };
 }
 
-export async function listProjects(env: BrokerEnv, user: string, access: Access) {
-  const scope = projectScope(env, user, access);
+export async function listProjects(env: BrokerEnv, user: string, access: Access, onlyProjectId?: string) {
+  const scope = projectScope(env, user, access, onlyProjectId);
   const { results } = await scope.query(summaries('available')).all<ProjectRow>();
   const decoded = await Promise.all(results.map(async row => ({ row, project: await summary(env, row) })));
   const live = await scope.query('SELECT id,revision,role,member_id,state FROM available').all<ProjectRow>();

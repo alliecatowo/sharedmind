@@ -42,7 +42,7 @@ async function seed(page: Page, authenticated: boolean, projectRole = "editor") 
     }
     if (p === "/api/profile")
       return route.fulfill({
-        json: { profile: profileReady ? { agentId: "alex", handle: "alex", displayName: "Alex" } : null },
+        json: { profile: profileReady ? { userId: "u", agentId: "alex", handle: "alex", displayName: "Alex" } : null },
       });
     if (p === "/api/auth/config") return route.fulfill({ json: { turnstileSiteKey: null } });
     if (p === "/api/auth/chatgpt/status") return route.fulfill({ json: { available: true } });
@@ -55,7 +55,7 @@ async function seed(page: Page, authenticated: boolean, projectRole = "editor") 
     }
     if (p.startsWith("/api/project-invitations/")) {
       expect(m).toBe("POST");
-      expect(req.postDataJSON()).toEqual({ token });
+      expect(req.postDataJSON()).toEqual(p.endsWith("/accept") ? { token, expectedUserId: "u" } : {token});
       if (!active) return route.fulfill({ status: 404, json: { error: "Invitation unavailable." } });
       if (p.endsWith("/preview"))
         return route.fulfill({
@@ -159,6 +159,7 @@ test("signed-out invitation survives a provider roundtrip and joins only after e
   await page.goto("/projects/");
   await expect(page.getByRole("heading", { name: project.title })).toBeVisible();
   await expect(page.getByText(/Maya Hall.*invited you as an editor/)).toBeVisible();
+  await expect(page.getByText("You’re joining as Alex (@alex).")).toBeVisible();
   await expect(page.getByText(/You can read, export, add, and edit entries/)).toBeVisible();
   await expect(page.getByText(/Single-use link · Expires/)).toBeVisible();
   expect(state.accepted()).toBe(0);
@@ -170,6 +171,35 @@ test("signed-out invitation survives a provider roundtrip and joins only after e
   expect(await storedSecrets(page)).not.toContain(token);
   expect(state.paths.some((p) => p.includes("connections"))).toBe(false);
   expect(state.seen.some((value) => value.includes(token))).toBe(false);
+});
+
+test("a bearer invitation asks again after the account changes, even when display names match", async ({page}) => {
+  await seed(page, true);
+  let actor = {id:"u", handle:"alex"};
+  const attempts: string[] = [];
+  await page.route("**/api/auth/session", route => route.fulfill({json:{user:{id:actor.id,username:actor.handle}}}));
+  await page.route("**/api/profile", route => route.fulfill({json:{profile:{userId:actor.id,agentId:actor.id,handle:actor.handle,displayName:"Alex"}}}));
+  await page.route("**/api/project-invitations/accept", route => {
+    const body = route.request().postDataJSON();
+    attempts.push(body.expectedUserId);
+    if (body.expectedUserId !== actor.id) return route.fulfill({status:409,json:{error:"Review your invitation again."}});
+    return route.fulfill({json:{projectId:project.id}});
+  });
+  await page.goto(start);
+  const accept = page.getByRole("button",{name:"Accept invitation"});
+  await expect(page.getByText("You’re joining as Alex (@alex).")).toBeVisible();
+  actor = {id:"u2",handle:"alex-studio"};
+  await accept.click();
+  await expect(page.getByText(/Your account or invitation changed/)).toBeVisible();
+  await expect(accept).toHaveCount(0);
+  await expect(page.getByText("You’re joining as Alex (@alex).")).toHaveCount(0);
+  await page.getByRole("button",{name:"Retry preview"}).click();
+  await expect(page.getByText("You’re joining as Alex (@alex-studio).")).toBeVisible();
+  await expect(accept).toBeVisible();
+  expect(attempts).toEqual(["u"]);
+  await accept.click();
+  await expect(page).toHaveURL(/\/projects\/\?id=tide$/);
+  expect(attempts).toEqual(["u", "u2"]);
 });
 
 test("an expired or revoked link is forgotten and a cancelled review leaves no membership", async ({
@@ -324,7 +354,7 @@ for (const result of ["accepted", "unavailable", "left page"] as const) {
       release = resolve;
     });
     await page.route("**/api/project-invitations/accept", async (route) => {
-      expect(route.request().postDataJSON()).toEqual({ token });
+      expect(route.request().postDataJSON()).toEqual({ token, expectedUserId: "u" });
       await delay;
       await route.fulfill(
         result === "unavailable"

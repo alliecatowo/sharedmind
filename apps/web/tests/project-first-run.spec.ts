@@ -86,5 +86,7 @@ test("the install guide directs Codex project readers to the project key before 
   await expect(page).toHaveURL(/#projects$/);
   const section = page.locator("section#projects");
   await expect(section).toContainText("create a read-only key");
-  await expect(section).toContainText("pending invitation appears under Invitations in Projects");
+  const existingConnection = section.locator("p").filter({ hasText: "Invite a connection" });
+  await expect(existingConnection).toContainText("Invitations in Projects");
+  await expect(section.getByRole("link", { name: "connect your own SharedMind account" })).toHaveAttribute("href", "#chatgpt");
 });
