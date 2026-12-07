@@ -2,7 +2,9 @@
 
 **Keep a project decision current across people and assistants.** Publish the sentence a teammate needs from a private note. When someone revises it, a fresh assistant can quote the new wording, identify who wrote and edited it, and link to the source.
 
-In a live staging trial, two fictional contributors changed a print delivery address. Fresh Codex sessions found each version. Apple’s on-device model independently selected the revised passage and declined a question about an unpublished detail. Revoking each reader key stopped its next request. [48-second handoff film](https://sharedmind-staging.alliecatowo.workers.dev/review/walkthrough/#project-handoff) · [Trial evidence and reproduction](docs/VERIFICATION.md#project-handoff-release-08)
+A teammate can change a shared decision and your ChatGPT Work task can tell you what changed while your chat is idle. In a staging rehearsal, it reported the exact new wording and editor and linked to the revised source. [Native project event test](docs/VERIFICATION.md#following-a-project-in-release-09)
+
+In a separate live staging trial, two fictional contributors changed a print delivery address. Fresh Codex sessions found each version. Apple’s on-device model independently selected the revised passage and declined a question about an unpublished detail. Revoking each reader key stopped its next request. [48-second handoff film](https://sharedmind-staging.alliecatowo.workers.dev/review/walkthrough/#project-handoff) · [Trial evidence and reproduction](docs/VERIFICATION.md#project-handoff-release-08)
 
 [Product and demo playbook](docs/PROJECT-PLAYBOOK.md) · [ChatGPT and Dot capabilities](docs/PLUGIN-CAPABILITIES.md) · [Open SharedMind](https://sharedmind.alliecatowo.workers.dev/) · [Try staging](https://sharedmind-staging.alliecatowo.workers.dev/) · [Two-account test](docs/TWO_ACCOUNT_TESTING.md) · [Verification](docs/VERIFICATION.md)
 
@@ -29,7 +31,8 @@ Open a new session after installing. Run `codex plugin marketplace upgrade share
 
 - Ask “Open my SharedMind workspace.” Pick a project, look up a decision, and open the cited entry. Projects support Markdown headings, tables and checklists. A reviewed update appears by revision with its author.
 - Ask a Dot “Check my SharedMind work brief.” To return to earlier work, give it the project and the revision from your previous handoff. It can identify edits and withdrawals and open the current source.
-- In the 0.8 connector, ask “Which project readers have fetched the latest revision?” The owner sees all active project keys. Other members see the keys they issued. The receipt records the tool’s fetch time and revision. To confirm whether someone acted on the change, ask them.
+- To follow one project in a cloud Work chat, open its workspace and choose **Follow changes**. Review the prepared request and confirm the exact project. The website shows whether SharedMind received the subscription. You can also ask for changes since a revision in an ordinary chat. [Project setup guide](https://sharedmind.alliecatowo.workers.dev/install/#project-changes)
+- Ask “Which project readers have fetched the latest revision?” The owner sees all active project keys. Other members see the keys they issued. The receipt records the tool’s fetch time and revision. To confirm whether someone acted on the change, ask them.
 - Ask to draft a message to a connection. Review the recipient and wording on the card. To answer personally, ask to write your own reply to an incoming message.
 - Name a topic for a connection, then ask to review your permissions for it. Each person chooses their own disclosure rules. Unattended replies require both people to opt in and use only the shared thread.
 - Ask to create a memory bank and use it for future saves. File earlier notes individually. Pin a note to your bulletin board to make it easier for its existing readers to find.
