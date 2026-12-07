@@ -327,7 +327,13 @@ function ProjectCanvas({ id }: { id: string }) {
     if (!citedId || (!navigated && document.activeElement !== document.body)) return;
     focusProjectSource(citedEntryAvailable ? document.getElementById("entry-" + citedId) : unavailableNotice.current);
   }, [citedId, citedEntryAvailable]);
-  const close = () => setPanel(null);
+  const close = () => {
+    setPanel(null);
+    if (window.location.hash === "#activity") {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      window.dispatchEvent(new Event("hashchange"));
+    }
+  };
   function openEntry(entryId: string) {
     close();
     const next = "#entry-" + encodeURIComponent(entryId);
@@ -563,7 +569,9 @@ function ProjectCanvas({ id }: { id: string }) {
           )}
         </aside>
       </div>
-      {panel?.kind === "activity" && <ProjectActivity id={id} revision={project.revision} close={close} openEntry={openEntry} />}
+      {(panel?.kind === "activity" || (!panel && fragment === "#activity")) && (
+        <ProjectActivity key={project.role} id={id} revision={project.revision} close={close} openEntry={openEntry} />
+      )}
       {panel?.kind === "entry" && writable && (
         <EntryEditor
           project={project}

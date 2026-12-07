@@ -2,6 +2,8 @@
 
 **Keep a project decision current across people and assistants.** Publish the sentence a teammate needs from a private note. When someone revises it, a fresh assistant can quote the new wording, identify who wrote and edited it, and link to the source.
 
+In ordinary chat, ask **“What changed in this project since my last review?”** You get attributed changes, the current wording of surviving entries, and their sources. Say **“Save my place there”** to resume at that revision on the website or in a fresh chat. Each teammate keeps their own place.
+
 A teammate can change a shared decision and your ChatGPT Work task can tell you what changed while your chat is idle. In a staging rehearsal, it reported the exact new wording and editor and linked to the revised source. [Native project event test](docs/VERIFICATION.md#following-a-project-in-release-09)
 
 In a separate live staging trial, two fictional contributors changed a print delivery address. Fresh Codex sessions found each version. Apple’s on-device model independently selected the revised passage and declined a question about an unpublished detail. Revoking each reader key stopped its next request. [48-second handoff film](https://sharedmind-staging.alliecatowo.workers.dev/review/walkthrough/#project-handoff) · [Trial evidence and reproduction](docs/VERIFICATION.md#project-handoff-release-08)

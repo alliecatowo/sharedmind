@@ -406,11 +406,11 @@ const escapeHtml = (v: string) =>
   v.replace(/[<>&"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const scopeLabels: Record<string, string> = {
   "sharedmind:read":
-    "Read your profile, connections, permitted conversations and notes explicitly shared with this assistant",
+    "Read your profile, connections, permitted conversations, assistant-enabled notes, shared projects and private project review points",
   "sharedmind:write":
-    "Create invitations and exchange messages under your disclosure rules",
+    "Create invitations, exchange messages under your disclosure rules, and update notes, project contributions and your saved places",
   "sharedmind:events":
-    "Receive signed incoming-message and response notifications",
+    "Receive signed notifications for incoming requests, replies and changes to projects you follow",
   offline_access: "Keep your Work task connected while you are away",
 };
 export async function authorize(
@@ -455,7 +455,7 @@ export async function authorize(
       const h = escapeHtml;
       consent.headers.set("Content-Type", "text/html; charset=utf-8");
       consent.headers.set("Cache-Control", "no-store");
-      const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to SharedMind</title><style>body{color:#192925;background:#f5f6f1;font:17px/1.6 system-ui;margin:auto;padding:7vh 24px;max-width:520px}h1{line-height:1.13}button{padding:12px 20px;font:inherit;border:1px solid #54665e;border-radius:8px;background:white;margin:8px 8px 0 0;cursor:pointer}button:first-of-type{background:#143d31;color:white}li{margin:8px 0}</style><main><strong>SharedMind</strong><h1>Connect ${h(details.clientName)}?</h1><p>You’re signed in as <b>${h(session.username)}</b>. Continuing sends authorization to <b>${h(details.redirectHost)}</b>.</p><ul>${request.scope.map((s) => "<li>" + h(scopeLabels[s]) + "</li>").join("")}</ul><p>You can disconnect this account in Settings.</p><form method="post"><input type="hidden" name="handle" value="${h(consent.handle)}"><input type="hidden" name="subject" value="${h(session.id)}"><button name="decision" value="approve">Allow connection</button><button name="decision" value="deny">Decline</button></form></main></html>`;
+      const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to SharedMind</title><style>body{color:#192925;background:#f5f6f1;font:17px/1.6 system-ui;margin:auto;padding:7vh 24px;max-width:520px}h1{line-height:1.13}button{padding:12px 20px;font:inherit;border:1px solid #54665e;border-radius:8px;background:white;margin:8px 8px 0 0;cursor:pointer}button:first-of-type{background:#143d31;color:white}li{margin:8px 0}</style><main><strong>SharedMind</strong><h1>Connect ${h(details.clientName)}?</h1><p>You’re signed in as <b>${h(session.username)}</b>. Continuing sends authorization to <b>${h(details.redirectHost)}</b>.</p><ul>${request.scope.map((s) => "<li>" + h(scopeLabels[s]) + "</li>").join("")}</ul><p>A client that supports renewal can keep these permissions for up to 30 days. You can disconnect it sooner in <a href="/settings/">Settings</a>.</p><form method="post"><input type="hidden" name="handle" value="${h(consent.handle)}"><input type="hidden" name="subject" value="${h(session.id)}"><button name="decision" value="approve">Allow connection</button><button name="decision" value="deny">Decline</button></form></main></html>`;
       return new Response(html, { headers: consent.headers });
     }
     if (req.headers.get("Origin") !== c.env.ORIGIN)

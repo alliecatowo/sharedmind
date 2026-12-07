@@ -1,5 +1,6 @@
 import { getProjectSubscriptionStatus } from '../events/project-changes';
 import { activityInput, readProjectChanges } from './project-activity';
+import { markProjectReviewed, projectCatchupInput, projectReviewedInput, readProjectCatchup } from './project-review';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
 import { z } from 'zod';
@@ -40,6 +41,16 @@ projectRoutes.get('/projects/:id/handoff', async c => {
 projectRoutes.get('/projects/:id/changes', async c => {
   const { afterRevision } = parse(z.strictObject({ afterRevision: z.string().regex(/^(0|[1-9][0-9]*)$/).transform(Number) }).pipe(activityInput.pick({ afterRevision: true })), c.req.query());
   return c.json(await readProjectChanges(c.env, c.get('userId'), projectId(c), afterRevision, proof(c)));
+});
+projectRoutes.get('/projects/:id/catchup', async c => {
+  const query = z.strictObject({ cursor: projectCatchupInput.shape.cursor, throughRevision: pageNumber.optional() })
+    .pipe(projectCatchupInput.omit({ projectId: true }));
+  const { cursor, throughRevision } = parse(query, c.req.query());
+  return c.json(await readProjectCatchup(c.env, c.get('userId'), projectId(c), proof(c), cursor, throughRevision), 200, { 'Cache-Control': 'no-store' });
+});
+projectRoutes.post('/projects/:id/reviewed', async c => {
+  const { reviewToken, throughRevision } = parse(projectReviewedInput.omit({ projectId: true }), await c.req.json());
+  return c.json(await markProjectReviewed(c.env, c.get('userId'), projectId(c), proof(c), reviewToken, throughRevision), 200, { 'Cache-Control': 'no-store' });
 });
 projectRoutes.delete('/projects/:id', async c => c.json(await deleteProject(c.env, c.get('userId'), projectId(c),
   parse(deleteProjectInput, await c.req.json()).expectedRevision, proof(c))));

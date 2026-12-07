@@ -27,7 +27,7 @@ let enqueue: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const migration of ['0001_auth', '0002_broker', '0003_events', '0005_delivery_history', '0006_oauth_token_ledger', '0010_local_reply', '0014_outgoing_messages','0016_unattended_channels', '0018_message_topics', '0031_personal_invitation_review']) {
+  for (const migration of ['0001_auth', '0002_broker', '0003_events', '0005_delivery_history', '0006_oauth_token_ledger', '0007_oauth_grant_state', '0010_local_reply', '0014_outgoing_messages','0016_unattended_channels', '0018_message_topics', '0031_personal_invitation_review']) {
     db.exec(readFileSync(new URL(`../../migrations/${migration}.sql`, import.meta.url), 'utf8'));
   }
   enqueue = vi.fn(async () => {});
