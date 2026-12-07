@@ -19,7 +19,7 @@ test("the public field notebook shows a real sample and a working private guest 
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "A shared project your next assistant can pick up.",
+    "A shared project your ChatGPT can follow.",
   );
   await expect(
     page.getByRole("link", {

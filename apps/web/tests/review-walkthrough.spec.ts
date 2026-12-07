@@ -25,6 +25,13 @@ test("reviewer can play a captioned walkthrough with honest host provenance and 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "The project workspace",
   );
+  const nativeProject = page.getByRole("region", { name: "The update arrived in an idle chat." });
+  await expect(nativeProject).toContainText("Native ChatGPT Work · Staging");
+  await expect(nativeProject).toContainText("one signed callback acknowledgment");
+  await expect(nativeProject).toContainText("Without another prompt");
+  await expect(nativeProject.getByRole("link", { name: "Read the verification record" })).toHaveAttribute(
+    "href", "https://github.com/alliecatowo/sharedmind/blob/main/docs/VERIFICATION.md#following-a-project-in-release-09",
+  );
   const project = page.getByRole("region", { name: "Project workspace walkthrough" });
   await expect(project).toContainText("sandboxed Chromium test host");
   await expect(project.getByRole("img")).toHaveCount(3);

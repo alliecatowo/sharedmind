@@ -7,10 +7,10 @@ import { decrypt, postWebhook, type CallbackResult } from './webhook';
 export type EventQueueMessage = { eventId: string };
 type QueueEnv = Pick<Env,'DB'|'QUEUE'>;
 
-const maxAttempts = 5;
+export const maxAttempts = 5;
 const leaseSeconds = 45;
 const retryAfter = [15, 60, 180, 360];
-const maxDeliveryAgeSeconds = 900;
+export const maxDeliveryAgeSeconds = 900;
 const enqueueReservationSeconds = 90;
 const epoch = () => Math.floor(Date.now() / 1000);
 

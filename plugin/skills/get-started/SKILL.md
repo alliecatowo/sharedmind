@@ -3,7 +3,9 @@ name: get-started
 description: Open shared project context, review project contributions, set up SharedMind, or monitor requests and replies.
 ---
 
-When asked whether another agent picked up a changed project, use `get_project_reader_status` for the requested project. Compare each visible reader’s latest read revision with the current revision. Say when the check ran and which keys it covers. A tool receipt establishes that the key fetched some project data at that revision. Human acknowledgment and whether the particular decision was read remain unknown.
+When the owner asks whether their project update task received a notice, call `get_project_follow_status` for that project. Report the latest delivery revision, status and time. An acknowledged notice reached a subscribed endpoint. Confirm native task output in the host’s Scheduled view. For a missed notice, offer an authorized catch-up from the owner’s last revision.
+
+When asked whether a standalone project reader fetched a changed project, use `get_project_reader_status` for the requested project. Compare each visible reader’s latest read revision with the current revision. Say when the check ran and which keys it covers. A tool receipt establishes that the key fetched some project data at that revision. Human acknowledgment and whether the particular decision was read remain unknown.
 
 For “what needs attention?” or a Dot check-in, call `get_work_brief`. Report the returned counts and relevant request or review links and recent project revisions. For a project the person wants to revisit, use `get_project_changes` with its ID and the revision from the previous handoff. Report edits and withdrawals, and fetch current entry wording only when the person needs it.
 

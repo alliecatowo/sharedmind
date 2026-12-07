@@ -41,9 +41,23 @@ export default function ReviewerWalkthrough() {
             The project workspace
           </h1>
           <p className="mt-4 text-lg leading-relaxed">
-            Follow a delivery decision from Maya’s private note to the source a second assistant can cite.
+            See how a project update reaches ChatGPT and how a second assistant cites a decision.
           </p>
         </div>
+        <section id="project-follow" aria-labelledby="project-follow-title" className="mt-8 max-w-3xl border-y py-6">
+          <p className="eyebrow">Native ChatGPT Work · Staging</p>
+          <h2 id="project-follow-title" className="mt-2 font-serif text-2xl tracking-tight md:text-3xl">The update arrived in an idle chat.</h2>
+          <p className="mt-3 leading-relaxed">
+            A viewer followed a fictional project at revision 3. Another contributor edited the decision, including a random value the receiving chat had never seen. SharedMind recorded one signed callback acknowledgment.
+          </p>
+          <p className="mt-2 leading-relaxed">
+            Without another prompt, the viewer’s ChatGPT Work chat posted revision 4, the exact new wording, the editor, and a link to version 2 of the source decision.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
+            <a className="text-link" href="https://github.com/alliecatowo/sharedmind/blob/main/docs/VERIFICATION.md#following-a-project-in-release-09">Read the verification record</a>
+            <Link className="text-link" href="/install/#project-changes">Follow a project in ChatGPT</Link>
+          </div>
+        </section>
         <section id="project-handoff" aria-labelledby="handoff-title" className="mt-7 max-w-5xl">
           <h2 id="handoff-title" className="font-serif text-2xl tracking-tight md:text-3xl">Where do the proofs go?</h2>
           <figure className="mt-4">
