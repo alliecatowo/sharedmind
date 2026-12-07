@@ -1,5 +1,11 @@
 # SharedMind verification
 
+## Private delivery receipts in release 0.9.1
+
+Two disposable staging accounts edited a shared decision. The subscribed owner saw the same revision 5, delivery state and timestamps through the project website and the account MCP tool. The independent receiver acknowledged exactly one signed callback on its first attempt, observed after 5.5 seconds. The editor could read the project but could not see the owner’s receipt. Unsubscribing cleared the receipt, and removing the editor blocked a fresh status read. Both accounts, grants and fixture data were removed. [Repeat the check](../scripts/test-project-events-staging.py)
+
+The website reports pending, acknowledged or missed for the latest eligible revision in the previous 24 hours. The desktop and mobile tests cover all three states, including a notice disappearing when access changes. The sandboxed ChatGPT workspace calls the same read-only tool when someone selects **Check delivery**. Whether ChatGPT ran the task is visible in its host history. [How to check delivery](EVENTS.md#check-your-project-delivery)
+
 ## Following a project in release 0.9
 
 December 6, 2026, Pacific. In a signed-in Safari ChatGPT Work chat, a viewer followed one synthetic staging project at revision 3. The first chat could not register the event while the plugin was refreshing. We waited for `project.changed` and its required project ID to appear under Events and opened a fresh cloud Work chat. SharedMind recorded exactly one subscription for that project.

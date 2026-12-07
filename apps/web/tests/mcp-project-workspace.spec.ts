@@ -136,6 +136,27 @@ test('following a project drafts a scoped task request without changing subscrip
   expect(messages[0]!.text).not.toContain(entry.text);
 });
 
+test('a viewer can inspect their own project notice without starting a task', async ({ page }) => {
+  const data = { view: 'project', writeScope: false, project: { ...project, role: 'viewer' }, url };
+  const calls: Call[] = [];
+  let access = true;
+  const { card, messages } = await hostWorkspace(page, data, params => {
+    calls.push(params);
+    if (!access) return { isError: true };
+    return { structuredContent: { projectId, active: true, checkedAt: '2026-12-06T04:00:00Z',
+      latestDelivery: { state: 'acknowledged', revision: 3, occurredAt: '2026-12-06T03:59:00Z', acknowledgedAt: '2026-12-06T03:59:04Z' } } };
+  });
+  await card.getByRole('button', { name: 'Check delivery' }).click();
+  await expect(card.getByRole('status')).toContainText('Revision 3 reached a subscribed endpoint');
+  expect(calls).toEqual([{ name: 'get_project_follow_status', arguments: { projectId } }]);
+  expect(messages).toHaveLength(0);
+  access = false;
+  await card.getByRole('button', { name: 'Check delivery' }).click();
+  await expect(card.getByRole('status')).toContainText('unavailable');
+  await expect(card.getByText(entry.text)).toHaveCount(0);
+  await expect(card.getByText(/Revision 3 reached/)).toHaveCount(0);
+});
+
 test('a host without server tool calls renders attributed entries and a website fallback', async ({ page }) => {
   const data = { view: 'project', writeScope: false, project: { ...project, role: 'viewer' }, url };
   const { card } = await hostWorkspace(page, data, () => { throw new Error('unexpected tool call'); }, false);

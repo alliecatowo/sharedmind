@@ -52,6 +52,10 @@ Transient failures retry after approximately 15 seconds, one minute, three minut
 
 D1 tracks enqueue, attempt, terminal result, and acknowledgment independently. A 2xx callback only records webhook receipt. The recipient calling a read tool and then submitting a response are separate broker actions. Staging diagnostics at `/api/event-diagnostics` show only the authenticated recipient’s history, including whether a subscription was verified and when a response was stored. The surface returns delivery metadata.
 
+## Check your project delivery
+
+Ask “Did my project update arrive?” with the project selected or use **Check delivery** inside the ChatGPT project workspace. The same private receipt appears under **Follow changes in ChatGPT** on the website. An active subscription can show the most recent eligible revision from the past 24 hours, its occurrence time, and the time a subscribed endpoint first acknowledged that revision. A pending notice may still arrive. If delivery ended without an acknowledgment, ask for changes from the revision you last processed. The host’s task history shows whether a task actually ran. Each account sees its own active subscriptions and receipts under its current project access.
+
 ## Verification
 
 Run `pnpm --filter @sharedmind/api exec vitest run src/events/events.test.ts` and `pnpm --filter @sharedmind/transport test`. The suites cover the migration-backed outbox lifecycle, signed challenge and rotation, cross-account isolation, refresh, expiry, idempotent unsubscribe, revocation, transient and terminal failures, private DNS rejection, address pinning, redirect handling, and gateway authentication.

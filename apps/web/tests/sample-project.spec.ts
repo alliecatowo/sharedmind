@@ -1,6 +1,30 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
+test("a visitor can find the native evidence, the studio pilot and the two-person setup", async ({ page }) => {
+  await page.goto("/");
+  const hero = page.getByRole("main");
+  await expect(hero.getByRole("link", { name: "Follow a project in ChatGPT" })).toHaveAttribute("href", "/install/#project-changes");
+  await hero.getByRole("link", { name: "See the ChatGPT test" }).click();
+  await expect(page).toHaveURL(/\/review\/walkthrough\/#project-follow$/);
+  await expect(page.getByRole("heading", { name: "The update arrived in an idle chat." })).toBeInViewport();
+  await page.goBack();
+  await hero.getByRole("link", { name: "Try it with your studio" }).click();
+  await expect(page.getByRole("heading", { name: "The studio pilot" })).toBeVisible();
+  await expect(page.getByRole("main")).toContainText("The pilot is free");
+  await page.getByRole("link", { name: "Try a fictional project first" }).click();
+  await page.getByRole("navigation", { name: "Project setup" }).getByRole("link", { name: "Try it with a teammate" }).click();
+  const setup = page.getByRole("region", { name: "Try it with a teammate" });
+  await expect(setup.getByRole("heading")).toBeInViewport();
+  await expect(setup.getByRole("link", { name: "Create your own project" })).toHaveAttribute("href", "/projects/");
+  await setup.getByRole("link", { name: "Invite a collaborator" }).click();
+  await expect(page.locator("#projects")).toContainText("Invite by link");
+  await page.goBack();
+  await setup.getByRole("link", { name: "Follow a project in ChatGPT" }).click();
+  await expect(page).toHaveURL(/\/install\/#project-changes$/);
+  await expect(page.locator("#project-changes")).toContainText("second contributor");
+});
+
 test("a visitor can change a fictional project and carry the updated handoff into another chat", async ({
   page,
   context,

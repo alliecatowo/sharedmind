@@ -126,6 +126,8 @@ function present(data, url) {
   show("find", canCall());
   show("refresh", canCall());
   show("follow", canDraftMessage());
+  show("delivery", canCall());
+  el("delivery").disabled = false;
   drawEntries();
   message("");
 }
@@ -201,6 +203,30 @@ function messageChat(prompt, draft) {
   if (!bridge) return window.openai.sendFollowUpMessage({ prompt });
   const options = draft ? { _meta: { "openai/message": { target: "active", send: false } } } : {};
   return request("ui/message", { role: "user", content: [{ type: "text", text: prompt }], ...options });
+}
+async function checkFollowStatus(event) {
+  if (!event.isTrusted || !project || !canCall()) return;
+  const current = generation;
+  const id = project.projectId;
+  el("delivery").disabled = true;
+  message("Checking your project delivery…");
+  try {
+    const status = await read("get_project_follow_status", { projectId: id });
+    if (current !== generation || ended) return;
+    if (status.projectId !== id) { unavailable(); return; }
+    const notice = status.latestDelivery;
+    if (!status.active) { message("You have no active subscription for this project."); return; }
+    if (!notice) { message("Your subscription is active. No notice in the past 24 hours."); return; }
+    if (notice.state === "acknowledged") {
+      message("Revision " + notice.revision + " reached a subscribed endpoint at " +
+        new Date(notice.acknowledgedAt).toLocaleString() + ". Check Scheduled in ChatGPT for the task’s reply.");
+    } else if (notice.state === "pending") {
+      message("Delivery is pending for revision " + notice.revision + ". Check again for its receipt.");
+    } else {
+      message("Delivery ended without acknowledgment for revision " + notice.revision + ". Open the current handoff or ask what changed.");
+    }
+  } catch { if (current === generation && !ended) unavailable(); }
+  finally { if (current === generation && !ended) el("delivery").disabled = false; }
 }
 async function followProject(event) {
   if (!event.isTrusted || !project || !canDraftMessage()) return;
@@ -449,6 +475,7 @@ function bindComposer() {
 function onTeardown() { ended = true; reset(); message(""); }
 function start() {
   el("follow").onclick = followProject;
+  el("delivery").onclick = checkFollowStatus;
   if (!el("website").href) el("website").href = site + "/projects/";
   setTimeout(() => { if (!ended && rootSignature === null) message("Open Projects on SharedMind to continue."); }, 3500);
   document.addEventListener("click", async event => {

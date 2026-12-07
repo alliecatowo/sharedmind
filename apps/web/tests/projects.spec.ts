@@ -461,6 +461,7 @@ test("following a project copies its exact filter and reports only confirmed sub
   await panel.getByRole("button", { name: "Refresh subscription status" }).click();
   await expect(panel).toContainText("Your project-change subscription is active.");
   await expect(panel.locator("time")).toHaveAttribute("datetime", "2026-12-07T06:40:00Z");
+  await expect(panel).not.toContainText("No notice recorded");
   available = false;
   await panel.getByRole("button", { name: "Refresh subscription status" }).click();
   await expect(panel).toContainText("Couldn’t check your subscription");
@@ -468,6 +469,91 @@ test("following a project copies its exact filter and reports only confirmed sub
   await panel.getByRole("button", { name: "Open the current handoff" }).click();
   await expect(page.getByRole("dialog")).toContainText("Harbor field study");
   expect(writes).toEqual([]);
+});
+
+test("project notice receipts distinguish delivery from a task run and clear on access loss", async ({ page }) => {
+  test.skip(installTarget === "development", "Cloud project notices require a hosted target.");
+  await fixture(page, "editor");
+  const changed = "2026-12-07T06:38:00Z";
+  const acknowledged = "2026-12-07T06:39:00Z";
+  let state: "pending" | "acknowledged" | "missed" | null = null;
+  let forbidden = false;
+  await page.route("**/api/projects/harbor/change-subscription", route => {
+    expect(route.request().method()).toBe("GET");
+    if (forbidden) return route.fulfill({ status: 403, json: { error: "Access ended." } });
+    return route.fulfill({ json: {
+      active: true,
+      checkedAt: "2026-12-07T06:40:00Z",
+      latestDelivery: state && {
+        revision: state === "missed" ? 5 : 4,
+        state, occurredAt: changed, acknowledgedAt: state === "acknowledged" ? acknowledged : null,
+      },
+    } });
+  });
+
+  await page.goto("/projects/?id=harbor");
+  await page.getByText("Follow changes in ChatGPT", { exact: true }).click();
+  const refresh = page.getByRole("button", { name: "Refresh subscription status" });
+  await expect(page.getByText("No notice recorded for your subscription in the past 24 hours.")).toBeVisible();
+  state = "pending";
+  await refresh.click();
+  await expect(page.getByText("Revision 4 · Pending")).toBeVisible();
+  await expect(page.locator(`time[datetime="${changed}"]`)).toBeVisible();
+  await expect(page.getByText("Receipt recorded", { exact: false })).toHaveCount(0);
+  state = "acknowledged";
+  await refresh.click();
+  await expect(page.getByText("Revision 4 · Acknowledged")).toBeVisible();
+  await expect(page.getByText("At least one of your subscribed endpoints confirmed receipt.")).toBeVisible();
+  await expect(page.locator(`time[datetime="${acknowledged}"]`)).toBeVisible();
+  await expect(page.getByRole("link", { name: "ChatGPT Scheduled" })).toHaveAttribute("href", "https://chatgpt.com/scheduled");
+  const receiptPanel = page.locator("details", { has: refresh });
+  expect(await receiptPanel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  state = "missed";
+  await refresh.click();
+  await expect(page.getByText("Revision 5 · Missed")).toBeVisible();
+  await expect(page.getByText("Revision 4 · Acknowledged")).toHaveCount(0);
+  await expect(page.locator(`time[datetime="${acknowledged}"]`)).toHaveCount(0);
+  await page.getByRole("button", { name: "Open the current handoff" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Use waterproof paper");
+  await page.keyboard.press("Escape");
+  forbidden = true;
+  await refresh.click();
+  await expect(page.getByText("Couldn’t check your subscription.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Your latest project notice")).toHaveCount(0);
+  await expect(page.getByText("Revision 5 · Missed")).toHaveCount(0);
+});
+
+test("switching projects clears an earlier viewer receipt and reopening rechecks the subscription", async ({ page }) => {
+  test.skip(installTarget === "development", "Cloud project notices require a hosted target.");
+  await fixture(page, "editor");
+  const beacon = { id: "beacon", title: "Beacon survey", owner, role: "viewer", revision: 1, updatedAt: date };
+  await page.route("**/api/projects", route => route.fulfill({ json: { projects: [beacon], invitations: [] } }));
+  await page.route("**/api/projects/beacon", route => route.fulfill({ json: { project: beacon, members: [], entries: [] } }));
+  const receipt = { revision: 4, state: "acknowledged", occurredAt: date, acknowledgedAt: date };
+  await page.route("**/api/projects/harbor/change-subscription", route =>
+    route.fulfill({ json: { active: true, checkedAt: date, latestDelivery: receipt } }));
+  let beaconChecks = 0;
+  await page.route("**/api/projects/beacon/change-subscription", route => {
+    beaconChecks++;
+    return route.fulfill({ json: { active: false, checkedAt: date, latestDelivery: null } });
+  });
+
+  await page.goto("/projects/?id=harbor");
+  const follow = page.getByText("Follow changes in ChatGPT", { exact: true });
+  await follow.click();
+  await expect(page.getByText("Revision 4 · Acknowledged")).toBeVisible();
+  await page.getByRole("link", { name: "All projects" }).click();
+  await page.getByRole("link", { name: /Beacon survey/ }).click();
+  await expect(follow).toBeVisible();
+  await expect(page.getByText("Revision 4 · Acknowledged")).toHaveCount(0);
+  expect(beaconChecks).toBe(0);
+  await follow.click();
+  await expect(page.getByText("No active subscription for this project.")).toBeVisible();
+  await expect(page.getByText("Your latest project notice")).toHaveCount(0);
+  await follow.click();
+  await follow.click();
+  await expect(page.getByText("No active subscription for this project.")).toBeVisible();
+  expect(beaconChecks).toBe(2);
 });
 
 test("a project reader key is shown once and can be revoked from the workspace", async ({ page }) => {

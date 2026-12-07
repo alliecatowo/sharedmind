@@ -5,6 +5,7 @@ import { Webhook } from 'standardwebhooks';
 import { Hono } from 'hono';
 import { createBrokerRoutes } from '../broker';
 import { addProjectEntry } from '../broker/projects';
+import { getProjectSubscriptionStatus, projectSubscriptionStatusOutput } from './project-changes';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
 import { consumeEventQueue, disconnectEvents, enqueueEvent, getEventDiagnostics, getEventStatus, recoverEvents } from './delivery';
@@ -297,8 +298,8 @@ describe('project event subscriptions', () => {
     const alice = websiteSession('alice'), bob = websiteSession('bob'), casey = websiteSession('casey');
     await request('bob');
     const status = (user: string, sessionId: string, projectId = project) => websiteStatus(user,sessionId,projectId);
-    expect(await (await status('bob', bob.sessionId)).json()).toEqual({active:true, checkedAt:expect.any(String)});
-    expect(await (await status('alice', alice.sessionId)).json()).toEqual({active:false, checkedAt:expect.any(String)});
+    expect(await (await status('bob', bob.sessionId)).json()).toEqual({active:true, checkedAt:expect.any(String), latestDelivery:null});
+    expect(await (await status('alice', alice.sessionId)).json()).toEqual({active:false, checkedAt:expect.any(String), latestDelivery:null});
     expect(await (await status('alice', alice.sessionId, another)).json()).toMatchObject({active:false});
     expect((await status('casey', casey.sessionId)).status).toBe(404);
     expect((await status('bob', alice.sessionId)).status).toBe(404);
@@ -322,6 +323,106 @@ describe('project event subscriptions', () => {
       return true;
     });
     expect((await status('bob', bob.sessionId)).status).toBe(404);
+  });
+
+  it('combines only the caller’s currently followed endpoints on the newest revision', async () => {
+    join('bob-member');
+    db.prepare("INSERT INTO project_members(id,project_id,user_id,role,state) VALUES ('casey-member',?,'casey','viewer','active')").run(project);
+    const primary = await request('bob');
+    const otherEndpoint = await handleEventMethod('events/subscribe', {name:'project.changed',arguments:args,
+      delivery:{ ...delivery, url:'https://callbacks.example.org/secondary' }},env,principal('bob'));
+    if (!('id' in otherEndpoint)) throw new Error('Expected second subscription');
+    await request('casey');
+    const bobSession = websiteSession('bob'), caseySession = websiteSession('casey');
+    const status = (user: string, session: typeof bobSession) => getProjectSubscriptionStatus(env,user,project,session);
+    const eventFor = (subscription: string) => db.prepare(`SELECT id,created_at_ms FROM outbox_events
+      WHERE project_subscription_id=? ORDER BY project_revision DESC LIMIT 1`).get(subscription) as {id:string; created_at_ms:number};
+    const first = await publish('receipt-first-revision');
+    const firstEvent = eventFor(primary.id);
+    const occurredAt = new Date(firstEvent.created_at_ms).toISOString();
+    const expected = {revision:first.revision, occurredAt, acknowledgedAt:null};
+    expect((await status('bob',bobSession)).latestDelivery).toEqual({...expected,state:'pending'});
+
+    deliveryStatus = 410;
+    await consume(firstEvent.id);
+    expect((await status('bob',bobSession)).latestDelivery).toEqual({...expected,state:'pending'});
+    deliveryStatus = 503;
+    const retriedEvent = eventFor(otherEndpoint.id);
+    await consume(retriedEvent.id);
+    expect((await status('bob',bobSession)).latestDelivery).toEqual({...expected,state:'pending'});
+    db.prepare('UPDATE event_deliveries SET due_at=unixepoch() WHERE event_id=?').run(retriedEvent.id);
+    deliveryStatus = 202;
+    await consume(retriedEvent.id);
+    const ack = await status('bob',bobSession);
+    expect(projectSubscriptionStatusOutput.parse(ack)).toEqual({
+      active:true, checkedAt:expect.any(String),
+      latestDelivery:{...expected, state:'acknowledged', acknowledgedAt:expect.any(String)},
+    });
+    expect((await status('casey',caseySession)).latestDelivery).toEqual({...expected,state:'pending'});
+    db.prepare('DELETE FROM event_subscriptions WHERE id=?').run(otherEndpoint.id);
+    expect((await status('bob',bobSession)).latestDelivery).toEqual({...expected,state:'missed'});
+
+    const next = await publish('receipt-next-revision');
+    expect((await status('bob',bobSession)).latestDelivery).toMatchObject({revision:next.revision,state:'pending',acknowledgedAt:null});
+    db.prepare("INSERT INTO project_members(id,project_id,user_id,role,state) VALUES ('other-member',?,'bob','viewer','active')").run(another);
+    await request('bob', {project_id:another});
+    expect((await getProjectSubscriptionStatus(env,'bob',another,bobSession)).latestDelivery).toBeNull();
+  });
+
+  it('classifies exhausted and aged deliveries before cleanup and only returns notices from the last 24 hours', async () => {
+    join('member'); await request('bob');
+    db.exec('UPDATE event_subscriptions SET active_since=(unixepoch()-172800)*1000');
+    const {revision} = await publish();
+    const event = eventRow();
+    const session = websiteSession('bob');
+    const receipt = async () => (await getProjectSubscriptionStatus(env,'bob',project,session)).latestDelivery;
+    deliveryStatus = 503;
+    await consume(event.id);
+    db.exec('UPDATE event_deliveries SET attempts=5,lease_until=unixepoch()+30');
+    expect(await receipt()).toMatchObject({revision,state:'pending'});
+    db.exec('UPDATE event_deliveries SET lease_until=0');
+    expect(await receipt()).toMatchObject({revision,state:'missed'});
+    db.exec('UPDATE event_deliveries SET attempts=1,due_at=unixepoch()+1800');
+    expect(await receipt()).toMatchObject({revision,state:'missed'});
+    db.exec('UPDATE event_deliveries SET due_at=unixepoch()');
+    db.exec('UPDATE outbox_events SET created_at=unixepoch()-901,created_at_ms=(unixepoch()-901)*1000');
+    expect(await receipt()).toMatchObject({revision,state:'missed'});
+    db.exec('UPDATE outbox_events SET created_at=unixepoch()-86401,created_at_ms=(unixepoch()-86401)*1000');
+    expect(await receipt()).toBeNull();
+  });
+
+  it('fences assistant tokens and replacement memberships across the provider check, including after an acknowledged callback', async () => {
+    join('member'); await request('bob');
+    const {revision} = await publish();
+    await consume(eventRow().id);
+    const current = principal('bob');
+    const status = () => getProjectSubscriptionStatus(env,'bob',project,{
+      channel:'assistant', oauth:{generation:current.grantId, tokenHash:current.tokenHash},
+    });
+    expect((await status()).latestDelivery).toMatchObject({revision,state:'acknowledged'});
+    liveGrant.mockImplementationOnce(async () => {
+      db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch() WHERE token_hash=?').run(current.tokenHash);
+      return true;
+    });
+    await expect(status()).rejects.toMatchObject({code:'not_found'});
+    const session = websiteSession('bob');
+    liveGrant.mockImplementationOnce(async () => {
+      db.exec("DELETE FROM project_members WHERE id='member'");
+      join('replacement');
+      db.prepare('UPDATE oauth_token_ledger SET revoked_at=NULL WHERE token_hash=?').run(current.tokenHash);
+      await request('bob');
+      await publish('new-membership-event');
+      return true;
+    });
+    expect(await getProjectSubscriptionStatus(env,'bob',project,session)).toMatchObject({active:false, latestDelivery:null});
+    expect((await status()).latestDelivery).toMatchObject({state:'pending'});
+    liveGrant.mockImplementationOnce(async () => {
+      db.exec("INSERT INTO oauth_grant_state VALUES ('state','bob','provider','bob-grant',NULL,'rev',unixepoch()+600)");
+      return true;
+    });
+    expect(await getProjectSubscriptionStatus(env,'bob',project,session)).toMatchObject({active:false,latestDelivery:null});
+    db.exec("UPDATE auth_session SET expires_at=unixepoch() WHERE id='bob-session'");
+    await expect(getProjectSubscriptionStatus(env,'bob',project,session)).rejects.toMatchObject({code:'not_found'});
   });
 
   it('keys each subscription to exactly one project and the current membership, preserving legacy IDs', async () => {

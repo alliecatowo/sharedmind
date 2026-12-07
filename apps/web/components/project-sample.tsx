@@ -150,8 +150,8 @@ export function ProjectSample() {
           <Link className="text-link" href="/install/#chatgpt">
             Set up SharedMind in ChatGPT
           </Link>
-          <Link className="text-link" href="/projects/">
-            Open your projects <ArrowUpRight size={14} />
+          <Link className="text-link" href="#sample-next">
+            Try it with a teammate <ArrowUpRight size={14} />
           </Link>
         </nav>
       </div>
@@ -159,8 +159,8 @@ export function ProjectSample() {
         <div>
           <h1>Tideway field guide</h1>
           <p>
-            Maya has set the walking route. Revise it before the field guide goes to print, then open
-            the handoff to see what another assistant can read.
+            Revise Maya’s walking route, then open the handoff to see what a project reader can access.
+            Your edits to this fictional project stay in this tab.
           </p>
         </div>
         <Image
@@ -253,7 +253,7 @@ export function ProjectSample() {
               <Plus />
               Add entry
             </Button>
-            <p>{entries.length >= 12 ? "This sample is full. Reset it to start a new project." : "This fictional workspace stays in this tab."}</p>
+            {entries.length >= 12 && <p>This sample is full. Reset it to start a new project.</p>}
           </form>
         </div>
       ) : (
@@ -303,16 +303,24 @@ export function ProjectSample() {
           </aside>
         </div>
       )}
-      <footer className="sample-end">
-        <Link className="text-link" href="/projects/">
-          Create your own project <ArrowUpRight size={14} />
-        </Link>
+      <section className="sample-end flex-wrap" aria-labelledby="sample-next">
+        <div>
+          <h2 id="sample-next" className="font-serif text-2xl">Try it with a teammate</h2>
+          <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
+            Invite a teammate as an editor, follow the project in ChatGPT Work, and have them revise one decision.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+            <Link className="text-link" href="/projects/">Create your own project <ArrowUpRight size={14} /></Link>
+            <Link className="text-link" href="/install/#projects">Invite a collaborator</Link>
+            <Link className="text-link" href="/install/#project-changes">Follow a project in ChatGPT</Link>
+          </div>
+        </div>
         {(project !== initialProject || !readerActive) && (
           <button className="text-link" onClick={resetSample}>
             Reset sample
           </button>
         )}
-      </footer>
+      </section>
     </>
   );
 }

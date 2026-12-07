@@ -103,12 +103,20 @@ def verify(owner, editor, secrets, cleanup):
         check(call(account, entry_path, body, method="PATCH") == receipt, "Idempotent edit returned a different receipt.")
         return receipt
 
+    def receipt(account):
+        web = call(account, path + "/change-subscription")
+        tool = account.tool("get_project_follow_status", {"projectId": watched})
+        check(tool["projectId"] == watched and tool["active"] == web["active"]
+              and tool["latestDelivery"] == web["latestDelivery"], "Website and MCP delivery receipts differ.")
+        return web
+
     def status(account):
-        return call(account, path + "/change-subscription")["active"]
+        return receipt(account)["active"]
 
     check(rpc(owner, "events/subscribe", params(outside)).get("error", {}).get("code") == -32024, "Outside project watch was allowed.")
     key = subscribe(owner)
     check(subscribe(owner) == key and status(owner) and not status(editor), "Subscription refresh or owner visibility failed.")
+    check(receipt(owner)["latestDelivery"] is None, "A new subscription inherited a receipt.")
     own = edit(owner, "Use the west gate.", entry["version"])
     call(editor, "/api/projects/" + other + "/entries", {"kind": "note", "text": "Unwatched project.", "idempotencyKey": uuid4().hex})
     call(editor, "/api/projects/" + outside + "/entries", {"kind": "note", "text": "Outside project.", "idempotencyKey": uuid4().hex})
@@ -133,6 +141,11 @@ def verify(owner, editor, secrets, cleanup):
     print(f"Observed one signed HTTP 204 for collaborator revision {expected_revision} after {observed:.1f}s. "
           f"{len(receipts)} attempt(s). Duplicate edit, self, unwatched and outside controls produced zero extra events.", flush=True)
 
+    latest = receipt(owner)["latestDelivery"]
+    check(latest and set(latest) == {"state", "revision", "occurredAt", "acknowledgedAt"}
+          and latest["state"] == "acknowledged" and latest["revision"] == expected_revision and latest["acknowledgedAt"],
+          "The owner did not see the acknowledged revision.")
+    check(receipt(editor)["latestDelivery"] is None, "Another member saw the owner's receipt.")
     changes = owner.tool("get_project_changes", {"projectId": watched, "afterRevision": own["revision"]})
     context = owner.tool("get_project_context", {"projectId": watched})
     source = SITE + "/projects/?id=" + watched + "#entry-" + entry["entryId"]
@@ -144,7 +157,7 @@ def verify(owner, editor, secrets, cleanup):
           and context["entries"][0]["author"]["handle"] == owner_handle and context["entries"][0]["updatedBy"]["handle"] == editor_handle,
           "Authorized context did not match both contributors and the signed revision.")
     result(owner, "events/unsubscribe", params(watched, False))
-    check(not status(owner), "Unsubscribe did not clear the owner's watch.")
+    check(not status(owner) and receipt(owner)["latestDelivery"] is None, "Unsubscribe retained a project notice.")
     after = edit(editor, "Use the loading desk.", current["version"])
     check(tracked_rows(owner_id) == [], "Post-unsubscribe edit produced a callback.")
     subscribe(editor)
@@ -154,6 +167,8 @@ def verify(owner, editor, secrets, cleanup):
     edit(owner, "Use the final gate.", after["version"])
     check(tracked_rows(editor_id) == [], "Lost membership still produced a project callback.")
     check(rpc(editor, "events/subscribe", params(watched)).get("error", {}).get("code") == -32024, "Removed member could resubscribe.")
+    check(result(editor, "tools/call", {"name": "get_project_follow_status", "arguments": {"projectId": watched}}).get("isError"),
+          "Removed member could still inspect delivery.")
     denied = result(editor, "tools/call", {"name": "get_project_context", "arguments": {"projectId": watched}})
     error = denied.get("structuredContent", {})
     check(denied.get("isError") and set(error) == {"error"} and error["error"].get("code") == "not_found",

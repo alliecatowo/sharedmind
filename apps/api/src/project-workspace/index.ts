@@ -1,7 +1,8 @@
 import { McpError, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { BrokerError, uid } from '../broker/contracts';
-import type { BrokerEnv } from '../broker/db';
+import type { Env } from '../env';
+import { getProjectSubscriptionStatus, projectSubscriptionStatusOutput } from '../events/project-changes';
 import { getProjectHandoff, listProjects, projectCursor, projectHandoffOutput, projectListOutput } from '../broker/projects';
 import { projectUrl } from '../broker/project-url';
 import type { AppSubject } from '../mcp-app/proof';
@@ -37,7 +38,33 @@ const tool: Tool = {
   },
 };
 
-async function call(env: BrokerEnv, subject: AppSubject, name: string, args: unknown, canWrite: boolean): Promise<CallToolResult> {
+const followInput = z.strictObject({ projectId: uid });
+const followOutput = projectSubscriptionStatusOutput.extend({ projectId: uid });
+const followTool: Tool = {
+  name: 'get_project_follow_status',
+  title: 'Check delivery of my project updates',
+  description: 'Check whether this connected account follows a selected project and whether a subscribed endpoint acknowledged its latest notice in the past 24 hours. Use for questions about missing project updates. Report the revision and time. Only the host can confirm a task run. For standalone project reader keys, use get_project_reader_status.',
+  inputSchema: z.toJSONSchema(followInput) as Tool['inputSchema'],
+  outputSchema: z.toJSONSchema(followOutput) as Tool['inputSchema'],
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false, idempotentHint: true },
+  _meta: { ui: { visibility: ['model', 'app'] }, 'openai/widgetAccessible': true },
+};
+
+async function followStatus(env: Env, subject: AppSubject, args: unknown): Promise<CallToolResult> {
+  const parsed = followInput.safeParse(args);
+  if (!parsed.success) return { isError: true, content: [{ type: 'text', text: 'Choose one project ID from your projects.' }] };
+  const { projectId } = parsed.data;
+  try {
+    const status = await getProjectSubscriptionStatus(env, subject.userId, projectId, { channel: 'assistant', oauth: subject });
+    const structuredContent = followOutput.parse({ projectId, ...status });
+    return { structuredContent, content: [{ type: 'text', text: JSON.stringify(structuredContent) }] };
+  } catch (error) {
+    return { isError: true, content: [{ type: 'text', text: error instanceof BrokerError ? error.message : 'Could not check delivery. Try again from the project.' }] };
+  }
+}
+
+async function call(env: Env, subject: AppSubject, name: string, args: unknown, canWrite: boolean): Promise<CallToolResult> {
+  if (name === followTool.name) return followStatus(env, subject, args);
   if (name !== toolName) throw new McpError(-32602, 'Unknown project workspace tool.');
   const parsed = input.safeParse(args);
   if (!parsed.success || (parsed.data.cursor && !parsed.data.projectId) || (parsed.data.afterProjectId && parsed.data.projectId)) {
@@ -76,7 +103,7 @@ async function call(env: BrokerEnv, subject: AppSubject, name: string, args: unk
 
 export const workspaceApp = {
   resource: { uri, name: 'sharedmind-project-workspace', title: 'SharedMind projects', mimeType: appMimeType },
-  tools: [tool],
+  tools: [tool, followTool],
   call,
   read: (origin: string) => inlineResource(uri, origin, workspaceCard(origin), ['inline', 'fullscreen']),
 };
