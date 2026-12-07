@@ -241,13 +241,14 @@ function InvitationReview({
           <p>You’re joining as <strong>{recipient?.displayName}</strong> (@{recipient?.handle}).</p>
           <p>
             {preview.role === "editor"
-              ? "You can read, export, add, and edit entries in this project."
-              : "You can read and export entries in this project."}{" "}
+              ? "You can read, export, add, and edit entries across the whole project."
+              : "You can read and export every entry in this project."}{" "}
             You can also connect a read-only agent to this project. Members will see your project identity.
             Your personal connections and private memories stay separate.
           </p>
+          <p>If you only need one entry, you can ask the owner to put a copy in a separate project.</p>
           <p className="text-sm text-muted-foreground">
-            Single-use link · Expires {dateText(preview.expiresAt)}
+            Accept by {dateText(preview.expiresAt)}. Once you join, your membership continues until you leave or the owner removes you.
           </p>
         </>
       )}

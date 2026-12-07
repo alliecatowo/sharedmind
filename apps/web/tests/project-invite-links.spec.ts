@@ -162,7 +162,7 @@ test("signed-out invitation survives a provider roundtrip and joins only after e
   await expect(page.getByText(/Maya Hall.*invited you as an editor/)).toBeVisible();
   await expect(page.getByText("You’re joining as Alex (@alex).")).toBeVisible();
   await expect(page.getByText(/You can read, export, add, and edit entries/)).toBeVisible();
-  await expect(page.getByText(/Single-use link · Expires/)).toBeVisible();
+  await expect(page.getByText(/Accept by .*membership continues until you leave or the owner removes you/)).toBeVisible();
   expect(state.accepted()).toBe(0);
   await page.getByRole("button", { name: "Accept invitation" }).click();
   await expect(page).toHaveURL(/\/projects\/\?id=tide$/);
