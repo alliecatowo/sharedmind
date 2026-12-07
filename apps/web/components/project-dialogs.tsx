@@ -433,24 +433,37 @@ export function Handoff({ project, onClose, onAskInChat }: {
       open.current = false;
     };
   }, []);
+  async function copyHandoff(file: Promise<Blob>) {
+    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+      // Reserve the clipboard during the gesture, even when later pages are slow.
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": file })]);
+    } else {
+      const text = await (await file).text();
+      if (open.current) await navigator.clipboard.writeText(text);
+    }
+  }
   async function exportFull(action: "download" | "copy") {
     if (!snapshot || busy) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const full = await readFullHandoff(project.id, snapshot.revision);
-      if (!open.current) return;
-      const text = formatProjectHandoff(full, window.location.origin);
+      const file = readFullHandoff(project.id, snapshot.revision).then(full => {
+        if (!open.current) throw new DOMException("Export closed.", "AbortError");
+        return new Blob([formatProjectHandoff(full, window.location.origin)], {
+          type: action === "copy" ? "text/plain" : "text/markdown;charset=utf-8",
+        });
+      });
       if (action === "copy") {
-        try {
-          await navigator.clipboard.writeText(text);
-          setNotice("Full handoff copied.");
-        } catch {
-          setError("Clipboard access is unavailable. Download the full handoff to keep all entries.");
-        }
+        // Keep an expired revision or revoked access distinguishable from clipboard denial.
+        const [, copied] = await Promise.all([file, copyHandoff(file).then(() => true, () => false)]);
+        if (!open.current) return;
+        if (copied) setNotice("Full handoff copied.");
+        else setError("Clipboard access is unavailable. Download the full handoff to keep all entries.");
       } else {
-        const url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+        const blob = await file;
+        if (!open.current) return;
+        const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
         a.download =

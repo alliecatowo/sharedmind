@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Bold, Code, Heading2, List, ListChecks, ListOrdered } from "lucide-react";
@@ -105,11 +106,10 @@ export function ProjectWritingField({ value, onChange, label }: {
       : format.prefix + selection + (format.suffix || "");
     const next = value.slice(0, start) + inserted + value.slice(end);
     if (next.length > projectTextLimit) return;
-    onChange(next);
-    requestAnimationFrame(() => {
-      field.focus();
-      field.setSelectionRange(start + format.prefix.length, start + inserted.length - (format.suffix?.length || 0));
-    });
+    // Set the selection during the toolbar gesture so a later frame cannot overwrite the user's next selection.
+    flushSync(() => onChange(next));
+    field.focus();
+    field.setSelectionRange(start + format.prefix.length, start + inserted.length - (format.suffix?.length || 0));
   }
   return <div className="project-writing">
     <div className="project-writing-head"><label htmlFor="entry-text">{label}</label>

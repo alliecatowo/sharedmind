@@ -222,6 +222,51 @@ test("accept a viewer invitation and download only attributed project content", 
   expect(paths.some((p) => /memory|memories|conversations/.test(p))).toBe(false);
 });
 
+test("a pending handoff copy releases no data if project access closes during pagination", async ({ page }) => {
+  await fixture(page, "editor");
+  // Exercise the ClipboardItem contract without touching the system clipboard.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async write(items: ClipboardItem[]) {
+        document.documentElement.dataset.copyResult = "waiting-for-pages";
+        try {
+          await items[0].getType("text/plain");
+          document.documentElement.dataset.copyResult = "received-project-data";
+        } catch (error) {
+          document.documentElement.dataset.copyResult = "cancelled";
+          throw error;
+        }
+      },
+    } });
+  });
+  let allowLastPage!: () => void;
+  const held = new Promise<void>(resolve => { allowLastPage = resolve; });
+  const entries = [entry("page-one", "note", "Cedar route."), entry("page-two", "note", "Willow route.")];
+  await page.route("**/api/projects/harbor/handoff*", async route => {
+    const last = new URL(route.request().url()).searchParams.has("beforeRevision");
+    if (last) await held;
+    return route.fulfill({ json: {
+      projectId: "harbor", title: projectTitle, role: "editor", revision: 4, entries: [entries[last ? 1 : 0]],
+      omittedCount: last ? 0 : 1, nextCursor: last ? null : { atRevision: 4, beforeRevision: 3 },
+    } });
+  });
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Prepare handoff" }).click();
+  const paging = page.waitForRequest("**/api/projects/harbor/handoff?*");
+  await page.getByRole("button", { name: "Copy full handoff" }).click();
+  await paging;
+  try {
+    await expect(page.locator("html")).toHaveAttribute("data-copy-result", "waiting-for-pages");
+    await page.route("**/api/projects/harbor", route => route.fulfill({ status: 404, json: { error: "Project unavailable." } }));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    allowLastPage();
+  }
+  await expect(page.locator("html")).toHaveAttribute("data-copy-result", "cancelled");
+  await expect(page.getByText("Full handoff copied.")).toHaveCount(0);
+});
+
 test("an editor can withdraw their contribution and see who wrote other entries", async ({ page }) => {
   await fixture(page, "editor");
   await page.goto("/projects/?id=harbor");
@@ -731,8 +776,15 @@ test("search opens the cited entry and the editor previews checklists without fe
   await expect(page).toHaveURL(/#entry-d$/);
   await expect(page.locator("#entry-d")).toBeInViewport();
   await page.getByRole("button", { name: "Add task" }).click();
-  await page.getByRole("button", { name: "Checklist", exact: true }).click();
   const draft = page.getByLabel("Entry text");
+  // Capture the selection when the toolbar gesture ends, before the user can select all and replace it.
+  await draft.evaluate((field: HTMLTextAreaElement) => {
+    document.addEventListener("click", () => {
+      field.dataset.selectedOnFormat = field.value.slice(field.selectionStart, field.selectionEnd);
+    }, { once: true });
+  });
+  await page.getByRole("button", { name: "Checklist", exact: true }).click();
+  await expect(draft).toHaveAttribute("data-selected-on-format", "Task");
   await expect(draft).toHaveValue("- [ ] Task");
   await draft.fill("## Route\n\n- [ ] Inspect ramp\n\n![Map](https://redacted.example/map.png)");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
