@@ -505,7 +505,7 @@ function ProjectCanvas({ id }: { id: string }) {
             <ClipboardList aria-hidden="true" size={16} />
             Members can read and export the entries in this project.
           </p>
-          <ProjectReaders projectId={project.id} role={project.role} />
+          <ProjectReaders projectId={project.id} role={project.role} projectRevision={project.revision} />
           {owner && (
             <button
               className="project-leave"

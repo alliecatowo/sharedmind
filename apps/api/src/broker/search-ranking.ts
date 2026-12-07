@@ -20,6 +20,7 @@ export type SearchDocument = {
   url: string;
   kind: 'memory' | 'brief' | 'decision' | 'task' | 'note';
   authorHandle: string | null;
+  editorHandle?: string | null;
   version: string | number;
   cacheVersion: string;
   cached: string | null;
@@ -248,6 +249,7 @@ export async function rankDocuments(
         url: doc.url,
         version: doc.version,
         authorHandle: doc.authorHandle,
+        ...(doc.editorHandle !== undefined ? { editorHandle: doc.editorHandle } : {}),
       })),
     },
   };

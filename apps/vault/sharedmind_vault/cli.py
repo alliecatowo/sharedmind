@@ -320,6 +320,12 @@ def arguments():
     q.add_argument("snapshot", type=int)
     q.add_argument("member")
     q.add_argument("output", type=Path)
+    project = sub.add_parser("project", help="Use a read-only SharedMind project from this Mac.")
+    ask = project.add_subparsers(dest="project_command", required=True).add_parser(
+        "ask", help="Ask the on-device Apple model for a cited passage from one shared project."
+    )
+    ask.add_argument("question", nargs="?", help="Omit to read the question from a prompt or stdin.")
+    ask.add_argument("--environment", choices=("production", "staging"), default="production")
     from .banks import register_arguments
 
     register_arguments(sub)
@@ -501,6 +507,10 @@ def main(argv=None):
     args = arguments().parse_args(argv)
     args.vault = args.vault.expanduser()
     try:
+        if args.command == "project":
+            from .project_ask import run_project_ask
+
+            return run_project_ask(args)
         if args.command == "demo":
             from .demo import run_demo
 

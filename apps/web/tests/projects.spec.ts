@@ -429,10 +429,9 @@ test("a project reader key is shown once and can be revoked from the workspace",
       active = true;
       return route.fulfill({ status: 201, json: { id: "sample", secret: key, endpoint, expiresAt: expiry } });
     }
-    return route.fulfill({ json: { readers: active ? [{
-      id: "sample", client: "codex", sponsorHandle: "ada", expiresAt: expiry,
-      lastReadRevision: 4, lastReadAt: date,
-    }] : [] } });
+    return route.fulfill({ json: { projectId: "harbor", visibility: "all", projectRevision: 4, checkedAt: date,
+      readers: active ? [{ id: "sample", client: "codex", sponsorHandle: "ada", expiresAt: expiry,
+        status: "current", lastReadRevision: 4, lastReadAt: date }] : [] } });
   });
   await page.route("**/api/projects/harbor/readers/sample", async (route) => {
     expect(route.request().method()).toBe("DELETE");
@@ -453,7 +452,7 @@ test("a project reader key is shown once and can be revoked from the workspace",
   await disclosure.click();
   await expect(page.getByText("Save your key now")).toHaveCount(0);
   await expect(page.getByText(key)).toHaveCount(0);
-  await expect(page.getByText(/Last fetched revision 4/)).toBeVisible();
+  await expect(page.getByText("Current · fetched revision 4")).toBeVisible();
   await page.getByRole("button", { name: "Revoke", exact: true }).click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(active).toBe(true);
@@ -463,12 +462,57 @@ test("a project reader key is shown once and can be revoked from the workspace",
   expect(active).toBe(false);
 });
 
+test("a project edit refreshes open reader status and a later fetch can be checked on demand", async ({ page }) => {
+  await fixture(page, "editor");
+  let revision = 4;
+  let fetched: number | null = null;
+  let deny = false;
+  let checkedAt = date;
+  const expiry = "2026-12-11T09:30:00Z";
+  await page.route("**/api/projects/harbor/entries", async route => {
+    revision++;
+    await route.fallback();
+  });
+  await page.route("**/api/projects/harbor/readers", async route => {
+    if (deny) return route.fulfill({ status: 403, json: { error: "Project access removed." } });
+    return route.fulfill({ json: {
+      projectId: "harbor", projectRevision: revision, checkedAt,
+      visibility: "sponsored", readers: [{ id: "own-key", client: "codex", sponsorHandle: "mina", expiresAt: expiry,
+        status: fetched === null ? "unread" : fetched === revision ? "current" : "behind",
+        lastReadRevision: fetched, lastReadAt: fetched === null ? null : date }],
+    } });
+  });
+  await page.goto("/projects/?id=harbor");
+  await page.getByText("Connect another agent", { exact: true }).click();
+  const panel = page.getByRole("region", { name: "Your active readers" });
+  await expect(panel.getByText("Unread · no revision fetched")).toBeVisible();
+  await expect(panel.getByText("Project revision 4 · Checked", { exact: false }).locator("time"))
+    .toHaveAttribute("datetime", date);
+  fetched = 4;
+  await panel.getByRole("button", { name: "Refresh status" }).click();
+  await expect(panel.getByText("Current · fetched revision 4")).toBeVisible();
+  await page.getByRole("button", { name: "Add note" }).click();
+  await page.getByLabel("Entry text").fill("A new decision for this project.");
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(panel.getByText("Behind · last fetched revision 4")).toBeVisible();
+  await expect(panel.getByText("Project revision 5 · Checked", { exact: false })).toBeVisible();
+  fetched = 5;
+  checkedAt = "2026-12-04T09:32:11Z";
+  await panel.getByRole("button", { name: "Refresh status" }).click();
+  await expect(panel.getByText("Current · fetched revision 5")).toBeVisible();
+  await expect(panel.getByText("Project revision 5 · Checked", { exact: false }).locator("time")).toHaveAttribute("datetime", checkedAt);
+  deny = true;
+  await panel.getByRole("button", { name: "Refresh status" }).click();
+  await expect(page.getByText("Project access removed.")).toBeVisible();
+  await expect(panel.getByText("Current · fetched revision 5")).toHaveCount(0);
+});
+
 test("search opens the cited entry and the editor previews checklists without fetching embedded images", async ({ page }) => {
   await fixture(page, "editor");
   await page.route("**/api/projects/harbor/search", route => {
     expect(route.request().postDataJSON().query).toBe("weatherproof maps");
     return route.fulfill({ json: { method: "hybrid", semanticCount: 4, searchedCount: 4,
-      results: [{ id: "d", title: "Use waterproof paper", text: "Use waterproof paper for the walking maps.", kind: "decision", authorHandle: "ada", version: 1 }] } });
+      results: [{ id: "d", title: "Use waterproof paper", text: "Use waterproof paper for the walking maps.", kind: "decision", authorHandle: "ada", editorHandle: "charlie", version: 2 }] } });
   });
   let remoteRequests = 0;
   await page.route("https://redacted.example/**", route => { remoteRequests++; return route.abort(); });
@@ -477,6 +521,7 @@ test("search opens the cited entry and the editor previews checklists without fe
   await page.getByLabel("Search wording").fill("weatherproof maps");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("Ranked by meaning");
+  await expect(page.getByText("decision · @ada · v2 · edited by @charlie")).toBeVisible();
   await page.getByRole("button", { name: /Use waterproof paper/ }).click();
   await expect(page).toHaveURL(/#entry-d$/);
   await expect(page.locator("#entry-d")).toBeInViewport();

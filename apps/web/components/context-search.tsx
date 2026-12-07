@@ -11,7 +11,7 @@ import { searchFallbackMessages } from "../../../shared/search-feedback";
 
 type Match = {
   id: string; title: string; text: string; kind: string;
-  authorHandle: string | null; version: number | string;
+  authorHandle: string | null; editorHandle?: string | null; version: number | string;
 };
 type SearchResults = {
   results: Match[]; method: "hybrid" | "keyword"; semanticCount: number; searchedCount: number; partialSemanticCount?: number; semanticFallback?: keyof typeof searchFallbackMessages;
@@ -72,7 +72,9 @@ function SearchDialog({ endpoint, scope, label, onSelect, onClose }: {
         onClick={() => onSelect(result.id)}>
         <span className="flex items-baseline justify-between gap-2 font-semibold">{result.title}<ArrowUpRight size={15} aria-hidden="true" /></span>
         <span className="block text-sm text-muted-foreground line-clamp-3 whitespace-pre-line">{result.text}</span>
-        {scope === "project" && <span className="block mt-1 text-xs text-muted-foreground">{result.kind}{result.authorHandle ? " · @" + result.authorHandle : ""} · v{result.version}</span>}
+        {scope === "project" && <span className="block mt-1 text-xs text-muted-foreground">{result.kind} · {result.authorHandle ? "@" + result.authorHandle : "Former member"} · v{result.version}
+          {result.editorHandle && result.editorHandle !== result.authorHandle && " · edited by @" + result.editorHandle}
+          {typeof result.version === "number" && result.version > 1 && result.editorHandle === null && " · edited by a former member"}</span>}
       </button></li>)}
     </ul>}
   </ProjectDialog>;

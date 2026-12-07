@@ -1,6 +1,6 @@
 "use client";
 import { useId, useState } from "react";
-import { Cable, Check, Copy, KeyRound } from "lucide-react";
+import { Cable, Check, Copy, KeyRound, RefreshCw } from "lucide-react";
 import { api, useResource } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ErrorBox, errorText } from "@/components/shared";
@@ -16,17 +16,28 @@ type Reader = {
   client: Client;
   sponsorHandle: string;
   expiresAt: string;
+  status: "unread" | "behind" | "current";
   lastReadAt: string | null;
   lastReadRevision: number | null;
 };
 type Issued = { id: string; secret: string; endpoint: string; expiresAt: string };
-type Props = { projectId: string; role: "owner" | "editor" | "viewer" };
+type ReaderSnapshot = {
+  projectId: string;
+  projectRevision: number;
+  checkedAt: string;
+  visibility: "all" | "sponsored";
+  readers: Reader[];
+};
+type Props = { projectId: string; role: "owner" | "editor" | "viewer"; projectRevision: number };
 
-function ReaderPanel({ projectId, role }: Props) {
+function ReaderPanel({ projectId, role, projectRevision }: Props) {
   const path = "/projects/" + encodeURIComponent(projectId) + "/readers";
   const uid = useId();
   const [open, setOpen] = useState(false);
-  const result = useResource<{ readers: Reader[] }>(open ? path : null, 30_000);
+  // The fragment keys the local snapshot by canvas revision and permission scope.
+  // HTTP sends only the unchanged reader-list path to the server.
+  const result = useResource<ReaderSnapshot>(open ? path + "#" + role + "-" + projectRevision : null, 30_000);
+  const showsAllReaders = result.data ? result.data.visibility === "all" : role === "owner";
   const [client, setClient] = useState<Client>("codex");
   const [days, setDays] = useState(7);
   const [issued, setIssued] = useState<Issued | null>(null);
@@ -97,8 +108,7 @@ function ReaderPanel({ projectId, role }: Props) {
         <div className="space-y-4 pt-4 text-sm">
           <p>
             Give an MCP client a read-only key for this project. Anyone holding the key can read its
-            shared entries until it expires or you revoke it. The project records the most recent
-            revision returned for each key.
+            shared entries until it expires or you revoke it.
           </p>
           {error && <ErrorBox message={error} />}
           {result.error && <ErrorBox message={result.error} />}
@@ -146,7 +156,7 @@ function ReaderPanel({ projectId, role }: Props) {
               Create read-only key
             </Button>
           </div>
-          {issued && (
+          {issued && !result.error && (
             <div className="rounded border bg-muted p-4 space-y-3">
               <strong>Save your key now</strong>
               <p>
@@ -188,56 +198,73 @@ function ReaderPanel({ projectId, role }: Props) {
               </p>
             </div>
           )}
-          {result.data && (
-            <div>
-              <h3 className="font-medium">
-                {role === "owner" ? "Active project readers" : "Your active readers"}
+          <section aria-labelledby={uid + "reader-status"} className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 id={uid + "reader-status"} className="font-medium">
+                {showsAllReaders ? "Active project readers" : "Your active readers"}
               </h3>
-              {!result.data.readers.length && (
-                <p className="mt-1 text-muted-foreground">No active keys.</p>
-              )}
-              {result.data.readers.map((r) => (
-                <div
-                  key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
-                >
-                  <span>
-                    {clients[r.client]} · @{r.sponsorHandle}{" "}
-                    <small className="block text-muted-foreground">
-                      Expires {new Date(r.expiresAt).toLocaleDateString()} ·{" "}
-                      {r.lastReadAt
-                        ? `Last fetched revision ${r.lastReadRevision} · ${new Date(r.lastReadAt).toLocaleString()}`
-                        : "No reads yet"}
-                    </small>
-                  </span>
-                  {removing === r.id ? (
-                    <div className="flex gap-1">
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => revokeReader(r.id)}
-                      >
-                        Confirm revocation
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => setRemoving(null)}>
-                        Cancel
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => setRemoving(r.id)}
-                    >
-                      Revoke
-                    </Button>
-                  )}
-                </div>
-              ))}
+              <Button size="sm" variant="ghost" disabled={result.loading || busy} onClick={result.reload}>
+                <RefreshCw aria-hidden="true" /> Refresh status
+              </Button>
             </div>
-          )}
+            <p className="text-muted-foreground">Each key records the last revision a tool fetched. A person may still need to read or act on the decision.</p>
+            {result.data ? (
+              <div>
+                <p className="text-xs text-muted-foreground">
+                  Project revision {result.data.projectRevision} · Checked{" "}
+                  <time dateTime={result.data.checkedAt}>{new Date(result.data.checkedAt).toLocaleString()}</time>
+                </p>
+                {!result.data.readers.length && (
+                  <p className="mt-1 text-muted-foreground">No active keys.</p>
+                )}
+                {result.data.readers.map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex flex-wrap items-center justify-between gap-2 border-b py-2"
+                  >
+                    <span>
+                      {clients[r.client]} · @{r.sponsorHandle}{" "}
+                      <span className="block font-medium">
+                        {{
+                          unread: "Unread · no revision fetched",
+                          behind: `Behind · last fetched revision ${r.lastReadRevision}`,
+                          current: `Current · fetched revision ${r.lastReadRevision}`,
+                        }[r.status] ?? "Fetch status unavailable"}
+                      </span>
+                      <small className="block text-muted-foreground">
+                        {r.lastReadAt && <>Last fetch <time dateTime={r.lastReadAt}>{new Date(r.lastReadAt).toLocaleString()}</time> · </>}
+                        Expires {new Date(r.expiresAt).toLocaleDateString()}
+                      </small>
+                    </span>
+                    {removing === r.id ? (
+                      <div className="flex gap-1">
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => revokeReader(r.id)}
+                        >
+                          Confirm revocation
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => setRemoving(null)}>
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => setRemoving(r.id)}
+                      >
+                        Revoke
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : result.loading && <p role="status" className="text-muted-foreground">Checking project readers…</p>}
+          </section>
         </div>
       )}
     </details>

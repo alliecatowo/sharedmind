@@ -4,7 +4,42 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --target=/opt/packages --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r requirements.txt
 
-FROM gcr.io/distroless/python3-debian13:nonroot@sha256:a776eb5b6be753e3b29c1c45ddb7c4f1c1f813c35089f9598686d2b3b2e984ec
+# Mirror only the locked packages and the signed upstream index for this architecture.
+ARG TARGETARCH
+COPY runtime-apks.sha256 /tmp/runtime-apks.sha256
+RUN python - <<'PY'
+import hashlib
+import os
+from pathlib import Path
+from urllib.request import urlopen
+
+arch = {"amd64": "x86_64", "arm64": "aarch64"}[os.environ["TARGETARCH"]]
+output = Path("/mirror") / arch
+output.mkdir(parents=True)
+feed = "https://apk.cgr.dev/chainguard/" + arch + "/"
+with urlopen(feed + "APKINDEX.tar.gz", timeout=60) as response:
+    (output / "APKINDEX.tar.gz").write_bytes(response.read())
+for line in Path("/tmp/runtime-apks.sha256").read_text().splitlines():
+    checksum, path = line.split()
+    directory, filename = path.split("/")
+    if directory == arch:
+        with urlopen(feed + filename, timeout=60) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != checksum:
+            raise ValueError(f"Checksum mismatch for {filename}")
+        (output / filename).write_bytes(data)
+PY
+
+# APK verifies the upstream index signature and its package checksums offline.
+# Only the installed rootfs and its package inventory enter the service image.
+FROM cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS runtime
+COPY --from=wheels /mirror /mirror
+RUN mkdir /runtime && echo /mirror > /mirror.list && \
+    apk --root /runtime --initdb --keys-dir /etc/apk/keys --repositories-file /mirror.list \
+        --no-network --no-cache --no-scripts add python-3.13=3.13.18_git20261130-r0 libstdc++=16.2.0-r5
+
+FROM scratch
+COPY --from=runtime /runtime /
 WORKDIR /app
 ENV PYTHONPATH=/opt/packages PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 COPY --from=wheels /opt/packages /opt/packages
@@ -15,4 +50,5 @@ ADD --chmod=0444 --checksum=sha256:d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f605
 COPY server.py MODEL-NOTICE .
 USER 65534:65534
 EXPOSE 8080
+ENTRYPOINT ["/usr/bin/python3.13"]
 CMD ["/app/server.py"]

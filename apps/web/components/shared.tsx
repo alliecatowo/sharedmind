@@ -126,6 +126,7 @@ export function Footer() {
         <Link href="/privacy/">Privacy</Link>
         <Link href="/terms/">Terms</Link>
         <Link href="/support/">Support</Link>
+        <Link href="/pilot/">Studio pilot</Link>
         <span>© {new Date().getFullYear()} SharedMind</span>
       </nav>
     </footer>

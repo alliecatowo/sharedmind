@@ -1,4 +1,33 @@
-# Private alpha verification
+# SharedMind verification
+
+## Project handoff release 0.8
+
+December 6, 2026, Pacific. The trial used two disposable staging identities for the original contributor and editor. The client runs below used a real signed-in Codex CLI and a Mac with Apple Intelligence. Each model received a question without the new address. These were scripted fixture accounts. A trial with two independent people and their own assistants is still open. [Pair scorecard](PROJECT-PLAYBOOK.md#a-90-second-handoff-scorecard)
+
+| Check | What was observed |
+| --- | --- |
+| Codex and Apple reading live staging | Codex cited the selected excerpt, its original author and exact source in 11.4 seconds. A second contributor changed the delivery address. A fresh Codex session fetched the changes and found the revised wording, original author, editor and the same entry link in 11.3 seconds. One rejected call was retried. The recorded reader revision matched. On a separate key, the Vault CLI used Apple’s on-device model to select the revised source and returned the exact passage and both contributors. It returned `insufficient_evidence` for the private contact reference. Each key’s next request failed after revocation. The two fixture accounts and their data were deleted. These times are observations from one run. |
+| Film | The 48-second captioned film uses staging project views and excerpts from a separately recorded pair of Codex sessions. The two lookups in that recording took 14.7 and 13.3 seconds. The next request with the revoked key returned HTTP 401. [Watch or read the transcript](https://sharedmind-staging.alliecatowo.workers.dev/review/walkthrough/#project-handoff) |
+| Native staging ChatGPT reader status | After **Refresh tools** in ChatGPT Settings, a fresh ordinary Safari chat with only SharedMind Staging attached called the status tool for an empty synthetic project. The host activity said “Evaluated Project Reader status” and showed five seconds. It returned project revision 1, zero active keys and zero unread, behind and current, checked at 04:08:53 UTC on December 7. The independent staging website showed the same revision and counts before and after the call. The fixture was removed. Evidence comes from host activity and the website. This check did not capture a raw network trace. |
+| Browser reader status | In an isolated build, all 22 project browser cases passed across desktop and mobile. Tests exercised an unread key, a current key, the same key falling behind immediately after an edit, an on-demand refresh and loss of access. The panel reports active keys and fetch revisions. A key’s receipt cannot show whether a person saw a specific decision. [Browser cases](../apps/web/tests/projects.spec.ts) |
+| Pilot inquiry | In a local browser and Worker, a synthetic opt-in saved one encrypted contact, including after a retry. A private operator terminal could retrieve the chosen test record. The test verified expiration and refusal to print it to redirected output. The two-week pilot tests demand at a proposed $29 per studio per month. The inquiry creates no subscription. [Pilot workflow](PROJECT-PLAYBOOK.md#responding-to-inquiries) |
+
+To repeat the live model trial, run `python3 -u scripts/test-codex-handoff-staging.py --with-apple` from the checkout on an Apple Intelligence Mac with its model available, Swift command-line tools, uv, a signed-in Codex CLI and authorized staging fixture access. Omit `--with-apple` for the Codex checks alone. The script issues separate expiring keys, checks the current answer against the fixture, revokes the keys, and removes the temporary accounts. [Probe source](../scripts/test-codex-handoff-staging.py) · [Mac CLI](../apps/vault/README.md#ask-about-one-shared-project-on-your-mac)
+
+### Deployed staging rehearsal
+
+In a separate native Dot test, the tester gave Dot the ID of a fictional staging project and asked for its delivery decision. Dot quoted the destination withheld from its prompt, named the original contributor and linked the exact entry. Dot and the website both showed one unread active key at revision 2. Dot used its own account permission, leaving the standalone key unread. The tester revoked the key, confirmed zero active readers and removed the project. The evidence was Dot’s visible reply and the independently checked website.
+
+The December 6 evening rehearsal ran on staging Worker `2558dbf4-0fe8-40c5-9495-d93004a4036a` with disposable accounts. The first run saw the owner’s key fall behind after the edit, then failed a combined answer check. The verifier now reports each missing citation, tool call or stale passage separately. The next run used fresh accounts and the same acceptance criteria.
+
+* Two fresh Codex sessions took 14.8 and 12.7 seconds to cite the decision before and after a second contributor revised it. The owner’s website showed unread, current at revision 3, behind at revision 4, then current at revision 4 and finally revoked. The editor could see only their own sponsored keys. The next authenticated read with the revoked key returned HTTP 401.
+* Using its own project key, Apple’s on-device model cited version 2, its original author and its editor in 2.4 seconds. It returned insufficient evidence for an unpublished detail in 2.1 seconds. Revocation denied the next Vault read. Both accounts and their fixtures were removed. Timings are individual observations.
+* Two OAuth sessions discovered 51 account tools and two event types. A signed request reached the callback in 3.3 seconds. Approval, the signed reply and its retrieval completed in 7.8 seconds. The callback verifier exercised SharedMind’s transport. Native ChatGPT host observations are recorded separately below.
+* A browser submitted a synthetic studio inquiry and received a confirmation. An identical retry returned the same reference. The database contained one encrypted record with the supplied reply address, selected workflow and consent. The verifier deleted it and checked that the reference was gone.
+
+After the callback runtime was rebuilt, staging Worker `c21a9346-aff3-4917-a516-1a2ea7b36ee5` acknowledged a signed request in 3.3 seconds. Approval, signed response and retrieval completed in 10.1 seconds. The release workflow scans the two configured Linux container images before applying database migrations. [Container findings and tested configurations](SECURITY.md#encoder-operating-system)
+
+## Earlier private alpha
 
 Tested on December 1, 2026 (Pacific). Production and staging have independent Workers, D1 databases, OAuth namespaces, queues, encryption keys and callback transports. Staging reviewer and protocol-probe accounts contain synthetic data.
 

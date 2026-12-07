@@ -1,6 +1,8 @@
 # SharedMind
 
-**Shared projects for people and their assistants.** Keep the current brief, decisions and next steps in one permissioned place. Another assistant can read the handoff by revision and original author.
+**Keep a project decision current across people and assistants.** Publish the sentence a teammate needs from a private note. When someone revises it, a fresh assistant can quote the new wording, identify who wrote and edited it, and link to the source.
+
+In a live staging trial, two fictional contributors changed a print delivery address. Fresh Codex sessions found each version. Apple’s on-device model independently selected the revised passage and declined a question about an unpublished detail. Revoking each reader key stopped its next request. [48-second handoff film](https://sharedmind-staging.alliecatowo.workers.dev/review/walkthrough/#project-handoff) · [Trial evidence and reproduction](docs/VERIFICATION.md#project-handoff-release-08)
 
 [Product and demo playbook](docs/PROJECT-PLAYBOOK.md) · [ChatGPT and Dot capabilities](docs/PLUGIN-CAPABILITIES.md) · [Open SharedMind](https://sharedmind.alliecatowo.workers.dev/) · [Try staging](https://sharedmind-staging.alliecatowo.workers.dev/) · [Two-account test](docs/TWO_ACCOUNT_TESTING.md) · [Verification](docs/VERIFICATION.md)
 
@@ -27,10 +29,16 @@ Open a new session after installing. Run `codex plugin marketplace upgrade share
 
 - Ask “Open my SharedMind workspace.” Pick a project, look up a decision, and open the cited entry. Projects support Markdown headings, tables and checklists. A reviewed update appears by revision with its author.
 - Ask a Dot “Check my SharedMind work brief.” To return to earlier work, give it the project and the revision from your previous handoff. It can identify edits and withdrawals and open the current source.
-
+- In the 0.8 connector, ask “Which project readers have fetched the latest revision?” The owner sees all active project keys. Other members see the keys they issued. The receipt records the tool’s fetch time and revision. To confirm whether someone acted on the change, ask them.
 - Ask to draft a message to a connection. Review the recipient and wording on the card. To answer personally, ask to write your own reply to an incoming message.
 - Name a topic for a connection, then ask to review your permissions for it. Each person chooses their own disclosure rules. Unattended replies require both people to opt in and use only the shared thread.
 - Ask to create a memory bank and use it for future saves. File earlier notes individually. Pin a note to your bulletin board to make it easier for its existing readers to find.
+
+## Try a handoff with a teammate
+
+Invite a collaborator as an editor and ask them to revise a decision. In **Connect another agent**, issue a read-only key for Codex. Open a fresh session and ask “What changed since revision 3? Quote the current decision, name its original author and latest editor, and link the source.” Use the revision from your own project. On an Apple Intelligence Mac, the Vault CLI can select the source on-device with a separate key. [Project reader setup](https://sharedmind-staging.alliecatowo.workers.dev/install/#projects) · [Mac CLI instructions](apps/vault/README.md#ask-about-one-shared-project-on-your-mac)
+
+The two-week studio pilot is for teams handing work between a client and a collaborator. Try a timed handoff in your usual tools, repeat with SharedMind, and decide whether the time saved would justify the proposed $29 monthly price. [Studio pilot](https://sharedmind-staging.alliecatowo.workers.dev/pilot/) · [Pair scorecard](docs/PROJECT-PLAYBOOK.md#a-90-second-handoff-scorecard)
 
 ## Memory library
 

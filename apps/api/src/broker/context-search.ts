@@ -10,7 +10,7 @@ import { rankDocuments, semanticFallbackReasons, type SearchDocument } from './s
 
 export const contextSearchInput = z.strictObject({
   query: z.string().trim().min(1).max(240),
-  limit: z.number().int().min(1).max(8).optional(),
+  limit: z.number().int().min(1).max(8).optional().describe('Return 1 to 8 results. Omit limit for the default of 5.'),
 });
 export const projectSearchInput = contextSearchInput.extend({ projectId: uid });
 export const contextSearchOutput = z.strictObject({
@@ -22,7 +22,8 @@ export const contextSearchOutput = z.strictObject({
         text: z.string(),
         url: z.url(),
         kind: z.enum(['memory', 'brief', 'decision', 'task', 'note']),
-        authorHandle: z.string().nullable(),
+        authorHandle: z.string().nullable().describe('Original contributor when their profile is available.'),
+        editorHandle: z.string().nullable().optional().describe('For project entries, the contributor who saved this version. A null handle indicates a removed profile.'),
         version: z.union([z.string(), z.number().int()]),
       }),
     )
@@ -160,7 +161,8 @@ type ProjectCandidate = {
   kind: Exclude<SearchDocument['kind'], 'memory'>;
   ciphertext: string;
   search_vector: string | null;
-  handle: string | null;
+  author_handle: string | null;
+  editor_handle: string | null;
 };
 
 export async function searchProjectEntries(
@@ -174,9 +176,11 @@ export async function searchProjectEntries(
   await checkSearchBudget(env, user);
   const [info, source] = await env.DB.batch([
     scope.query('SELECT revision,member_id,title_ciphertext FROM permitted'),
-    scope.query(`SELECT e.id,e.version,e.kind,e.ciphertext,e.search_vector,a.handle
+    scope.query(`SELECT e.id,e.version,e.kind,e.ciphertext,e.search_vector,
+      a.handle AS author_handle,b.handle AS editor_handle
       FROM permitted p JOIN project_entries e ON p.id=e.project_id
-      LEFT JOIN agents a ON e.author_id=a.user_id ORDER BY e.project_revision DESC LIMIT 100`),
+      LEFT JOIN agents a ON e.author_id=a.user_id LEFT JOIN agents b ON e.updated_by=b.user_id
+      ORDER BY e.project_revision DESC LIMIT 100`),
   ]);
   const snapshot = requireRecord(info!.results[0] as ProjectSnapshot | undefined, 'Project');
   const checkCurrent = async () => {
@@ -194,7 +198,8 @@ export async function searchProjectEntries(
       text: await decrypt(env.CONTENT_KEY, row.id, row.ciphertext),
       kind: row.kind,
       url: projectUrl(env.ORIGIN, id) + '#entry-' + row.id,
-      authorHandle: row.handle,
+      authorHandle: row.author_handle,
+      editorHandle: row.editor_handle,
       version: row.version,
       cacheVersion: String(row.version),
       cached: row.search_vector,

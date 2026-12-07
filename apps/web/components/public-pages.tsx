@@ -239,7 +239,7 @@ const legal = {
       ],
       [
         "Questions or requests",
-        "For alpha support and data questions, use the Support page contact form. Do not put passwords, tokens, sensitive personal details, or private message content in support requests.",
+        "For alpha support and data questions, use the Support page contact form. Studio pilot inquiries store an encrypted reply email, handoff type and permission to reply about the pilot. Support and pilot tickets expire after 30 days. Leave passwords, tokens and private project content out of support requests.",
       ],
     ],
   },

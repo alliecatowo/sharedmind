@@ -229,7 +229,9 @@ function drawEntries() {
     const article = document.createElement("article");
     const author = searching ? (item.authorHandle ? "@" + item.authorHandle : "Former member") : credit(item.author);
     let detail = (labels[item.kind] || "Entry") + " · " + author + " · v" + item.version;
+    if (searching && item.editorHandle && item.editorHandle !== item.authorHandle) detail += " · edited by @" + item.editorHandle;
     if (!searching && item.updatedBy && item.updatedBy.agentId !== item.author?.agentId) detail += " · edited by " + credit(item.updatedBy);
+    if (item.version > 1 && (searching ? item.editorHandle === null : item.updatedBy === null)) detail += " · edited by a former member";
     const long = item.text.length > 600;
     const body = create("p", long ? item.text.slice(0, 600) + "…" : item.text);
     body.dir = "auto";

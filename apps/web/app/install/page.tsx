@@ -71,13 +71,24 @@ export default function Install() {
             </section>
             <section id="projects" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Take a project into another chat</h2>
-              <p><Link className="text-link" href="/sample-project/">Try the Tideway sample</Link> to edit a project and copy its handoff without creating an account.</p>
+              <p><Link className="text-link" href="/review/walkthrough/#project-handoff">Watch the 48-second handoff</Link> or <Link className="text-link" href="/sample-project/">try the Tideway sample</Link> without an account. To use your own project with a teammate, start here.</p>
               <ol className="list-decimal space-y-3 pl-6">
-                <li>Open <Link className="text-link" href="/projects/">Projects</Link> and create a project. Add a brief, decision or next step. In People, choose <strong>Invite by link</strong>, select Viewer or Editor and an expiry, then copy the single-use link and send it privately. The recipient signs in, reviews the project and role, and accepts. This gives them access to this project without creating a personal connection. For an existing connection, choose <strong>Invite a connection</strong>. Their pending invitation appears under <strong>Invitations</strong> in Projects.</li>
-                <li>In ChatGPT, attach SharedMind and ask “Read my current project handoff. Who decided what, and what is still open?” When you ask to contribute, check the project and the exact wording on the review card.</li>
-                <li>For an assistant that accepts text, copy the project handoff into its chat. The copy includes the project revision and entry authors. For a live connection to Codex or another MCP client, open <strong>Connect another agent</strong> in the project, select the client, create a read-only key, and follow the setup shown there.</li>
+                <li>Open <Link className="text-link" href="/projects/">Projects</Link>, create a project and add a decision. In People, choose <strong>Invite by link</strong>. Select Editor so your teammate can revise it. Choose Viewer for read-only access. Send the single-use link privately. Your teammate signs in and accepts. For an existing connection, choose <strong>Invite a connection</strong>. Their pending invitation appears under <strong>Invitations</strong> in Projects.</li>
+                <li>In ChatGPT, attach SharedMind and ask “What did we decide? Quote the wording and link the source.” When your teammate updates it in chat, they review the project and exact wording before publishing.</li>
+                <li>For a live Codex connection, open <strong>Connect another agent</strong>, select Codex and create a read-only key. Store the key in the secret environment shown there and run the displayed setup command. In a new Codex session, ask “What changed since revision 3? Name the original author and latest editor, and link the decision.” Substitute the revision from your first lookup.</li>
+                <li>In the project, select <strong>Refresh status</strong> to see the revision each visible key last fetched. Owners see all active keys. Other members see the keys they issued. In ChatGPT, you can ask “Which readers have fetched the current revision?” This records a tool fetch. Ask your teammate directly if you need confirmation that they acted on the change.</li>
               </ol>
-              <p>Keep the key in your client’s secret settings. Revoke it from the project when you’re finished. Saving your own private notes and sending direct messages still happen in your personal workspace.</p>
+              <details className="border-y py-3">
+                <summary className="cursor-pointer font-medium">Use Apple’s on-device model on a Mac</summary>
+                <div className="mt-3 space-y-3">
+                  <p><Link className="text-link" href="/vault/#project-cli">Install the Vault command-line reader</Link> on a Mac with Apple Intelligence enabled, its model available, and the Swift command-line tools installed. Choose <strong>Other MCP client</strong> in the project, issue a separate key and run this command.</p>
+                  <CopyText value={webEnvironment === "staging" ? "sharedmind-vault project ask --environment staging" : "sharedmind-vault project ask"} label="Copy Mac project command" />
+                  <p className="text-sm text-muted-foreground">From a source checkout with pnpm and uv, use <code>{webEnvironment === "staging" ? "pnpm vault project ask --environment staging" : "pnpm vault project ask"}</code> from the repository root.</p>
+                  <p>Paste the key at the hidden terminal prompt and enter your question. The Mac fetches project entries and selects a passage on-device. The answer includes the source and both contributors when an entry has been edited. If the entries examined do not support an answer, the command reports insufficient evidence.</p>
+                </div>
+              </details>
+              <p>Revoke an agent’s key when its work ends. Copies already received remain with their recipients. For a one-time handoff, you can also copy the project’s attributed text into another chat.</p>
+              <p>Trying this with a client or freelancer? <Link className="text-link" href="/pilot/">Ask about the two-week studio pilot.</Link></p>
             </section>
             {webEnvironment === "production" && <section id="marketplace" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Managed marketplace</h2>

@@ -36,7 +36,7 @@ export default function VaultGuide() {
               <CardContent className="space-y-4">
                 <p>The Mac app saves your full export in an encrypted archive. Download the Mac ZIP from the SharedMind release on GitHub.</p>
                 <div className="flex flex-wrap gap-2">
-                  <Button asChild variant="outline"><a href="https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.5.0">Mac alpha release on GitHub</a></Button>
+                  <Button asChild variant="outline"><a href="https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.6.0">Mac alpha release on GitHub</a></Button>
                   <Button asChild variant="outline"><a href="sharedmind-vault://demo">Open installed Mac demo</a></Button>
                 </div>
                 <p className="text-sm text-muted-foreground">Download the macOS 27 arm64 ZIP, double-click it to extract the app, then move SharedMind Vault to Applications. Open it and choose “Try the demo”. This alpha uses an ad-hoc signature. If your Mac requires a notarized app, you can use the browser notebook above.</p>
@@ -45,6 +45,15 @@ export default function VaultGuide() {
                   <code>pnpm vault:demo</code><CopyButton text="pnpm vault:demo" label="Copy demo command" />
                 </div>
                 <p className="text-sm text-muted-foreground">The demo opens the Tideway field notebook. Choose “Inspect turn” beneath a passage to see its original record. Open “Review and banks” to choose which wording belongs in Fieldwork.</p>
+                <section id="project-cli" className="space-y-3 border-t pt-4">
+                  <h3 className="font-semibold">Install the command-line project reader</h3>
+                  <p className="text-sm">Download the <a className="text-link" href="https://github.com/alliecatowo/sharedmind/releases/download/vault-v0.6.0/sharedmind_vault-0.6.0-py3-none-any.whl">Vault 0.6.0 Python wheel</a>. Compare its SHA-256 with the <a className="text-link" href="https://github.com/alliecatowo/sharedmind/releases/download/vault-v0.6.0/SHA256SUMS">release checksums</a>. In the download folder, install it with uv.</p>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-muted p-4">
+                    <code className="min-w-0 break-all">uv tool install --python 3.14 ./sharedmind_vault-0.6.0-py3-none-any.whl</code>
+                    <CopyButton text="uv tool install --python 3.14 ./sharedmind_vault-0.6.0-py3-none-any.whl" label="Copy wheel install command" />
+                  </div>
+                  <p className="text-sm">To ask about a live project, enable Apple Intelligence and install the Swift command-line tools on your Mac. Then <Link className="text-link" href="/install/#projects">connect a read-only project key</Link> and run <code>sharedmind-vault project ask</code>.</p>
+                </section>
                 <a className="text-link" href="https://github.com/alliecatowo/sharedmind/blob/main/apps/vault/README.md">Mac setup and commands on GitHub</a>
               </CardContent>
             </Card>

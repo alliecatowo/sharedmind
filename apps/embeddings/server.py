@@ -12,6 +12,7 @@ MAX_INPUTS = 9
 MAX_REQUEST_BYTES = 32_000  # Allows JSON escaping within the worker's passage budget.
 TOKENIZER = Tokenizer.from_file("tokenizer.json")
 TOKENIZER.enable_truncation(max_length=512)
+ort.disable_telemetry_events()
 options = ort.SessionOptions()
 options.intra_op_num_threads = 1
 options.inter_op_num_threads = 1
