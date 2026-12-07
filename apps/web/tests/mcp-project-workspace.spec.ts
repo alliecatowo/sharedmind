@@ -5,6 +5,9 @@ import { workspaceCard } from '../../api/src/project-workspace/card';
 
 const host = 'https://workspace-harness.invalid';
 const origin = 'https://sharedmind.example';
+const legacyHostPage = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workspace</title>
+    <style>body{margin:0}iframe{display:block;border:0;width:100%;height:720px}</style>
+    <iframe title="Workspace" sandbox="allow-scripts" src="/card"></iframe></html>`;
 const projectId = '17bf7890-672e-4eeb-9a88-e98cecd72e6f';
 const entryId = '418ed147-c618-4bee-b6c9-ee21705525fc';
 const url = origin + '/projects/?id=' + projectId;
@@ -693,7 +696,7 @@ test('legacy host metadata preserves choices on hydration and clears them on a c
   const shim = '<script>window.openai={toolOutput:'+JSON.stringify(invitationView)+
     ',toolResponseMetadata:{"sharedmind/workspace-session":"legacy-a"},callTool:()=>{throw Error("Unexpected call")}};</script>';
   await page.route(host+'/card', route=>route.fulfill({contentType:'text/html',body:workspaceCard(origin).replace('<head>','<head>'+shim)}));
-  await page.route(host+'/host', route=>route.fulfill({contentType:'text/html',body:'<iframe title="Workspace" sandbox="allow-scripts" src="/card" style="width:100%;height:720px"></iframe>'}));
+  await page.route(host+'/host', route=>route.fulfill({contentType:'text/html',body:legacyHostPage}));
   await page.goto(host+'/host');
   const card = page.frameLocator('iframe');
   const role = card.getByLabel('Project role');
@@ -745,4 +748,168 @@ test('a conversational invitation retains its exact source and rejects a receipt
   await expect(card.locator('#inviteUrl')).toHaveValue('');
   await expect(card.locator('#inviteSourceText')).toBeEmpty();
   expect(calls.map(c => c.arguments.entryId)).toEqual([entryId,entryId]);
+});
+
+const catchupView = { view: 'project', writeScope: true, project: {...project, role: 'viewer'}, url };
+const firstChangePage = {
+  projectId, reviewedThrough: null as number | null, projectRevision: 9, throughRevision: 4,
+  historyStartsAt: 3, completeFromRequestedRevision: false, nextCursor: 'next-page' as string | null,
+  reviewToken: 'page-one-ticket', changes: [
+    { revision: 4, entryId, entryVersion: 2, kind: 'decision', action: 'edited', actorHandle: 'juniper',
+      changedAt: '2026-12-07T08:00:00Z', currentEntryUrl: url + '#entry-' + entryId,
+      currentEntryPreview: { text:'Deliver the <b>blue binding</b> to Cedar bay.', version:3, truncated:true, authorHandle:'rosa', editorHandle:'ellis' } },
+  ],
+};
+const lastChangePage = { ...firstChangePage, throughRevision: 9, nextCursor: null, reviewToken: 'page-two-ticket',
+  changes: [{...firstChangePage.changes[0], revision: 8, action: 'withdrawn', actorHandle: 'ellis', entryVersion: 3, currentEntryUrl: null, currentEntryPreview:null}] };
+
+test('catch-up reads a first-time viewer’s history in pages and saves only the chosen revision', async ({page}) => {
+  const calls: Call[] = [];
+  const {card, messages} = await hostWorkspace(page, catchupView, call => {
+    calls.push(call);
+    if (call.name === 'get_project_catchup') return {structuredContent: call.arguments.cursor ? lastChangePage : firstChangePage};
+    if (call.name === 'mark_project_reviewed') return {structuredContent:{projectId, reviewedThrough:9}};
+    throw new Error('Unexpected tool call');
+  });
+  const button = card.getByRole('button',{name:'Catch up',exact:true});
+  await button.click();
+  const panel = card.getByRole('region',{name:'Your project catch-up'});
+  await expect(panel.getByRole('heading')).toBeFocused();
+  await expect(panel).toContainText('You haven’t saved a place');
+  await expect(panel).toContainText('history begins at revision 3');
+  await expect(panel).toContainText('@juniper edited a decision');
+  await expect(panel).toContainText('Revision 4 · entry v2');
+  await expect(panel).toContainText('Current wording · v3 · excerpt');
+  await expect(panel).toContainText('Author: @rosa · Latest editor: @ellis');
+  await expect(panel).toContainText('Deliver the <b>blue binding</b> to Cedar bay.');
+  await expect(panel.locator('li b')).toHaveCount(0);
+  await expect(panel.getByRole('link',{name:'Read current decision'})).toHaveAttribute('href', url + '#entry-' + entryId);
+  await expect(panel.getByRole('button',{name:'Save through revision 4'})).toBeVisible();
+  await panel.getByRole('button',{name:'Next changes'}).click();
+  await expect(panel).toContainText('@ellis withdrew a decision');
+  await expect(panel).not.toContainText('blue binding');
+  await expect(panel).not.toContainText('Current wording');
+  await expect(panel.getByRole('link')).toHaveCount(0);
+  const save = panel.getByRole('button',{name:'Save through revision 9'});
+  await save.evaluate(element => (element as HTMLButtonElement).click());
+  expect(calls).toEqual([
+    {name:'get_project_catchup',arguments:{projectId}},
+    {name:'get_project_catchup',arguments:{projectId, cursor:'next-page'}},
+  ]);
+  await save.click();
+  await expect(panel).toContainText('Your saved place is revision 9.');
+  expect(calls.at(-1)).toEqual({name:'mark_project_reviewed',arguments:{projectId,throughRevision:9,reviewToken:'page-two-ticket'}});
+  await expect(panel).not.toContainText('ticket');
+  await panel.getByRole('button',{name:'Back to entries'}).click();
+  await expect(button).toBeFocused();
+  expect(messages).toHaveLength(0);
+});
+
+test('a viewer can stop after the first page and resume from that exact covered revision', async ({page}) => {
+  let saved: number | null = null;
+  const calls: Call[] = [];
+  const {card} = await hostWorkspace(page, catchupView, call => {
+    calls.push(call);
+    if (call.name === 'mark_project_reviewed') {
+      expect(call.arguments).toEqual({projectId,throughRevision:4,reviewToken:'page-one-ticket'});
+      saved = 4;
+      return {structuredContent:{projectId,reviewedThrough:saved}};
+    }
+    expect(call.arguments).toEqual({projectId});
+    return {structuredContent:saved === null ? firstChangePage : {...lastChangePage,reviewedThrough:saved,completeFromRequestedRevision:true}};
+  });
+  await card.getByRole('button',{name:'Catch up',exact:true}).click();
+  await card.getByRole('button',{name:'Save through revision 4'}).click();
+  await expect(card.getByText('More changes remain after your saved place.')).toBeVisible();
+  await card.getByRole('button',{name:'Check for changes'}).click();
+  await expect(card.getByText('Your last saved place is revision 4.')).toBeVisible();
+  await expect(card.getByRole('button',{name:'Save through revision 9'})).toBeVisible();
+  expect(calls.map(c=>c.name)).toEqual(['get_project_catchup','mark_project_reviewed','get_project_catchup']);
+});
+
+test('read-only OAuth can check an empty catch-up and use the project activity website to save', async ({page}) => {
+  const calls: Call[] = [];
+  const {card} = await hostWorkspace(page, {...catchupView,writeScope:false}, call => {
+    calls.push(call);
+    return {structuredContent:{...lastChangePage, reviewedThrough:9, completeFromRequestedRevision:true, changes:[]}};
+  });
+  await card.getByRole('button',{name:'Catch up',exact:true}).click();
+  const panel = card.getByRole('region',{name:'Your project catch-up'});
+  await expect(panel).toContainText('No further recorded entry changes.');
+  await expect(panel.getByRole('button',{name:/Save through/})).toHaveCount(0);
+  await expect(panel.getByRole('link',{name:'open project activity on SharedMind'})).toHaveAttribute('href',url+'#activity');
+  await panel.getByRole('button',{name:'Back to entries'}).click();
+  expect(calls).toEqual([{name:'get_project_catchup',arguments:{projectId}}]);
+});
+
+test('a host without interactive tools offers the project activity link directly', async ({page}) => {
+  const {card} = await hostWorkspace(page,catchupView,()=>{throw new Error('Unexpected call');},false);
+  await expect(card.getByRole('link',{name:'Catch up on SharedMind'})).toHaveAttribute('href',url+'#activity');
+  await expect(card.getByRole('button',{name:'Catch up',exact:true})).toHaveCount(0);
+});
+
+for (const pending of ['read','save'] as const) {
+  test('a pending catch-up '+pending+' cannot rewrite another project after navigation', async ({page}) => {
+    let finish: ((value: Result) => void) | undefined;
+    const calls: Call[] = [];
+    const {card} = await hostWorkspace(page,catchupView,call => {
+      calls.push(call);
+      if (call.name === 'get_project_catchup' && pending === 'save') return {structuredContent:firstChangePage};
+      return new Promise<Result>(resolve => {finish=resolve;});
+    });
+    await card.getByRole('button',{name:'Catch up',exact:true}).click();
+    if (pending === 'save') await card.getByRole('button',{name:'Save through revision 4'}).click();
+    await expect.poll(()=>!!finish).toBe(true);
+    const otherId='0af687d4-2062-4013-9441-90d0f0d3596b';
+    await hostResult(page,{structuredContent:{...catchupView,project:{...project,projectId:otherId,title:'Second project'},url:origin+'/projects/?id='+otherId}});
+    await expect(card.getByRole('heading',{name:'Second project'})).toBeVisible();
+    finish!({structuredContent:pending === 'read' ? firstChangePage : {projectId,reviewedThrough:4}});
+    await card.locator('main').evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    await expect(card.getByRole('region',{name:'Your project catch-up'})).toHaveCount(0);
+    await expect(card.locator('body')).not.toContainText('@juniper edited');
+    await expect(card.locator('body')).not.toContainText('Your saved place');
+    expect(calls.filter(c=>c.name==='mark_project_reviewed')).toHaveLength(pending === 'save' ? 1 : 0);
+  });
+}
+
+test('a refused save erases the previous change list and avoids claiming a saved place', async ({page}) => {
+  const {card} = await hostWorkspace(page,catchupView,call=>call.name==='get_project_catchup'
+    ? {structuredContent:firstChangePage} : {isError:true});
+  await card.getByRole('button',{name:'Catch up',exact:true}).click();
+  await card.getByRole('button',{name:'Save through revision 4'}).click();
+  await expect(card.getByRole('status')).toContainText('Could not confirm your saved place.');
+  await expect(card.getByRole('region',{name:'Your project catch-up'})).toHaveCount(0);
+  await expect(card.locator('body')).not.toContainText('@juniper edited');
+  await expect(card.locator('body')).not.toContainText(entry.text);
+});
+
+test('a legacy host reads catch-up through its own tool bridge without silently saving', async ({page}) => {
+  const calls: string[] = [];
+  await page.exposeFunction('legacyCatchup', (name: string) => {
+    calls.push(name);
+    return { structuredContent: firstChangePage };
+  });
+  const shim = '<script>window.openai={toolOutput:' + JSON.stringify(catchupView) + ',callTool:(name)=>window.legacyCatchup(name)};</script>';
+  await page.route(host+'/card', route=>route.fulfill({contentType:'text/html',body:workspaceCard(origin).replace('<head>','<head>'+shim)}));
+  await page.route(host+'/host', route=>route.fulfill({contentType:'text/html',body:legacyHostPage}));
+  await page.goto(host+'/host');
+  const card = page.frameLocator('iframe');
+  await card.getByRole('button',{name:'Catch up',exact:true}).click();
+  await expect(card.getByText('Deliver the <b>blue binding</b> to Cedar bay.')).toBeVisible();
+  await card.getByRole('button',{name:'Back to entries'}).click();
+  expect(calls).toEqual(['get_project_catchup']);
+});
+
+test('an inconsistent history page clears its predecessor and cannot be saved', async ({page}) => {
+  const calls: Call[] = [];
+  const {card} = await hostWorkspace(page,catchupView,call => {
+    calls.push(call);
+    return {structuredContent:call.arguments.cursor ? {...lastChangePage,projectRevision:10} : firstChangePage};
+  });
+  await card.getByRole('button',{name:'Catch up',exact:true}).click();
+  await card.getByRole('button',{name:'Next changes'}).click();
+  await expect(card.getByRole('status')).toContainText('Could not verify current changes');
+  await expect(card.getByRole('button',{name:/Save through/})).toHaveCount(0);
+  await expect(card.locator('body')).not.toContainText('blue binding');
+  expect(calls.map(c=>c.name)).toEqual(['get_project_catchup','get_project_catchup']);
 });

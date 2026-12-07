@@ -18,6 +18,7 @@ const incomingItem = z.strictObject({
 });
 const projectItem = z.strictObject({
   projectId: uid, title: z.string(), role: projectRole, revision, updatedAt: instant, url: z.url(),
+  reviewedThrough: revision.nullable(), entryChangesSinceReview: count.nullable(),
   latestContribution: z.strictObject({
     entryId: uid, kind: contributionKind, revision, authorHandle: z.string().nullable(), editorHandle: z.string().nullable(),
   }).nullable(),
@@ -33,6 +34,7 @@ type ProjectRow = {
   member_id: string | null; updated_at: number; total: number;
   entry_id: string | null; entry_kind: z.infer<typeof contributionKind>; entry_revision: number;
   author_handle: string | null; editor_handle: string | null;
+  reviewed_through: number | null; entry_changes_since_review: number | null;
 };
 type ProjectPreview = Pick<ProjectRow, 'id' | 'revision' | 'member_id' | 'title_ciphertext'>;
 type IncomingRow = {
@@ -45,8 +47,12 @@ type IncomingRow = {
 const projectPage = `SELECT id,title_ciphertext,role,revision,updated_at,member_id,count(*) OVER() AS total
   FROM permitted ORDER BY updated_at DESC,id LIMIT ?`;
 const recentProjects = `SELECT p.*,e.id AS entry_id,e.kind AS entry_kind,e.project_revision AS entry_revision,
-    author.handle AS author_handle,editor.handle AS editor_handle
+    author.handle AS author_handle,editor.handle AS editor_handle,r.reviewed_through,
+    CASE WHEN r.reviewed_through IS NOT NULL THEN
+      (SELECT count(*) FROM project_entry_activity a WHERE a.project_id=p.id AND a.revision>r.reviewed_through)
+    END AS entry_changes_since_review
   FROM (${projectPage}) p
+  LEFT JOIN project_review_points r ON r.project_id=p.id AND r.user_id=(SELECT user_id FROM actor) AND r.member_id IS p.member_id
   LEFT JOIN project_entries e ON e.id=(SELECT id FROM project_entries
     WHERE project_id=p.id ORDER BY project_revision DESC LIMIT 1)
   LEFT JOIN agents author ON author.user_id=e.author_id LEFT JOIN agents editor ON editor.user_id=e.updated_by
@@ -96,6 +102,7 @@ export async function getWorkBrief(env: BrokerEnv, user: string, oauth?: Assista
       }
       return {
         projectId: row.id, title: item.title, role: row.role, revision: row.revision, updatedAt: date(row.updated_at),
+        reviewedThrough: row.reviewed_through, entryChangesSinceReview: row.entry_changes_since_review,
         url: projectUrl(env.ORIGIN, row.id), nextTool: 'get_project_context' as const,
         latestContribution: row.entry_id === null ? null : {
           entryId: row.entry_id, kind: row.entry_kind, revision: row.entry_revision,

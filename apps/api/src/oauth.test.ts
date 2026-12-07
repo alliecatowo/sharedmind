@@ -264,7 +264,11 @@ describe("OAuth token and grant revocation", () => {
       headers: { Cookie: sessionCookie },
     }, env);
     expect(consent.status).toBe(200);
-    const handle = (await consent.text()).match(/name="handle" value="([^"]+)"/)?.[1];
+    const consentText = await consent.text();
+    expect(consentText).toContain("private project review points");
+    expect(consentText).toContain("up to 30 days");
+    expect(consentText).not.toContain("Keep your Work task connected while you are away");
+    const handle = consentText.match(/name="handle" value="([^"]+)"/)?.[1];
     expect(handle).toBeTruthy();
     const cookie = [sessionCookie, ...consent.headers.getSetCookie().map(value => value.split(";")[0])].join("; ");
     if (!live) {
@@ -1010,10 +1014,10 @@ describe("OAuth-backed MCP project handoff", () => {
     db.prepare("INSERT INTO connections(id,user_a_id,user_b_id,state,created_at) VALUES (?,'editor','owner','active',unixepoch())").run(connectionId);
 
     const { tools } = await rpc<{ tools: Tool[] }>(owner, "tools/list", {});
-    for (const name of ["create_project", "list_projects", "get_project_context", "get_project_reader_status", "get_project_follow_status", "review_project_update", "review_project_edit", "publish_reviewed_project_update", "open_project_workspace"]) {
+    for (const name of ["create_project", "list_projects", "get_project_context", "get_project_reader_status", "get_project_follow_status", "get_project_catchup", "mark_project_reviewed", "review_project_update", "review_project_edit", "publish_reviewed_project_update", "open_project_workspace"]) {
       const tool = tools.find(t => t.name === name)!;
       expect(tool._meta?.securitySchemes).toEqual([{ type: "oauth2", scopes: [
-        ["create_project", "publish_reviewed_project_update"].includes(name) ? "sharedmind:write" : "sharedmind:read",
+        ["create_project", "publish_reviewed_project_update", "mark_project_reviewed"].includes(name) ? "sharedmind:write" : "sharedmind:read",
       ] }]);
     }
     expect(tools.find(t => t.name === "publish_reviewed_project_update")?._meta).toMatchObject({
@@ -1025,7 +1029,7 @@ describe("OAuth-backed MCP project handoff", () => {
       securitySchemes: [{ type: "oauth2", scopes: ["sharedmind:write"] }],
     });
     const workspace = tools.find(t => t.name === "open_project_workspace")!;
-    const uri = "ui://sharedmind/project-workspace-v5.html";
+    const uri = "ui://sharedmind/project-workspace-v6.html";
     expect(workspace.inputSchema.required ?? []).toEqual([]);
     expect(workspace._meta).toMatchObject({
       ui: { resourceUri: uri, visibility: ["model", "app"] },
@@ -1035,7 +1039,7 @@ describe("OAuth-backed MCP project handoff", () => {
     const publishedUris = resources.map(resource => resource.uri);
     expect(publishedUris).toContain(uri);
     expect(publishedUris).toContain("ui://sharedmind/project-update-v2.html");
-    for (const oldUri of ["ui://sharedmind/project-workspace-v1.html", "ui://sharedmind/project-workspace-v2.html", "ui://sharedmind/project-workspace-v3.html", "ui://sharedmind/project-workspace-v4.html", "ui://sharedmind/project-update-v1.html"]) {
+    for (const oldUri of ["ui://sharedmind/project-workspace-v1.html", "ui://sharedmind/project-workspace-v2.html", "ui://sharedmind/project-workspace-v3.html", "ui://sharedmind/project-workspace-v4.html", "ui://sharedmind/project-workspace-v5.html", "ui://sharedmind/project-update-v1.html"]) {
       expect(publishedUris).not.toContain(oldUri);
       const cached = await rpc<{ contents: { uri: string; mimeType: string }[] }>(ownerReader, "resources/read", { uri: oldUri });
       expect(cached.contents[0]).toMatchObject({ uri: oldUri, mimeType: "text/html;profile=mcp-app" });
@@ -1053,6 +1057,20 @@ describe("OAuth-backed MCP project handoff", () => {
     const { project } = createProjectOutput.parse({ project: created.structuredContent?.project });
     const projectId = project.id;
     expect(created.structuredContent?.url).toEqual(origin + "/projects/?id=" + projectId);
+    const initialReview = await call(ownerReader, "get_project_catchup", { projectId });
+    expect(initialReview.structuredContent).toMatchObject({
+      reviewedThrough: null, throughRevision: project.revision, changes: [], activityUrl: origin + "/projects/?id=" + projectId + "#activity",
+    });
+    expect((await call(ownerReader, "mark_project_reviewed", {
+      projectId, throughRevision: project.revision, reviewToken: initialReview.structuredContent!.reviewToken,
+    }))._meta).toHaveProperty("mcp/www_authenticate");
+    const ownReview = await call(owner, "get_project_catchup", { projectId });
+    expect((await call(owner, "mark_project_reviewed", {
+      projectId, throughRevision: project.revision, reviewToken: ownReview.structuredContent!.reviewToken,
+    })).structuredContent).toEqual({ projectId, reviewedThrough: project.revision });
+    expect((await call(ownerReader, "get_work_brief", {})).structuredContent).toMatchObject({
+      projects: { items: [{ projectId, reviewedThrough: project.revision, entryChangesSinceReview: 0 }] },
+    });
     const invite = { projectId, role: "viewer", days: 7, idempotencyKey: "library-hours-invite" };
     expect((await call(ownerReader, "prepare_project_invite_link", invite)).isError).toBe(true);
     expect((await call(editor, "prepare_project_invite_link", invite)).isError).toBe(true);

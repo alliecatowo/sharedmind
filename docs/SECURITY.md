@@ -53,6 +53,12 @@ The full workspace audit on December 6, 2026 found a high-severity WebSocket mem
 
 The same release review checked all 33 registry packages in the Mac Vault's current `uv.lock` with `pip-audit`, including optional and platform-specific packages. The scan used exact package names and versions and reported zero known advisories and zero skipped packages.
 
+## Private project review points
+
+Each project member can save their place in the project’s entry history. The database ties that revision to the account and its current membership. Leaving or losing membership clears the record. Previewing a page, fetching through a standalone project key, and receiving a change event leave the saved place untouched. A collaborator’s review point is absent from other members’ views. It records a chosen revision. The product does not use it as proof that anyone read or acted on a particular entry.
+
+A signed page cursor pins the project and its upper revision. A separate signature binds the save action to the authenticated account, credential, membership and range presented. Saving a stale page cannot skip newer changes or rewind a point saved in another client. Live excerpts are limited to entries on that page and are checked again after decryption. The OAuth check also honors an expired or withdrawn provider grant when returning a work brief. The consent page describes project permissions and discloses that a renewal-capable client can retain its approved scopes for up to 30 days. [Tests](../apps/api/src/broker/project-review.test.ts)
+
 ## Encoder operating system
 
 The encoder runs on Red Hat Hardened Images with CPython `3.13.18-1.7.hum1`, pinned by the multi-architecture digest. An offline RPM transaction removes the optional pip installer before the final image is assembled. The image retains its RPM inventory and runs as UID and GID 65534. The application loads its bundled model and tokenizer with network egress disabled. [Encoder recipe](../apps/embeddings/Dockerfile) · [Vendor image guide](https://hummingbird-project.io/docs/using/overview/)

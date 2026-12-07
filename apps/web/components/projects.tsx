@@ -327,12 +327,22 @@ function ProjectCanvas({ id }: { id: string }) {
     if (!citedId || (!navigated && document.activeElement !== document.body)) return;
     focusProjectSource(citedEntryAvailable ? document.getElementById("entry-" + citedId) : unavailableNotice.current);
   }, [citedId, citedEntryAvailable]);
-  const close = () => setPanel(null);
+  const close = () => {
+    setPanel(null);
+    if (window.location.hash === "#activity") {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      window.dispatchEvent(new Event("hashchange"));
+    }
+  };
+  function focusEntry(entryId: string) {
+    focusProjectSource(document.getElementById("entry-" + entryId) ?? unavailableNotice.current);
+  }
   function openEntry(entryId: string) {
-    close();
+    // Replace #activity directly so Next cannot restore an intermediate, fragmentless URL.
+    setPanel(null);
     const next = "#entry-" + encodeURIComponent(entryId);
     if (window.location.hash !== next) window.location.replace(next);
-    else requestAnimationFrame(() => focusProjectSource(document.getElementById("entry-" + entryId) ?? unavailableNotice.current));
+    else requestAnimationFrame(() => focusEntry(entryId));
   }
   async function exitProject(expectedRevision?: number) {
     setLeaving(true);
@@ -563,7 +573,9 @@ function ProjectCanvas({ id }: { id: string }) {
           )}
         </aside>
       </div>
-      {panel?.kind === "activity" && <ProjectActivity id={id} revision={project.revision} close={close} openEntry={openEntry} />}
+      {(panel?.kind === "activity" || (!panel && fragment === "#activity")) && (
+        <ProjectActivity key={project.role} id={id} revision={project.revision} close={close} openEntry={openEntry} focusEntry={focusEntry} />
+      )}
       {panel?.kind === "entry" && writable && (
         <EntryEditor
           project={project}
