@@ -1,5 +1,11 @@
 # SharedMind verification
 
+## Native card publishing in release 0.9.3
+
+A fresh ordinary ChatGPT conversation opened a project review card for a disposable staging project. The card showed the project, entry type, audience and exact proposed wording. The tester selected **Add to project** once. The website then showed one matching decision at revision 2, attributed to the reviewer via their assistant. A separate authenticated read confirmed the same result. Both the temporary project and its decision were removed. Before this change, ChatGPT Settings warned that five private tools could not render their widgets. Refreshing the staging connector cleared the warning.
+
+Desktop and mobile browser tests exercised the five private card actions and their website links. On a host that never initialized the review UI, the Approvals card still opened both website destinations without issuing a send. The current template has a new resource URI so hosts can refresh their cached copy. Already-open conversations can still fetch the older URI. [Review card behavior](CHATGPT_APPROVAL_CARD.md)
+
 ## Invitation consent and project handoff in release 0.9.2
 
 Two independent browser profiles registered passkeys against a local Worker and completed the personal invitation flow. The recipient resumed setup in the same tab, saw the inviter’s name before connecting, and could then use the connection for a message. Desktop and mobile browser checks covered cancellation, issuer withdrawal, switching accounts, old query links and blocked tab storage. A separate two-passkey test resumed a bookmarked sign-in URL from the previous release, completed account setup and delivered a message.

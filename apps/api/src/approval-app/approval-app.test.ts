@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { seconds } from '../broker/db';
@@ -77,11 +78,23 @@ function resultItems(result: Awaited<ReturnType<typeof open>>) {
   return (result._meta?.[reviewKey] as { items?: Array<{ id: string; kind: 'reply' | 'outgoing'; proof: string; expiresAt: number }> } | undefined)?.items ?? [];
 }
 
+async function rpc(method: string, params?: object) {
+  const response = await resourceServer(env).fetch(new Request(env.ORIGIN + '/mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  }), env, {} as ExecutionContext);
+  expect(response.status).toBe(200);
+  const envelope = await response.json() as Record<string, unknown>;
+  expect(envelope.error).toBeUndefined();
+  return envelope.result;
+}
+
 describe('MCP approval card', () => {
   it('describes a standard sandbox resource and app-only send action', () => {
     const [review, release] = approvalAppTools;
     expect(review._meta?.ui).toEqual({ resourceUri: approvalAppResource.uri, visibility: ['model', 'app'] });
-    expect(release._meta?.ui).toEqual({ resourceUri: approvalAppResource.uri, visibility: ['app'] });
+    expect(release._meta?.ui).toEqual({ visibility: ['app'] });
     const { contents: [resource] } = readApprovalAppResource(approvalAppResource.uri, env.ORIGIN);
     expect(resource.mimeType).toBe('text/html;profile=mcp-app');
     expect(resource.text).toContain('Keep private');
@@ -92,26 +105,46 @@ describe('MCP approval card', () => {
   });
 
 
-  it('registers the resource and correctly envelopes MCP JSON-RPC results', async () => {
-    async function rpc(method: string, params?: object) {
-      const response = await resourceServer(env).fetch(new Request(env.ORIGIN + '/mcp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-      }), env, {} as ExecutionContext);
-      expect(response.status).toBe(200);
-      const envelope = await response.json() as Record<string, unknown>;
-      expect(envelope.error).toBeUndefined();
-      return envelope.result;
+  it('keeps private writes callable by their card without declaring that they open another card', async () => {
+    const { tools } = await rpc('tools/list') as { tools: Tool[] };
+    const actions = [
+      { name: 'approve_private_message', opener: 'review_pending_messages', resource: approvalAppResource },
+      { name: 'apply_connection_permission', opener: 'review_connection_permissions', resource: permissionAppResource },
+      { name: 'send_personal_reply', opener: 'write_personal_reply', resource: personalReplyResource },
+      { name: 'apply_memory_access', opener: 'review_memory_access', resource: memoryAppResource },
+      { name: 'publish_reviewed_project_update', opener: 'review_project_update', resource: projectResource },
+    ];
+    const privateWrites = tools.filter(tool =>
+      tool.annotations?.readOnlyHint === false && tool._meta?.['openai/visibility'] === 'private');
+    expect(privateWrites.map(tool => tool.name).sort()).toEqual(actions.map(action => action.name).sort());
+    for (const { name, opener, resource } of actions) {
+      const action = privateWrites.find(tool => tool.name === name)!;
+      expect(action._meta?.ui).toEqual({ visibility: ['app'] });
+      expect(action._meta?.['openai/widgetAccessible']).toBe(true);
+      expect(action._meta).not.toHaveProperty('openai/outputTemplate');
+      const opens = tools.find(tool => tool.name === opener)!;
+      expect(opens._meta?.ui).toMatchObject({ resourceUri: resource.uri, visibility: expect.arrayContaining(['app', 'model']) });
+      expect(opens._meta?.['openai/outputTemplate']).toBe(resource.uri);
+      // A raw MCP caller has write scope in this fixture, but never received the card-private confirmation proof.
+      expect(await rpc('tools/call', { name, arguments: {} })).toMatchObject({ isError: true });
     }
+    const save = tools.find(tool => tool.name === 'save_memory')!;
+    expect(save._meta?.ui).toMatchObject({ resourceUri: memoryAppResource.uri, visibility: expect.arrayContaining(['app', 'model']) });
+    expect(save._meta?.['openai/outputTemplate']).toBe(memoryAppResource.uri);
+  });
+
+  it('registers the resource and correctly envelopes MCP JSON-RPC results', async () => {
     const init = await rpc('initialize', { protocolVersion: '2025-11-25', clientInfo: {
       name: 'synthetic-app-host', version: '1.0.0',
     }, capabilities: {} });
     expect(init).toMatchObject({ capabilities: { resources: {}, tools: {} } });
     expect(await rpc('resources/list')).toEqual({ resources: [workspaceApp.resource, approvalAppResource, permissionAppResource, personalReplyResource, memoryAppResource, projectResource] });
-    expect(await rpc('resources/read', { uri: approvalAppResource.uri })).toMatchObject({
-      contents: [{ mimeType: 'text/html;profile=mcp-app' }],
-    });
+    expect(approvalAppResource.uri).toBe('ui://sharedmind/review-pending-messages-v2.html');
+    for (const uri of [approvalAppResource.uri, 'ui://sharedmind/review-pending-messages-v1.html']) {
+      expect(await rpc('resources/read', { uri })).toMatchObject({
+        contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: expect.stringContaining(env.ORIGIN + '/approvals/') }],
+      });
+    }
     expect(await rpc('tools/list')).toMatchObject({ tools: expect.arrayContaining([
       expect.objectContaining({ name: 'review_pending_messages', annotations: expect.objectContaining({ readOnlyHint: true, destructiveHint: false }) }),
       expect.objectContaining({ name: 'approve_private_message', annotations: expect.objectContaining({ readOnlyHint: false, destructiveHint: true }) }),

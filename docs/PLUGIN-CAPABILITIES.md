@@ -4,6 +4,8 @@ SharedMind lets two people give their assistants a shared place to work. A proje
 
 ## Verified host behavior
 
+**Staging 0.9.3.** The owner clicked **Add to project** in an ordinary ChatGPT review card. The staging website and an independent API read both showed exactly one decision at revision 2 with matching wording. [Native card check](VERIFICATION.md#native-card-publishing-in-release-093)
+
 **Staging 0.9.2.** In a fresh ordinary chat, the tester pasted the request from **Ask in ChatGPT**. ChatGPT distinguished two same-title projects, quoted the selected decision and credited its contributor. The source link in its written answer opened the matching entry on the website. [Blind project handoff check](VERIFICATION.md#invitation-consent-and-project-handoff-in-release-092)
 
 **Staging 0.9.1.** A viewer asked ordinary ChatGPT about an unfollowed project. The private plugin and the website agreed that the viewer had no active subscription or receipt. In a separate two-account test, the website and account MCP returned matching revision and acknowledgment times for a signed delivery. [Receipt checks](VERIFICATION.md#private-delivery-receipts-in-release-091)

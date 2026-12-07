@@ -37,7 +37,7 @@ export const personalReplyTools: Tool[] = [
     description: 'Review wording entered by the owner in the personal reply card. Send requires a second owner action and the private review proof for that exact wording, recipient and conversation.',
     inputSchema:schema(input),outputSchema:schema(actionOutput),
     annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:true},
-    _meta:{ui:{resourceUri:URI,visibility:['app']},'openai/visibility':'private','openai/widgetAccessible':true},
+    _meta:{ui:{visibility:['app']},'openai/visibility':'private','openai/widgetAccessible':true},
   },
 ];
 export const personalReplyResource = {uri:URI,name:'sharedmind-personal-reply',title:'Personal reply',mimeType:appMimeType};

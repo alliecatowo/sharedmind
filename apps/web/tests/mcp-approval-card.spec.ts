@@ -49,7 +49,7 @@ async function mountGuest(page: Page, supported: boolean) {
   }));
   await page.route(host + "/guest", (route) => route.fulfill({
     contentType: "text/html; charset=utf-8",
-    body: `<!doctype html><html lang="en"><title>Synthetic MCP App host</title><iframe title="SharedMind MCP App" sandbox="allow-scripts" src="/card" style="width:100%;border:0" height="680"></iframe><script>${hostScript}</script>`,
+    body: `<!doctype html><html lang="en"><title>Synthetic MCP App host</title><iframe title="SharedMind MCP App" sandbox="allow-scripts allow-popups" src="/card" style="width:100%;border:0" height="680"></iframe><script>${hostScript}</script>`,
   }));
   await page.goto(host + "/guest");
   return page.frameLocator('iframe[title="SharedMind MCP App"]');
@@ -83,9 +83,21 @@ test("the sandboxed review shows exact wording and only sends after an actual us
   await expect(send).toHaveCount(0);
 });
 
-test("unsupported MCP hosts never render a send control", async ({ page }) => {
+test("without an interactive host, both website review links open and no send control appears", async ({ page, context }) => {
+  await context.route("https://sharedmind.example/**", route => route.fulfill({ contentType: "text/html", body: "<title>Website review</title>" }));
   const widget = await mountGuest(page, false);
   await expect(widget.getByRole("status")).toContainText("unavailable");
   await expect(widget.getByRole("button")).toHaveCount(0);
+  for (const [name, path] of [
+    ["Open Approvals on the website", "/approvals/"],
+    ["Open outgoing drafts on the website", "/compose/"],
+  ]) {
+    const link = widget.getByRole("link", { name });
+    const url = "https://sharedmind.example" + path;
+    await expect(link).toHaveAttribute("href", url);
+    const [destination] = await Promise.all([context.waitForEvent("page"), link.click()]);
+    await expect(destination).toHaveURL(url);
+    await destination.close();
+  }
   expect(await page.evaluate(() => (window as Window & { calls?: unknown[] }).calls)).toEqual([]);
 });

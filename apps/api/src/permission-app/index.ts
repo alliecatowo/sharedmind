@@ -48,7 +48,7 @@ export const permissionAppTools: Tool[] = [
     description: 'Apply the exact change displayed on the permission card when the owner confirms it. Requires a current private, connection-specific proof.',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     inputSchema: schema(proofInput), outputSchema: schema(applyOutput),
-    _meta: { ui: { resourceUri: URI, visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
+    _meta: { ui: { visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
   },
 ];
 export const permissionAppResource = { uri: URI, name: 'sharedmind-connection-permissions', title: 'SharedMind connection permissions', mimeType: appMimeType };

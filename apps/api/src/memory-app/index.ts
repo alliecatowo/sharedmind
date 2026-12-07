@@ -36,7 +36,7 @@ export const memoryAppTools: Tool[] = [
     description: 'Apply the single grant or revocation displayed on the owner’s memory card. Requires its private, current confirmation proof.',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     inputSchema: schema(proofInput), outputSchema: resultSchema('applied'),
-    _meta: { ui: { resourceUri: URI, visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
+    _meta: { ui: { visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
   },
 ];
 export const memoryAppResource = { uri: URI, name: 'sharedmind-memory-access', title: 'SharedMind memory access', mimeType: appMimeType };
