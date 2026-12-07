@@ -49,20 +49,24 @@ The same release review checked all 33 registry packages in the Mac Vault's curr
 
 ## Encoder operating system
 
-The earlier Debian 13 image produced 93 distinct OS advisories in Grype, including four critical package matches for the same CPython TLS server callback issue. The replacement uses Wolfi packages with CPython 3.13.18 and OpenSSL 4.0.4. Grype 0.122.1 scanned both Linux AMD64 and ARM64 release builds with the same database used for the Debian scan (December 6, 2026 at 06:20 UTC). Each build had eight distinct CPython matches from NVD and zero high or critical findings. Five were medium, two low and one negligible. Grype reported unknown fix status for all eight. The distributions use different advisory feeds. [Debian advisory](https://security-tracker.debian.org/tracker/CVE-2026-19445) · [Wolfi security advisories](https://github.com/wolfi-dev/advisories)
+The encoder runs on Red Hat Hardened Images with CPython `3.13.18-1.7.hum1`, pinned by the multi-architecture digest. An offline RPM transaction removes the optional pip installer before the final image is assembled. The image retains its RPM inventory and runs as UID and GID 65534. The application loads its bundled model and tokenizer with network egress disabled. [Encoder recipe](../apps/embeddings/Dockerfile) · [Vendor image guide](https://hummingbird-project.io/docs/using/overview/)
 
-The build verifies each OS package against an architecture-specific SHA-256 lock. APK installs from a local mirror and checks the upstream index signature using keys from the pinned Wolfi image. The final image preserves its installed-package database for scanners, runs as UID and GID 65534 and omits the shell and package manager. The service disables ONNX Runtime telemetry before creating an inference session. The container binding disables outbound networking.
+Grype 0.122.1 scanned the final AMD64 and ARM64 images with the same database used for the previous encoder (December 6, 2026 at 06:20 UTC). The previous Wolfi build had five medium, two low and one negligible distinct findings. The Red Hat build resolved those eight IDs. Each architecture now has three distinct medium advisories and one low advisory, across seven package matches, with zero high, critical or ignored matches. The distributions use different advisory feeds. The Red Hat advisories record the Python backports. [POP3](https://access.redhat.com/errata/RHSA-2026:7443) · [HTTP framing](https://access.redhat.com/errata/RHSA-2026:92811) · [Address resolution](https://access.redhat.com/errata/RHSA-2026:93613) · [TLS identity](https://access.redhat.com/errata/RHSA-2026:99570) · [Cookie policy](https://access.redhat.com/errata/RHSA-2026:99776) · [Archive CLI, IMAP and cookie attributes](https://access.redhat.com/errata/RHSA-2026:102265)
 
-Local HTTP tests ran both images with a read-only root and networking disabled. The model and tokenizer matched their pinned hashes. Both builds returned normalized 384-dimensional vectors and ranked the relevant passage first. On AMD64, all three test vectors were byte-identical to the previous encoder.
+| Remaining advisory | Severity | Component in the scan | Application exposure reviewed |
+| --- | --- | --- | --- |
+| CVE-2025-12781 | Medium | `python3.13` and `python3.13-libs` | The embedding API takes JSON text. Its handler does not decode caller-supplied Base64. |
+| CVE-2026-121757 and CVE-2026-124024 | Medium | `glibc` and `glibc-common` | The service uses Unicode text. The candidate root lacks the named CP949 and IBM1390/1399 converter modules. |
+| CVE-2026-53615 | Low | `libuuid` | The advisory concerns the util-linux partition parser. The image contains no `libblkid` shared library and the service does not open disk images. |
 
-To repeat the release scan, run the following from the repository root with a current Grype database. Repeat for `linux/arm64` when updating support for that architecture.
+Nine synthetic inputs, including accented and non-Latin text, produced byte-identical HTTP responses against the previous image on each architecture. Each vector contained 384 normalized dimensions. Both tests checked source ranking, health, input validation, UID/GID and read-only root with external networking disabled. The AMD64 run used a temporary filesystem for local CPU emulation. The model, tokenizer and all 21 Python wheel records matched the previous image. These comparisons cover the tested inputs.
+
+When updating the encoder, pin the official published runtime and builder image indexes, then scan the resulting application image on each target architecture. Compare HTTP output and source ranking against the previous release on the same architecture. For a rollback, redeploy the prior recipe and static assets from the previous Git revision, verify the Container image in Wrangler, and rerun the staging search probe. Retain the prior registry image during release verification.
 
 ```sh
-docker build --platform linux/amd64 -t sharedmind-encoder:audit apps/embeddings
-grype docker:sharedmind-encoder:audit --fail-on high
+docker build --platform linux/amd64 --provenance=false -t sharedmind-encoder:audit apps/embeddings
+grype docker:sharedmind-encoder:audit --platform linux/amd64 --fail-on high
 ```
-
-Wolfi updates can retire revisions from its signed index. When a locked revision becomes unavailable, update the pinned runtime package versions in the Dockerfile, resolve their whole dependency set for each architecture with `apk fetch --recursive` against the signed repository and regenerate the package SHA-256 lock. Rebuild, rescan and run the embedding checks on both architectures. [Encoder build](../apps/embeddings/Dockerfile) · [Package lock](../apps/embeddings/runtime-apks.sha256)
 
 ## Webhook transport image
 

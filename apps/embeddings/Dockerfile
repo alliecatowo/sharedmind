@@ -4,39 +4,14 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --target=/opt/packages --disable-pip-version-check --no-cache-dir --only-binary=:all: --require-hashes -r requirements.txt
 
-# Mirror only the locked packages and the signed upstream index for this architecture.
-ARG TARGETARCH
-COPY runtime-apks.sha256 /tmp/runtime-apks.sha256
-RUN python - <<'PY'
-import hashlib
-import os
-from pathlib import Path
-from urllib.request import urlopen
+# The vendor publishes CPython security backports for this glibc-based runtime.
+FROM registry.access.redhat.com/hi/python:3.13@sha256:2443ef81f776c9753c748f618fa4085fa2a4ae06b39500631057782e49a4bddb AS installed
 
-arch = {"amd64": "x86_64", "arm64": "aarch64"}[os.environ["TARGETARCH"]]
-output = Path("/mirror") / arch
-output.mkdir(parents=True)
-feed = "https://apk.cgr.dev/chainguard/" + arch + "/"
-with urlopen(feed + "APKINDEX.tar.gz", timeout=60) as response:
-    (output / "APKINDEX.tar.gz").write_bytes(response.read())
-for line in Path("/tmp/runtime-apks.sha256").read_text().splitlines():
-    checksum, path = line.split()
-    directory, filename = path.split("/")
-    if directory == arch:
-        with urlopen(feed + filename, timeout=60) as response:
-            data = response.read()
-        if hashlib.sha256(data).hexdigest() != checksum:
-            raise ValueError(f"Checksum mismatch for {filename}")
-        (output / filename).write_bytes(data)
-PY
-
-# APK verifies the upstream index signature and its package checksums offline.
-# Only the installed rootfs and its package inventory enter the service image.
-FROM cgr.dev/chainguard/wolfi-base@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS runtime
-COPY --from=wheels /mirror /mirror
-RUN mkdir /runtime && echo /mirror > /mirror.list && \
-    apk --root /runtime --initdb --keys-dir /etc/apk/keys --repositories-file /mirror.list \
-        --no-network --no-cache --no-scripts add python-3.13=3.13.18_git20261130-r0 libstdc++=16.2.0-r5
+FROM registry.access.redhat.com/hi/python:3.13-builder@sha256:170c28cf4acec3e37a75bc587d8046de2fc39191f2313c087b11e9e16dce0211 AS runtime
+USER 0
+COPY --from=installed / /runtime/
+# All wheels are installed during the build. Remove the optional pip installer and its RPM record.
+RUN --network=none rpm --root /runtime --erase --noscripts --notriggers python-pip-wheel
 
 FROM scratch
 COPY --from=runtime /runtime /
