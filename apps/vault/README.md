@@ -8,7 +8,7 @@ Open the [vault guide](https://sharedmind.alliecatowo.workers.dev/vault/) and ch
 
 ## Open the Mac app
 
-Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.5.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
+Open **SharedMind Vault** and choose **Try the demo** to explore fictional conversations, or **Create vault** to choose a new encrypted file. The Mac app includes its runtime and opens the local workspace in your browser. Build it from this checkout with `pnpm vault:desktop`. [Mac and CLI downloads](https://github.com/alliecatowo/sharedmind/releases/tag/vault-v0.6.0) · [Mac launcher](desktop/README.md) · [Guided file import](IMPORT_UI.md)
 
 ## Try the fictional notebook
 
@@ -24,11 +24,15 @@ The demo requires `uv` on your PATH. The first run installs the locked Python de
 
 ## Ask about one shared project on your Mac
 
-In a SharedMind project, open **Connect another agent**, choose **Other MCP client**, and create a read-only project key. On a Mac with Apple Intelligence enabled and an available Foundation Models runtime, run the following from the repository. Running from source requires the Swift command-line tools.
+In a SharedMind project, open **Connect another agent**, choose **Other MCP client**, and create a read-only project key. On a Mac with Apple Intelligence enabled, its model available and the Swift command-line tools installed, download the [0.6.0 Python wheel](https://github.com/alliecatowo/sharedmind/releases/download/vault-v0.6.0/sharedmind_vault-0.6.0-py3-none-any.whl) and the [release checksums](https://github.com/alliecatowo/sharedmind/releases/download/vault-v0.6.0/SHA256SUMS). In the download folder, compare the first command’s digest with the wheel’s line in SHA256SUMS. Then install with uv and run the reader.
 
 ```sh
-pnpm vault project ask
+shasum -a 256 sharedmind_vault-0.6.0-py3-none-any.whl
+uv tool install --python 3.14 ./sharedmind_vault-0.6.0-py3-none-any.whl
+sharedmind-vault project ask
 ```
+
+If uv reports that its executable directory is missing from PATH, run `uv tool update-shell` and open a new terminal. From a source checkout with pnpm and uv, the same command is `pnpm vault project ask`.
 
 Paste the key at the hidden prompt and enter a question such as “Where should the print proofs be delivered?” The command fetches the current project handoff, asks Apple's model to choose a supporting passage locally, then rereads the source before returning it. Its JSON result includes the exact passage, original author, latest editor, entry version, project revision, and source link. An unsupported question returns `insufficient_evidence`. Opening the source link requires website access to the project.
 

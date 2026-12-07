@@ -81,8 +81,9 @@ export default function Install() {
               <details className="border-y py-3">
                 <summary className="cursor-pointer font-medium">Use Apple’s on-device model on a Mac</summary>
                 <div className="mt-3 space-y-3">
-                  <p>With this repository checked out, Apple Intelligence enabled, its model available, and uv, pnpm and the Swift command-line tools installed, choose <strong>Other MCP client</strong> and issue a separate project key. Run this from the repository root.</p>
-                  <CopyText value={webEnvironment === "staging" ? "pnpm vault project ask --environment staging" : "pnpm vault project ask"} label="Copy Mac project command" />
+                  <p><Link className="text-link" href="/vault/#project-cli">Install the Vault command-line reader</Link> on a Mac with Apple Intelligence enabled, its model available, and the Swift command-line tools installed. Choose <strong>Other MCP client</strong> in the project, issue a separate key and run this command.</p>
+                  <CopyText value={webEnvironment === "staging" ? "sharedmind-vault project ask --environment staging" : "sharedmind-vault project ask"} label="Copy Mac project command" />
+                  <p className="text-sm text-muted-foreground">From a source checkout with pnpm and uv, use <code>{webEnvironment === "staging" ? "pnpm vault project ask --environment staging" : "pnpm vault project ask"}</code> from the repository root.</p>
                   <p>Paste the key at the hidden terminal prompt and enter your question. The Mac fetches project entries and selects a passage on-device. The answer includes the source and both contributors when an entry has been edited. If the entries examined do not support an answer, the command reports insufficient evidence.</p>
                 </div>
               </details>

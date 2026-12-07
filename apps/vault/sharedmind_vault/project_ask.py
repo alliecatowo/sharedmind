@@ -53,7 +53,7 @@ class ProjectReader:
                     "Content-Type": "application/json",
                     "Accept": "application/json, text/event-stream",
                     "MCP-Protocol-Version": PROTOCOL,
-                    "User-Agent": "SharedMind-Vault/0.5 (project reader)",
+                    "User-Agent": "SharedMind-Vault/0.6 (project reader)",
                 },
             )
             response = connection.getresponse()
