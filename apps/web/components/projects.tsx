@@ -334,11 +334,15 @@ function ProjectCanvas({ id }: { id: string }) {
       window.dispatchEvent(new Event("hashchange"));
     }
   };
+  function focusEntry(entryId: string) {
+    focusProjectSource(document.getElementById("entry-" + entryId) ?? unavailableNotice.current);
+  }
   function openEntry(entryId: string) {
-    close();
+    // Replace #activity directly so Next cannot restore an intermediate, fragmentless URL.
+    setPanel(null);
     const next = "#entry-" + encodeURIComponent(entryId);
     if (window.location.hash !== next) window.location.replace(next);
-    else requestAnimationFrame(() => focusProjectSource(document.getElementById("entry-" + entryId) ?? unavailableNotice.current));
+    else requestAnimationFrame(() => focusEntry(entryId));
   }
   async function exitProject(expectedRevision?: number) {
     setLeaving(true);
@@ -570,7 +574,7 @@ function ProjectCanvas({ id }: { id: string }) {
         </aside>
       </div>
       {(panel?.kind === "activity" || (!panel && fragment === "#activity")) && (
-        <ProjectActivity key={project.role} id={id} revision={project.revision} close={close} openEntry={openEntry} />
+        <ProjectActivity key={project.role} id={id} revision={project.revision} close={close} openEntry={openEntry} focusEntry={focusEntry} />
       )}
       {panel?.kind === "entry" && writable && (
         <EntryEditor

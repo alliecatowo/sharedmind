@@ -38,6 +38,7 @@ export function ProjectDialog({
   title,
   description,
   onClose,
+  onCloseAutoFocus,
   busy,
   children,
 }: {
@@ -45,6 +46,7 @@ export function ProjectDialog({
   description: string;
   busy?: boolean;
   onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
   children: ReactNode;
 }) {
   const [trigger] = useState(() =>
@@ -61,6 +63,8 @@ export function ProjectDialog({
         className="project-dialog"
         showCloseButton={!busy}
         onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          if (event.defaultPrevented) return;
           if (trigger?.isConnected) {
             event.preventDefault();
             trigger.focus();

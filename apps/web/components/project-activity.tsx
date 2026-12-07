@@ -32,7 +32,7 @@ type Catchup = Activity & {
   nextCursor: string | null;
   reviewToken: string;
 };
-type ActivityProps = { id: string; revision: number; close: () => void; openEntry: (id: string) => void };
+type ActivityProps = { id: string; revision: number; close: () => void; openEntry: (id: string) => void; focusEntry: (id: string) => void };
 
 function ChangeList({ activity, openEntry, showWording = false }: { activity: Activity; openEntry: ActivityProps["openEntry"]; showWording?: boolean }) {
   return <>
@@ -185,13 +185,25 @@ function RevisionHistory({ id, revision, openEntry }: Pick<ActivityProps, "id" |
   </section>;
 }
 
-export function ProjectActivity({ id, revision, close, openEntry }: ActivityProps) {
+export function ProjectActivity({ id, revision, close, openEntry, focusEntry }: ActivityProps) {
   const [manual, setManual] = useState(false);
+  const destination = useRef<string | null>(null);
+  function selectEntry(entryId: string) {
+    destination.current = entryId;
+    openEntry(entryId);
+  }
   return <ProjectDialog title={manual ? "Revision history" : "Since your last review"}
-    description={manual ? "Look up changes after a particular project revision." : "Your place is private to your account. Your connected assistants can pick up here."} onClose={close}>
+    description={manual ? "Look up changes after a particular project revision." : "Your place is private to your account. Your connected assistants can pick up here."}
+    onClose={close} onCloseAutoFocus={event => {
+      const entryId = destination.current;
+      if (!entryId) return;
+      event.preventDefault();
+      if (new URLSearchParams(window.location.search).get("id") === id && window.location.hash === "#entry-" + encodeURIComponent(entryId))
+        focusEntry(entryId);
+    }}>
     {manual
-      ? <RevisionHistory id={id} revision={revision} openEntry={openEntry} />
-      : <PersonalReview id={id} openEntry={openEntry} />}
+      ? <RevisionHistory id={id} revision={revision} openEntry={selectEntry} />
+      : <PersonalReview id={id} openEntry={selectEntry} />}
     <div className="border-t pt-2">
       <Button variant="ghost" size="sm" onClick={() => setManual(!manual)}>
         {manual ? <Bookmark /> : <History />}{manual ? "Back to my review" : "Look up a revision"}

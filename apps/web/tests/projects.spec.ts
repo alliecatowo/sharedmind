@@ -830,6 +830,20 @@ const withdrawnNote = {
   currentEntryPreview: null,
 };
 
+async function closeActivityAndSettle(page: Page, action: "Close" | "Read current entry") {
+  const dialog = page.getByRole("dialog");
+  await dialog.evaluate(element => {
+    const root = element.ownerDocument.documentElement;
+    delete root.dataset.activityDismissed;
+    // Radix restores focus after unmount. A pre-dismissal frame may already show the destination.
+    element.addEventListener("focusScope.autoFocusOnUnmount", () => {
+      requestAnimationFrame(() => requestAnimationFrame(() => { root.dataset.activityDismissed = "true"; }));
+    }, { once: true });
+  });
+  await dialog.getByRole("button", { name: action, exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-activity-dismissed", "true");
+}
+
 test("a viewer pages a private review, explicitly saves its shown revision, and can catch the next edit", async ({ page }, info) => {
   const { entries } = await fixture(page, "editor");
   const writes: unknown[] = [];
@@ -881,7 +895,7 @@ test("a viewer pages a private review, explicitly saves its shown revision, and 
   await expect(dialog.getByText("Show <b>dry storage</b> on every map.…")).toBeVisible();
   await expect(dialog.locator("b")).toHaveCount(0);
   expect(writes).toEqual([{ reviewToken: "through-4", throughRevision: 4 }]);
-  await dialog.getByRole("button", { name: "Read current entry" }).click();
+  await closeActivityAndSettle(page, "Read current entry");
   await expect(page).toHaveURL(/#entry-d$/);
   await expect(page.getByRole("article", { name: "Cited decision" })).toBeFocused();
   expect(writes).toHaveLength(1);
@@ -964,10 +978,37 @@ test("the activity link survives sign-in, dismisses once, and preserves entry na
   await expect(page.getByRole("heading", { name: projectTitle })).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await page.evaluate(() => { location.hash = "activity"; });
-  await dialog.getByRole("button", { name: "Read current entry" }).click();
+  await closeActivityAndSettle(page, "Read current entry");
+  await expect(page).toHaveURL(/#entry-d$/);
   await expect(page.getByRole("article", { name: "Cited decision" })).toBeFocused();
   await expect(dialog).toHaveCount(0);
   expect(writes).toEqual([]);
+});
+
+test("closing Activity restores its opener and selecting a source focuses the same entry or its unavailable notice", async ({ page }) => {
+  await fixture(page, "editor");
+  let source = "d";
+  await page.route("**/api/projects/harbor/catchup", route => route.fulfill({ json: {
+    projectId: "harbor", reviewedThrough: 2, projectRevision: 4, throughRevision: 4, historyStartsAt: 1,
+    completeFromRequestedRevision: true, changes: [{ ...editedDecision, entryId: source, currentEntryUrl: "#entry-" + source }],
+    nextCursor: null, reviewToken: "unused",
+  } }));
+  await page.goto("/projects/?id=harbor#entry-d");
+  const entry = page.getByRole("article", { name: "Cited decision" });
+  await expect(entry).toBeFocused();
+  const activity = page.getByRole("button", { name: "Activity", exact: true });
+  await activity.focus();
+  await activity.press("Enter");
+  await closeActivityAndSettle(page, "Close");
+  await expect(activity).toBeFocused();
+  await activity.press("Enter");
+  await closeActivityAndSettle(page, "Read current entry");
+  await expect(entry).toBeFocused();
+  source = "removed-before-opening";
+  await activity.click();
+  await closeActivityAndSettle(page, "Read current entry");
+  await expect(page).toHaveURL(/#entry-removed-before-opening$/);
+  await expect(page.getByRole("status").filter({ hasText: "This entry is unavailable in this project." })).toBeFocused();
 });
 
 test("a late review page from a different project never replaces the open review", async ({ page }) => {
