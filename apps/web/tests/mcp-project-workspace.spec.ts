@@ -5,6 +5,9 @@ import { workspaceCard } from '../../api/src/project-workspace/card';
 
 const host = 'https://workspace-harness.invalid';
 const origin = 'https://sharedmind.example';
+const legacyHostPage = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Workspace</title>
+    <style>body{margin:0}iframe{display:block;border:0;width:100%;height:720px}</style>
+    <iframe title="Workspace" sandbox="allow-scripts" src="/card"></iframe></html>`;
 const projectId = '17bf7890-672e-4eeb-9a88-e98cecd72e6f';
 const entryId = '418ed147-c618-4bee-b6c9-ee21705525fc';
 const url = origin + '/projects/?id=' + projectId;
@@ -693,7 +696,7 @@ test('legacy host metadata preserves choices on hydration and clears them on a c
   const shim = '<script>window.openai={toolOutput:'+JSON.stringify(invitationView)+
     ',toolResponseMetadata:{"sharedmind/workspace-session":"legacy-a"},callTool:()=>{throw Error("Unexpected call")}};</script>';
   await page.route(host+'/card', route=>route.fulfill({contentType:'text/html',body:workspaceCard(origin).replace('<head>','<head>'+shim)}));
-  await page.route(host+'/host', route=>route.fulfill({contentType:'text/html',body:'<iframe title="Workspace" sandbox="allow-scripts" src="/card" style="width:100%;height:720px"></iframe>'}));
+  await page.route(host+'/host', route=>route.fulfill({contentType:'text/html',body:legacyHostPage}));
   await page.goto(host+'/host');
   const card = page.frameLocator('iframe');
   const role = card.getByLabel('Project role');
@@ -888,7 +891,7 @@ test('a legacy host reads catch-up through its own tool bridge without silently 
   });
   const shim = '<script>window.openai={toolOutput:' + JSON.stringify(catchupView) + ',callTool:(name)=>window.legacyCatchup(name)};</script>';
   await page.route(host+'/card', route=>route.fulfill({contentType:'text/html',body:workspaceCard(origin).replace('<head>','<head>'+shim)}));
-  await page.route(host+'/host', route=>route.fulfill({contentType:'text/html',body:'<iframe title="Workspace" sandbox="allow-scripts" src="/card" style="width:100%;height:720px"></iframe>'}));
+  await page.route(host+'/host', route=>route.fulfill({contentType:'text/html',body:legacyHostPage}));
   await page.goto(host+'/host');
   const card = page.frameLocator('iframe');
   await card.getByRole('button',{name:'Catch up',exact:true}).click();

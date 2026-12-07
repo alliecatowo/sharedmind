@@ -256,9 +256,11 @@ test("returning from ChatGPT clears a joined project's launch dialog after membe
 test("the bounded preview can export every page at one revision and refuses mixed revisions", async ({
   page,
   context,
+  browserName,
 }) => {
   await fixture(page, "conflict");
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const canInspectClipboard = browserName === "chromium";
+  if (canInspectClipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const entries = Array.from({ length: 27 }, (_, i) =>
     entry("record-" + i, "note", "Log for walking route " + i + "."),
   );
@@ -297,16 +299,19 @@ test("the bounded preview can export every page at one revision and refuses mixe
   await expect(preview).toContainText("Revision 31");
   expect(await preview.inputValue()).not.toContain("Log for walking route 26.");
   await expect(page.getByText(/full handoff includes all 27 entries/)).toBeVisible();
-  await page.evaluate(() => navigator.clipboard.writeText("previous value"));
+  if (canInspectClipboard) await page.evaluate(() => navigator.clipboard.writeText("previous value"));
   await page.getByRole("button", { name: "Copy full handoff" }).click();
   await expect(page.getByText(/project changed while preparing/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Download full handoff" })).toBeDisabled();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("previous value");
+  if (canInspectClipboard) expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("previous value");
   await page.getByRole("button", { name: "Refresh preview" }).click();
   await expect(preview).toContainText("Revision 32");
   await page.getByRole("button", { name: "Copy full handoff" }).click();
   await expect(page.getByText("Full handoff copied.")).toBeVisible();
-  const full = await page.evaluate(() => navigator.clipboard.readText());
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download full handoff" }).click();
+  const full = await readFile((await (await download).path())!, "utf8");
+  if (canInspectClipboard) expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(full);
   expect(full).toContain("Revision 32");
   expect(full).toContain("Project ID: harbor");
   expect(full).toContain(new URL("/projects/?id=harbor", page.url()).href);
@@ -315,9 +320,6 @@ test("the bounded preview can export every page at one revision and refuses mixe
     expect(full).toContain(e.text);
   }
   expect(full).not.toContain("older entries omitted");
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download full handoff" }).click();
-  expect(await readFile((await (await download).path())!, "utf8")).toBe(full);
   expect(pages).toEqual([12, 12, 24, 12, 24]);
 });
 
