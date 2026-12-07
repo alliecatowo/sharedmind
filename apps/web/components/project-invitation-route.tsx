@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { api, ApiError, useResource, type Profile } from "@/lib/api";
 import { projectUrl, type MemberRole } from "@/lib/projects";
 import type { ProjectPerson } from "@/lib/project-handoff";
-import { withReturnPath } from "@/lib/navigation";
+import { projectSourcePath, withReturnPath } from "@/lib/navigation";
 
 import {
   clearPendingProjectInvitation,
@@ -106,7 +106,7 @@ function InvitationReview({
   token: string;
   stored: boolean;
   onCancel: () => void;
-  onAccepted: (id: string) => void;
+  onAccepted: (id: string, entryId?: string) => void;
 }) {
   const [reviewed, setReviewed] = useState<{ details: Preview; userId: string } | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -172,8 +172,8 @@ function InvitationReview({
     setAccepting(true);
     setError("");
     try {
-      const result = await api<{ projectId: string }>("/project-invitations/accept", { token, expectedUserId: userId });
-      if (stillReviewing(generation)) onAccepted(result.projectId);
+      const result = await api<{ projectId: string; entryId?: string }>("/project-invitations/accept", { token, expectedUserId: userId });
+      if (stillReviewing(generation)) onAccepted(result.projectId, result.entryId);
     } catch (e) {
       if (!stillReviewing(generation)) return;
       if (e instanceof ApiError && [404, 410].includes(e.status)) {
@@ -302,9 +302,9 @@ export function ProjectInvitationRoute() {
             token={pending.token}
             stored={pending.stored}
             onCancel={cancel}
-            onAccepted={(id) => {
+            onAccepted={(id, entryId) => {
               cancel();
-              router.replace(projectUrl(id));
+              router.replace(projectSourcePath(id, entryId ?? "") ?? projectUrl(id));
             }}
           />
         ) : (

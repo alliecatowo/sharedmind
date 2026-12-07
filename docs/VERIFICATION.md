@@ -1,5 +1,11 @@
 # SharedMind verification
 
+## Opening a shared decision in release 0.12.0
+
+Local tests cover a website source link for existing members and a single-use project invitation that opens a selected entry after acceptance. The same stored destination is bound to the owner’s private ChatGPT confirmation. Changing or omitting it invalidates that confirmation. The prospective guest sees the owner, project and offered role before deciding whether to join. Existing project invitations still open the project overview. [Broker checks](../apps/api/src/broker/projects.test.ts) · [ChatGPT card checks](../apps/web/tests/mcp-project-workspace.spec.ts)
+
+On the preceding 0.11 release a separate website owner revised a fictional decision, added thirteen newer entries and invited a staging reviewer as a Viewer. A fresh ordinary ChatGPT received only the canonical source link and the question from the install guide. It returned the exact revised wording, contributor and original citation in 19 seconds. The decision was on page two of the authenticated handoff. The owner was also the last editor in this test. After the owner removed that Viewer, an identical question in another fresh chat returned a project-unavailable response. The chat disclosed no wording or contributor names. Both the guest’s website and project handoff returned HTTP 404. This used two synthetic SharedMind accounts and one native ChatGPT account.
+
 ## Project invitations in release 0.11.0
 
 In a fresh ordinary ChatGPT conversation, an owner asked to invite a read-only teammate using the fictional project title. ChatGPT chose the project invitation surface without a tool name or project ID in the request. The owner created a Viewer link and copied it from the card. A separate signed-in website reviewer opened that link, saw the correct project and role, and explicitly accepted. The membership matched the original project ID, had no personal connection attached, and the two accounts’ existing personal connections remained unchanged. A second attempt to use the link failed. A fresh synthetic account outside the protected reviewer group could not preview its link. The test removed the disposable project and cleared the test link from the clipboard.

@@ -9,9 +9,9 @@ import { appProof, proofInput, type AppSubject } from '../mcp-app/proof';
 const input = createProjectInviteInput.extend({ projectId: uid });
 const confirmed = input.extend(proofInput.shape);
 const proofs = appProof('SharedMind project invitation v1', input.extend({ expiresAt: z.number().int().positive() }));
-const reviewOutput = input.pick({ projectId: true, role: true, days: true }).extend({ status: z.literal('ready') });
+const reviewOutput = input.pick({ projectId: true, entryId: true, role: true, days: true }).extend({ status: z.literal('ready') });
 const output = z.strictObject({
-  status: z.literal('issued'), projectId: uid, role: createProjectInviteInput.shape.role, expiresAt: instant,
+  status: z.literal('issued'), projectId: uid, entryId: uid.optional(), role: createProjectInviteInput.shape.role, expiresAt: instant,
 });
 
 const privateMeta = { ui: { visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true };
@@ -45,12 +45,12 @@ export async function callProjectInviteLink(env: BrokerEnv, subject: AppSubject,
   if (name === prepareTool.name) {
     const request = input.safeParse(args);
     if (!request.success) return failure('Select the project, a viewer or editor role, and a duration of one or seven days.');
-    const { projectId, role, days } = request.data;
+    const { projectId, entryId, role, days } = request.data;
     const expiresAt = Math.min(seconds() + 300, subject.expiresAt ?? Infinity);
     try {
       const proof = await proofs.create(env.CONTENT_KEY, subject, { ...request.data, expiresAt });
-      await checkProjectInviteOwner(env, subject.userId, projectId, { channel: 'assistant', oauth: subject, expiresAt });
-      return { structuredContent: { status: 'ready', projectId, role, days },
+      await checkProjectInviteOwner(env, subject.userId, projectId, { channel: 'assistant', oauth: subject, expiresAt }, entryId);
+      return { structuredContent: { status: 'ready', projectId, ...(entryId && { entryId }), role, days },
         content: [{ type: 'text', text: 'Your project invitation selection is ready.' }],
         _meta: { 'sharedmind/project-invite-review': { proof } } };
     } catch (error) {
@@ -59,15 +59,15 @@ export async function callProjectInviteLink(env: BrokerEnv, subject: AppSubject,
   }
   const request = confirmed.safeParse(args);
   if (!request.success) return failure('Use a fresh invitation selection from the project workspace.');
-  const { projectId, role, days, idempotencyKey, proof } = request.data;
+  const { projectId, entryId, role, days, idempotencyKey, proof } = request.data;
   try {
     const intent = await proofs.verify(env.CONTENT_KEY, subject, proof);
-    if (!intent || intent.projectId !== projectId || intent.role !== role || intent.days !== days || intent.idempotencyKey !== idempotencyKey) {
+    if (!intent || intent.projectId !== projectId || intent.entryId !== entryId || intent.role !== role || intent.days !== days || intent.idempotencyKey !== idempotencyKey) {
       return failure('The invitation selection changed or expired. Open a fresh invitation in the project workspace.');
     }
-    const link = await issueProjectInviteLink(env, subject.userId, projectId, { role, days, idempotencyKey },
+    const link = await issueProjectInviteLink(env, subject.userId, projectId, { role, days, idempotencyKey, entryId },
       { channel: 'assistant', oauth: subject, expiresAt: intent.expiresAt });
-    const details = { projectId, role: link.role, expiresAt: link.expiresAt };
+    const details = { projectId, ...(entryId && { entryId }), role: link.role, expiresAt: link.expiresAt };
     const url = new URL('/projects/', env.ORIGIN);
     url.hash = 'invite=' + link.token;
     return { structuredContent: output.parse({ status: 'issued', ...details }),

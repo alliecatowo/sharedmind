@@ -1025,7 +1025,7 @@ describe("OAuth-backed MCP project handoff", () => {
       securitySchemes: [{ type: "oauth2", scopes: ["sharedmind:write"] }],
     });
     const workspace = tools.find(t => t.name === "open_project_workspace")!;
-    const uri = "ui://sharedmind/project-workspace-v4.html";
+    const uri = "ui://sharedmind/project-workspace-v5.html";
     expect(workspace.inputSchema.required ?? []).toEqual([]);
     expect(workspace._meta).toMatchObject({
       ui: { resourceUri: uri, visibility: ["model", "app"] },
@@ -1035,7 +1035,7 @@ describe("OAuth-backed MCP project handoff", () => {
     const publishedUris = resources.map(resource => resource.uri);
     expect(publishedUris).toContain(uri);
     expect(publishedUris).toContain("ui://sharedmind/project-update-v2.html");
-    for (const oldUri of ["ui://sharedmind/project-workspace-v1.html", "ui://sharedmind/project-workspace-v2.html", "ui://sharedmind/project-workspace-v3.html", "ui://sharedmind/project-update-v1.html"]) {
+    for (const oldUri of ["ui://sharedmind/project-workspace-v1.html", "ui://sharedmind/project-workspace-v2.html", "ui://sharedmind/project-workspace-v3.html", "ui://sharedmind/project-workspace-v4.html", "ui://sharedmind/project-update-v1.html"]) {
       expect(publishedUris).not.toContain(oldUri);
       const cached = await rpc<{ contents: { uri: string; mimeType: string }[] }>(ownerReader, "resources/read", { uri: oldUri });
       expect(cached.contents[0]).toMatchObject({ uri: oldUri, mimeType: "text/html;profile=mcp-app" });
@@ -1142,6 +1142,23 @@ describe("OAuth-backed MCP project handoff", () => {
     expect(await call(owner, workspace.name, { intent: "invite" })).toMatchObject({ isError: true });
     expect(await call(owner, workspace.name, { projectId, intent: "invite", cursor: { atRevision: 2, beforeRevision: 2 } }))
       .toMatchObject({ isError: true });
+    const entryId = published.structuredContent!.entryId as string;
+    const targeted = { projectId, entryId, intent: "invite" };
+    const chooser = await call(owner, workspace.name, targeted);
+    expect(chooser.structuredContent).toMatchObject({ view: "invite", inviteEntryId: entryId, url: sourceUrl });
+    expect(chooser._meta?.["sharedmind/invite-destination"]).toEqual({ id: entryId, kind: "decision", excerpt: args.text });
+    expect(JSON.stringify([chooser.structuredContent, chooser.content])).not.toContain(args.text);
+    expect(await call(editor, workspace.name, targeted)).toMatchObject({ isError: true });
+    expect(await call(owner, workspace.name, { projectId, entryId })).toMatchObject({ isError: true });
+    const deliveryInvite = { ...invite, entryId, idempotencyKey: "library-hours-source" };
+    const ready = await call(owner, "prepare_project_invite_link", deliveryInvite);
+    const entryProof = (ready._meta?.["sharedmind/project-invite-review"] as { proof: string }).proof;
+    const issueTargeted = { ...deliveryInvite, proof: entryProof };
+    expect(await call(owner, "create_project_invite_link", { ...issueTargeted, entryId: undefined })).toMatchObject({ isError: true });
+    expect(await call(owner, "create_project_invite_link", { ...issueTargeted, entryId: crypto.randomUUID() })).toMatchObject({ isError: true });
+    const issuedTargeted = await call(owner, "create_project_invite_link", issueTargeted);
+    expect(issuedTargeted.structuredContent).toMatchObject({ entryId, projectId, role: "viewer", status: "issued" });
+    expect(JSON.stringify([issuedTargeted.structuredContent, issuedTargeted.content])).not.toContain("smpi_");
     const opened = await call(ownerReader, workspace.name, { projectId });
     expect(opened).toMatchObject({ structuredContent: { view: "project", writeScope: false, project: {
       title: create.title, entries: [{ text: args.text, kind: "decision", author: { handle: "editor" }, url: sourceUrl }],

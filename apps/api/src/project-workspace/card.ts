@@ -25,7 +25,7 @@ label{display:block;font-size:.9rem}input,textarea,select{max-width:100%;backgro
 #invitePanel{
   --invite-surface:#fffefa;--invite-control:#fff;--invite-control-line:#889489;
   display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:1rem;align-items:center;
-  grid-template-areas:"head head" "intro intro" "fields fields" "access access" "notice notice" "action manage";
+  grid-template-areas:"head head" "intro intro" "source source" "fields fields" "access access" "notice notice" "action manage";
   width:100%;max-width:44rem;margin:16px 0;padding:clamp(16px,3.5vw,26px);
   border:1px solid var(--line);border-radius:12px;background:var(--invite-surface);color-scheme:light
 }
@@ -36,6 +36,7 @@ label{display:block;font-size:.9rem}input,textarea,select{max-width:100%;backgro
 #closeInvite{flex:0 0 auto;display:grid;place-items:center;width:36px;height:36px;margin:-5px -6px 0 0;padding:0;border:0;background:transparent;color:var(--sub)}
 #closeInvite:hover{color:var(--ink);background:var(--wash)}
 #invitePanel .invite-intro{grid-area:intro;max-width:63ch;margin-top:4px;color:var(--sub);font-size:.94rem}
+#inviteSource{grid-area:source;border-inline-start:2px solid var(--line);padding-inline-start:10px;margin-top:12px}#inviteSource a{font-weight:600}#inviteSource p{color:var(--sub);font-size:.88rem}
 #inviteOptions,#inviteResult{display:contents}
 #invitePanel .invite-fields{grid-area:fields;display:grid;grid-template-columns:1.28fr 1fr;gap:14px;margin-top:20px}
 #invitePanel label{display:block;font-size:.88rem;font-weight:600;line-height:1.4}
@@ -54,7 +55,7 @@ label{display:block;font-size:.9rem}input,textarea,select{max-width:100%;backgro
 #manageInvites:hover{color:var(--ink);text-decoration-color:currentColor}
 #invitePanel :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(max-width:360px){#invitePanel .invite-fields{grid-template-columns:1fr 1fr;gap:10px}#invitePanel{column-gap:8px}#generateInvite,#copyInvite{padding-inline:11px}}
-@media(max-width:280px){#invitePanel .invite-fields{grid-template-columns:1fr}#invitePanel{grid-template-areas:"head head" "intro intro" "fields fields" "access access" "notice notice" "action action" "manage manage"}#manageInvites{justify-self:start;margin-top:2px}}
+@media(max-width:280px){#invitePanel .invite-fields{grid-template-columns:1fr}#invitePanel{grid-template-areas:"head head" "intro intro" "source source" "fields fields" "access access" "notice notice" "action action" "manage manage"}#manageInvites{justify-self:start;margin-top:2px}}
 @media(forced-colors:active){#invitePanel select{appearance:auto}#invitePanel .invite-select::after{display:none}}
 #status{margin-top:10px}.empty{padding:12px 0;color:var(--sub)}.list-heading{margin-top:16px}.search-row input{flex:1;min-width:9rem}.search-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 </style></head><body><main>
@@ -73,6 +74,7 @@ label{display:block;font-size:.9rem}input,textarea,select{max-width:100%;backgro
 <button id="closeInvite" type="button" aria-label="Close invitation" title="Close invitation"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m5 5 10 10m0-10L5 15"/></svg></button>
 </header>
 <p class="invite-intro">The first person to accept this link joins the project. Your personal connections and private memories stay separate.</p>
+<div id="inviteSource" hidden><a id="inviteSourceLink" target="_blank" rel="noopener noreferrer">Entry they’ll open after joining</a><p id="inviteSourceText" dir="auto"></p></div>
 <div id="inviteOptions">
 <div class="invite-fields">
 <label for="inviteRole">Project role<span class="invite-select"><select id="inviteRole" aria-describedby="inviteEffect"><option value="viewer">Viewer</option><option value="editor">Editor</option></select></span></label>

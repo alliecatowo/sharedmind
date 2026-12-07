@@ -454,16 +454,17 @@ const invitationView = {
 const invitationUrl = origin + '/projects/#invite=smpi_' + 'a'.repeat(43);
 
 function invitationResponse(call: Call, link = invitationUrl): Result {
-  const { projectId: id, role, days } = call.arguments;
+  const { projectId: id, role, days, entryId } = call.arguments;
+  const target = entryId ? { entryId } : {};
   if (call.name === 'prepare_project_invite_link') return {
-    structuredContent: { status: 'ready', projectId: id, role, days },
+    structuredContent: { status: 'ready', projectId: id, role, days, ...target },
     _meta: { 'sharedmind/project-invite-review': { proof: 'owner-reviewed' } },
   };
   if (call.name !== 'create_project_invite_link') throw new Error('Unexpected tool call');
   const expiresAt = new Date(Date.now() + Number(days) * 86_400_000).toISOString();
   return {
-    structuredContent: { status: 'issued', projectId: id, role, expiresAt },
-    _meta: { 'sharedmind/project-invite': { projectId: id, role, expiresAt, url: link } },
+    structuredContent: { status: 'issued', projectId: id, role, expiresAt, ...target },
+    _meta: { 'sharedmind/project-invite': { projectId: id, role, expiresAt, url: link, ...target } },
   };
 }
 
@@ -707,4 +708,41 @@ test('legacy host metadata preserves choices on hydration and clears them on a c
   await expect(role).toHaveValue('editor');
   await notify('legacy-b');
   await expect(role).toHaveValue('viewer');
+});
+
+test('an owner can invite a teammate to start at one decision without issuing access on selection', async ({page}) => {
+  const calls: Call[] = [];
+  const {card, messages} = await hostWorkspace(page, ownerView, call => { calls.push(call); return invitationResponse(call); });
+  const invite = card.getByRole('article').filter({hasText:entry.text}).getByRole('button',{name:'Invite to this decision'});
+  await invite.click();
+  await expect(card.locator('#inviteSourceText')).toHaveText(entry.text);
+  await expect(card.locator('#inviteSourceLink')).toHaveAttribute('href',url+'#entry-'+entryId);
+  await card.getByRole('button',{name:'Close invitation'}).click();
+  await expect(invite).toBeFocused();
+  expect(calls).toHaveLength(0);
+  await invite.click();
+  await card.getByRole('button',{name:'Create viewer link'}).click();
+  await expect(card.locator('#inviteUrl')).toHaveValue(invitationUrl);
+  expect(calls.map(c => c.arguments.entryId)).toEqual([entryId,entryId]);
+  expect(messages).toHaveLength(0);
+});
+
+test('a conversational invitation retains its exact source and rejects a receipt for a different entry', async ({page}) => {
+  const calls: Call[] = [];
+  const {card} = await hostWorkspace(page, directory, call => {
+    calls.push(call);
+    return invitationResponse(call.name === 'create_project_invite_link' ? {...call, arguments:{...call.arguments, entryId:undefined}} : call);
+  });
+  const targetedView = {...invitationView,inviteEntryId:entryId,url:url+'#entry-'+entryId};
+  await hostResult(page,{structuredContent:targetedView});
+  await expect(card.locator('#inviteSourceLink')).toBeVisible();
+  await expect(card.locator('#inviteSourceText')).toBeEmpty();
+  await hostResult(page, {structuredContent:targetedView,
+    _meta:{'sharedmind/invite-destination':{id:entryId,kind:'decision',excerpt:entry.text}}});
+  await expect(card.locator('#inviteSourceText')).toHaveText(entry.text);
+  await card.getByRole('button',{name:'Create viewer link'}).click();
+  await expect(card.getByRole('status')).toContainText('could not be confirmed');
+  await expect(card.locator('#inviteUrl')).toHaveValue('');
+  await expect(card.locator('#inviteSourceText')).toBeEmpty();
+  expect(calls.map(c => c.arguments.entryId)).toEqual([entryId,entryId]);
 });

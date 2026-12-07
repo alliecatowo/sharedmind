@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CopyButton, dateText, ErrorBox, errorText } from "@/components/shared";
 import { ProjectDialog, RoleSelect } from "@/components/project-dialogs";
 import { Button } from "@/components/ui/button";
@@ -8,29 +8,40 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, ApiError, useResource } from "@/lib/api";
 import { projectPath, type MemberRole, type Project } from "@/lib/projects";
+import { projectSourcePath } from "@/lib/navigation";
+import type { ProjectEntry } from "@/lib/project-handoff";
 
 type InviteLink = { id: string; role: MemberRole; expiresAt: string };
 type Issued = InviteLink & { token: string };
 
-export function ProjectInviteLinks({ project, onClose }: { project: Project; onClose: () => void }) {
+export function ProjectInviteLinks({ project, entry, onClose, refreshProject }: {
+  project: Project; entry?: ProjectEntry; onClose: () => void; refreshProject?: () => Promise<void>;
+}) {
   const path = projectPath(project.id) + "/invite-links";
-  const list = useResource<{ links: InviteLink[] }>(path);
+  const list = useResource<{ links: InviteLink[] }>(entry ? null : path);
+  const [inviting, setInviting] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const sourceInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (inviting) form.current?.querySelector("select")?.focus();
+    else sourceInput.current?.focus();
+  }, [inviting]);
   const [role, setRole] = useState<MemberRole>("viewer");
-  const [days, setDays] = useState(7);
+  const [days, setDays] = useState(entry ? 1 : 7);
   const [issued, setIssued] = useState<Issued | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const request = useRef<{ role: MemberRole; days: number; key: string } | null>(null);
   async function create() {
-    if (busy) return;
+    if (busy || project.role !== "owner" || (entry && !inviting)) return;
     setBusy(true);
     setError("");
     if (!request.current || request.current.role !== role || request.current.days !== days) {
       request.current = { role, days, key: crypto.randomUUID() };
     }
     try {
-      const result = await api<Issued>(path, { role, days, idempotencyKey: request.current.key });
+      const result = await api<Issued>(path, { role, days, idempotencyKey: request.current.key, ...(entry && { entryId: entry.id }) });
       request.current = null;
       setIssued(result);
       await list.reload();
@@ -40,6 +51,7 @@ export function ProjectInviteLinks({ project, onClose }: { project: Project; onC
         request.current = null;
         await list.reload();
       }
+      if (entry && e instanceof ApiError && [403, 404, 409, 410].includes(e.status)) await refreshProject?.();
     } finally {
       setBusy(false);
     }
@@ -58,11 +70,32 @@ export function ProjectInviteLinks({ project, onClose }: { project: Project; onC
       setBusy(false);
     }
   }
+  if (entry && !inviting) {
+    const sourcePath = projectSourcePath(project.id, entry.id);
+    if (!sourcePath) return null;
+    const url = window.location.origin + sourcePath;
+    return (
+      <ProjectDialog title={"Share " + entry.kind} onClose={onClose}
+        description={`This link opens the current version in ${project.title}. The recipient needs project access to read it.`}>
+        <div className="project-form">
+          <Label htmlFor="entry-source-link">Source link</Label>
+          <Input ref={sourceInput} id="entry-source-link" readOnly dir="ltr" value={url} onFocus={(e) => e.currentTarget.select()} />
+          <div><CopyButton text={url} label="Copy source link" /></div>
+        </div>
+        {project.role === "owner" && <div className="space-y-2 border-t pt-3">
+          <p className="text-sm text-muted-foreground">To give someone access to the whole project, create a separate invitation.</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => setInviting(true)}>Invite to project</Button>
+        </div>}
+      </ProjectDialog>
+    );
+  }
   const url = issued && window.location.origin + "/projects/#invite=" + encodeURIComponent(issued.token);
   return (
     <ProjectDialog
-      title="Project invitation links"
-      description={`Invite someone to ${project.title} without making a personal connection. The first person who joins gets the role you choose. Manage their ongoing access in People.`}
+      title={entry ? "Invite to project" : "Project invitation links"}
+      description={entry
+        ? `The first eligible person to accept gets the role you choose across all of ${project.title}. After joining, they open this ${entry.kind}.`
+        : `Invite someone to ${project.title} without making a personal connection. The first person who joins gets the role you choose. Manage their ongoing access in People.`}
       onClose={onClose}
       busy={busy}
     >
@@ -83,7 +116,7 @@ export function ProjectInviteLinks({ project, onClose }: { project: Project; onC
           </div>
         </div>
       ) : (
-        <form
+        <form ref={form}
           className="project-form"
           onSubmit={(event) => {
             event.preventDefault();
@@ -101,7 +134,12 @@ export function ProjectInviteLinks({ project, onClose }: { project: Project; onC
           </Button>
         </form>
       )}
-      <div className="space-y-2 border-t pt-3">
+      {entry && <Button type="button" variant="ghost" className="justify-self-start" disabled={busy} onClick={() => {
+        setIssued(null);
+        setError("");
+        setInviting(false);
+      }}>Back to source link</Button>}
+      {!entry && <div className="space-y-2 border-t pt-3">
         <h3 className="font-medium">Unused links</h3>
         {list.error && (
           <>
@@ -137,7 +175,7 @@ export function ProjectInviteLinks({ project, onClose }: { project: Project; onC
             )}
           </div>
         ))}
-      </div>
+      </div>}
     </ProjectDialog>
   );
 }

@@ -358,11 +358,12 @@ it('publishes only an exact reviewed private excerpt with live source and destin
 });
 
 type IssuedLink = { id: string; token: string; role: 'viewer' | 'editor'; expiresAt: string };
-async function issueLink(role: IssuedLink['role'] = 'viewer', key = crypto.randomUUID()) {
+async function issueLink(role: IssuedLink['role'] = 'viewer', key = crypto.randomUUID(), entryId?: string) {
   const response = await req('alice', 'POST', path() + '/invite-links', {
     role,
     days: 1,
     idempotencyKey: key,
+    entryId,
   });
   expect(response.status).toBe(201);
   return response.json<IssuedLink>();
@@ -379,6 +380,95 @@ function useLink(user: string, action: 'preview' | 'accept', token: string, expe
     env,
   );
 }
+
+it('returns the selected entry only on acceptance and opens its current authorized wording', async () => {
+  const target = await addProjectEntry(env, 'alice', id, add, web('alice'));
+  const other = await addProjectEntry(env, 'alice', id, { ...add, text: 'Other wording.', idempotencyKey: 'other-entry' }, web('alice'));
+  const key = crypto.randomUUID();
+  const link = await issueLink('viewer', key, target.entryId);
+  const before = await useLink('casey', 'preview', link.token);
+  expect(Object.keys(await before.clone().json()).sort()).toEqual(['expiresAt', 'owner', 'projectId', 'role', 'title']);
+  expect((await req('casey', 'GET', path())).status).toBe(404);
+  expect((await req('alice', 'POST', path() + '/invite-links', { role: 'viewer', days: 1, entryId: other.entryId, idempotencyKey: key })).status).toBe(409);
+  expect(db.prepare('SELECT entry_id FROM project_invite_links').all()).toEqual([{ entry_id: target.entryId }]);
+  const updated = 'Use the east exit.';
+  await editProjectEntry(env, 'alice', id, target.entryId,
+    { expectedVersion: 1, text: updated, idempotencyKey: 'change-directions' }, web('alice'));
+  expect(await (await useLink('casey', 'accept', link.token, 'casey')).json()).toEqual({ projectId: id, entryId: target.entryId });
+  const canvas = await readProject(env, 'casey', id, web('casey'));
+  expect(canvas.project.role).toBe('viewer');
+  expect(canvas.entries.find(entry => entry.id === target.entryId)).toMatchObject({ text: updated, version: 2 });
+  const denied = await useLink('bob', 'accept', link.token);
+  expect(denied.status).toBe(404);
+  expect(await denied.text()).not.toContain(target.entryId);
+});
+
+it('keeps member access and the original anchor when the selected entry is subsequently withdrawn', async () => {
+  const target = await addProjectEntry(env, 'alice', id, add, web('alice'));
+  const link = await issueLink('viewer', crypto.randomUUID(), target.entryId);
+  const before = await (await useLink('casey', 'preview', link.token)).json();
+  expect((await req('alice', 'DELETE', path() + '/entries/' + target.entryId,
+    { expectedVersion: 1, idempotencyKey: 'withdraw-before-join' })).status).toBe(200);
+  expect(await (await useLink('casey', 'preview', link.token)).json()).toEqual(before);
+  const results = await Promise.all(['casey', 'bob'].map(user => useLink(user, 'accept', link.token)));
+  expect(results.map(result => result.status).sort()).toEqual([200, 404]);
+  expect(await results.find(result => result.ok)!.json()).toEqual({ projectId: id, entryId: target.entryId });
+  const guest = results[0]!.ok ? 'casey' : 'bob';
+  const canvas = await readProject(env, guest, id, web(guest));
+  expect(canvas.project.role).toBe('viewer');
+  expect(canvas.entries).toEqual([]);
+});
+
+it('issues no link if the destination is missing, belongs to a different project, or disappears at issuance', async () => {
+  const foreignProject = (await createProject(env, 'bob', create, web('bob'))).project;
+  const foreignEntry = await addProjectEntry(env, 'bob', foreignProject.id, add, web('bob'));
+  const target = await addProjectEntry(env, 'alice', id, add, web('alice'));
+  const issue = (user: string, entryId: string) => req(user, 'POST', path() + '/invite-links',
+    { role: 'editor', days: 1, entryId, idempotencyKey: 'only-valid-destination' });
+  const missing = await issue('alice', crypto.randomUUID());
+  expect(missing.status).toBe(404);
+  const missingError = await missing.json();
+  for (const response of [await issue('alice', foreignEntry.entryId), await issue('casey', target.entryId)]) {
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(missingError);
+  }
+  const batch = env.DB.batch.bind(env.DB);
+  vi.spyOn(env.DB, 'batch').mockImplementationOnce(async statements => {
+    db.prepare('DELETE FROM project_entries WHERE id=?').run(target.entryId);
+    return batch(statements) as never;
+  });
+  const withdrawn = await issue('alice', target.entryId);
+  expect(withdrawn.status).toBe(404);
+  expect(await withdrawn.json()).toEqual(missingError);
+  expect(db.prepare('SELECT count(*) AS n FROM project_invite_links').get()?.n).toBe(0);
+});
+
+it('shows only the selected owner excerpt and rechecks its version and credential after decryption', async () => {
+  const { getProjectInviteDestination } = await import('./project-invite-links');
+  const words = 'Meet   here.\n' + '🌱'.repeat(150) + 'private tail';
+  const target = await addProjectEntry(env, 'alice', id, { ...add, text: words }, web('alice'));
+  const excerpt = (user: string) => getProjectInviteDestination(env, user, id, target.entryId, web(user));
+  expect(await excerpt('alice')).toEqual({ id: target.entryId, kind: 'brief', excerpt: 'Meet here. ' + '🌱'.repeat(109) });
+  await join('editor');
+  await expect(excerpt('bob')).rejects.toMatchObject({ status: 404 });
+  const foreign = (await createProject(env, 'alice', { ...create, idempotencyKey: 'other-editable-project' }, web('alice'))).project;
+  await expect(getProjectInviteDestination(env, 'alice', foreign.id, target.entryId, web('alice'))).rejects.toMatchObject({ status: 404 });
+  const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+  vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (...args) => {
+    const plain = await decrypt(...args);
+    await editProjectEntry(env, 'alice', id, target.entryId,
+      { expectedVersion: 1, text: 'A different destination description.', idempotencyKey: 'refresh-excerpt' }, web('alice'));
+    return plain;
+  });
+  await expect(excerpt('alice')).rejects.toMatchObject({ status: 404 });
+  expect((await excerpt('alice')).excerpt).toBe('A different destination description.');
+  vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (...args) => {
+    const plain = await decrypt(...args);
+    db.prepare('DELETE FROM auth_session WHERE id=?').run(web('alice').sessionId);
+    return plain;
+  });
+  await expect(excerpt('alice')).rejects.toMatchObject({ status: 404 });
+});
 
 it('binds native invitation issuance to the selected project, authenticated owner, and exact role and expiry', async () => {
   const { callProjectInviteLink } = await import('../project-workspace/invitations');
@@ -608,6 +698,36 @@ it('isolates real people, public directory reviewers, staging reviewers and stag
     }
     expect((await useLink(partner!, 'accept', token)).status).toBe(200);
   }
+});
+
+it('redeems an outstanding 0.11 link after migration using the original project-only response', async () => {
+  const { invitationHash, randomInvitationCode } = await import('./crypto');
+  const legacy = new DatabaseSync(':memory:');
+  try {
+    legacy.exec('PRAGMA foreign_keys=ON');
+    for (const file of readdirSync(migrations).sort().filter(name => name.endsWith('.sql') && name < '0033')) {
+      legacy.exec(readFileSync(new URL(file, migrations), 'utf8'));
+    }
+    const migratedEnv = { ...env, DB: sqliteBinding(legacy) };
+    for (const user of ['alice', 'casey']) {
+      legacy.prepare('INSERT INTO auth_user(id,username) VALUES (?,?)').run(user, user);
+      await setProfile(migratedEnv, user, { handle: user, displayName: user });
+      legacy.prepare('INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES (?,?,?,unixepoch()+3600)')
+        .run(web(user).sessionId, user, user);
+    }
+    const { project } = await createProject(migratedEnv, 'alice', create, web('alice'));
+    const token = 'smpi_' + randomInvitationCode();
+    legacy.prepare(`INSERT INTO project_invite_links(id,project_id,request_key,token_hash,role,expires_at)
+      VALUES(?,?,?,?,'editor',unixepoch()+3600)`).run(crypto.randomUUID(), project.id, 'old-key', await invitationHash(token));
+    legacy.exec(readFileSync(new URL('0033_project_invite_destination.sql', migrations), 'utf8'));
+    expect(legacy.prepare('SELECT entry_id FROM project_invite_links').get()?.entry_id).toBeNull();
+    const result = await app.request('/api/project-invitations/accept', {
+      method: 'POST', headers: { 'test-user': 'casey', 'content-type': 'application/json' }, body: JSON.stringify({ token }),
+    }, migratedEnv);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ projectId: project.id });
+    expect((await readProject(migratedEnv, 'casey', project.id, web('casey'))).project.role).toBe('editor');
+  } finally { legacy.close(); }
 });
 
 it('migrates a connected membership and reader without changing the project revision or breaking revocation', () => {

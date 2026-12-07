@@ -125,6 +125,7 @@ function clearDraft() {
   show("compose", false);
 }
 function reset() {
+  rootInviteEntry = null;
   clearInvitation();
   show("inviteActions", false);
   show("invite", false);
@@ -224,7 +225,17 @@ function render(result, summary = result?.structuredContent) {
   const session = result?._meta?.["sharedmind/workspace-session"];
   const signature = JSON.stringify([summary, typeof session === "string" ? session : null]);
   // A host may hydrate the identical tool result twice, including after a private action.
-  if (signature === rootSignature) return;
+  const preview = result?._meta?.["sharedmind/invite-destination"];
+  const excerpt = summary.inviteEntryId && preview?.id === summary.inviteEntryId && typeof preview.excerpt === "string"
+    ? preview.excerpt : "";
+  if (signature === rootSignature) {
+    // Some hosts send private metadata after the public result. Keep an already issued link visible.
+    if (excerpt && rootInviteEntry?.id === summary.inviteEntryId) {
+      rootInviteEntry.excerpt = excerpt;
+      if (selectedInviteEntry === rootInviteEntry) el("inviteSourceText").textContent = excerpt;
+    }
+    return;
+  }
   rootSignature = signature;
   writeScope = summary.writeScope === true;
   if (summary.view === "invite") {
@@ -233,11 +244,17 @@ function render(result, summary = result?.structuredContent) {
     if (summary.intent !== "invite" || !data?.id || typeof data.title !== "string" || !["owner","editor","viewer"].includes(data.role)) { unavailable(); return; }
     reset();
     project = { projectId:data.id, title:data.title, role:data.role, revision:data.revision };
+    if (summary.inviteEntryId) {
+      rootInviteEntry = { id:summary.inviteEntryId, excerpt };
+    }
     el("title").textContent = project.title;
     el("detail").textContent = project.role + " access";
     el("website").href = projectLink(project.projectId);
     show("back", canCall());
     showInvitationAccess();
+    if (rootInviteEntry) {
+      el("inviteFallback").href = el("website").href = editSource(site, project.projectId, rootInviteEntry.id);
+    }
     message("");
     openInvitation();
     return;
@@ -420,6 +437,15 @@ function drawEntries() {
       edit.type = "button";
       edit.onclick = event => { if (event.isTrusted) selectRevision(item,searching); };
       article.append(edit);
+    }
+    if (canInvite()) {
+      const invite = create("button", "Invite to this " + (labels[item.kind] || "entry").toLowerCase(), "flat");
+      invite.type = "button";
+      invite.setAttribute("aria-controls","invitePanel");
+      invite.onclick = event => {
+        if (event.isTrusted) openInvitation({ id:item.id, excerpt:item.text.slice(0,120) }, invite);
+      };
+      article.append(invite);
     }
     const discuss = discussButton(item, item.kind);
     if (discuss) article.append(discuss);
