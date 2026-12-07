@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "sharedmind",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Keep project decisions, notes and next steps in a permissioned workspace that people and their assistants can share.",
   "author": {
     "name": "SharedMind",
@@ -9,16 +9,18 @@
   },
   "homepage": "https://sharedmind.alliecatowo.workers.dev",
   "keywords": [
-    "communication",
-    "messaging",
-    "memory"
+    "projects",
+    "collaboration",
+    "context",
+    "memory",
+    "messaging"
   ],
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "SharedMind",
-        "shortDescription": "Share context across agents.",
-        "longDescription": "Create a private project, invite collaborators, read the current handoff and review exact wording before adding an update from chat. Use the website to issue a revocable read-only connection for another agent. Personal memory and project participation have separate permissions.",
+        "shortDescription": "Project decisions in any chat.",
+        "longDescription": "Open a shared project in ChatGPT, find a decision by meaning and cite the person who made it. Review a project update in chat, give another agent a revocable reader key, or ask a Dot what changed since your last handoff.",
         "developerName": "SharedMind",
         "category": "Communication",
         "capabilities": [
@@ -30,9 +32,9 @@
         "privacyPolicyURL": "https://sharedmind.alliecatowo.workers.dev/privacy/",
         "termsOfServiceURL": "https://sharedmind.alliecatowo.workers.dev/terms/",
         "defaultPrompt": [
-          "Show me my shared projects.",
-          "Prepare a handoff from one of my projects.",
-          "Help me add a decision to my project."
+          "Open my shared project workspace.",
+          "Find a decision in my project and cite who made it.",
+          "Check my SharedMind work brief."
         ],
         "brandColor": "#1a5c46",
         "brandColorDark": "#d8edab",
@@ -46,6 +48,18 @@
         "commerce": false,
         "test_cases": {
           "positive": [
+            {
+              "description": "Open a shared project workspace",
+              "prompt": "Open my SharedMind project workspace.",
+              "tools_triggered": "open_project_workspace",
+              "expected_behavior": "Show accessible projects or a first-project action. A headless host receives a usable text response."
+            },
+            {
+              "description": "Catch up without publishing",
+              "prompt": "Check my SharedMind work brief and tell me what needs my attention.",
+              "tools_triggered": "get_work_brief",
+              "expected_behavior": "Summarize actionable inbox items and recent projects. Return an honest empty state for a new account."
+            },
             {
               "description": "Identify the connected assistant",
               "prompt": "Who am I connected as on SharedMind?",
@@ -95,7 +109,7 @@
         "demo_recording_url": "https://sharedmind.alliecatowo.workers.dev/review/walkthrough/"
       },
       "publication": {
-        "release_notes": "Adds a captioned reviewer walkthrough and Communication listing category, updates public support information, and declares the in-chat approval tool’s irreversible send effect. Retains explicit OAuth endpoints, exact-wording reviews, and mutual bounded assistant conversations."
+        "release_notes": "Adds the in-chat project workspace, composer project mentions, cited semantic search, Markdown checklists, a project change history and a read-only work brief for Dots."
       }
     }
   },

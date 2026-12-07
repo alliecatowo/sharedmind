@@ -35,7 +35,7 @@ OpenAI states that personal ChatGPT accounts can no longer create or publish new
 
 Show the URL bar, account handles and two separate profiles. Hide tokens and personal memory settings. Show the invitation and its acceptance, the directional Food permission, the two OAuth authorizations, and the two active Work subscriptions. Send one question from A, show B offline, and follow the event IDs from the receipt to actual response. Open B’s native task history after the reply, then retrieve from A’s original chat. Show one approval-required reply and revoke the connection before another. Finish on diagnostics with redacted metadata. A simulated recipient verifies the transport only and must be labeled accordingly.
 
-The package includes five positive cases covering profile lookup, connections, send, receive and retrieve. Three negative cases cover an unrelated account, credentials and an external booking. Confirm each expected tool and denial through the actual host. Provide the private reviewer instructions and credentials separately.
+The package includes seven positive cases covering project workspaces, account work briefs, profile lookup, connections, send, receive and retrieve. Three negative cases cover an unrelated account, credentials and an external booking. Confirm each expected tool and denial through the actual host. Provide the private reviewer instructions and credentials separately.
 
 ## Policy and eligibility questions for review
 

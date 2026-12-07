@@ -211,12 +211,20 @@ it('issues isolated read-only credentials, fences membership and rejects cross-p
     return projectMcp(new Request(env.ORIGIN+'/project-mcp',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream',Authorization:'Bearer '+bearer},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),env);
   }
   const tools = await (await rpc(secret,'tools/list',{})).json() as {result:{tools:{name:string}[]}};
-  expect(tools.result.tools.map(t=>t.name)).toEqual(['get_project_context']);
+  expect(tools.result.tools.map(t=>t.name)).toEqual(['get_project_context', 'search_project_entries', 'get_project_changes']);
+  const catchUp = {name:'get_project_changes',arguments:{afterRevision:1}};
+  expect(await (await rpc(secret,'tools/call',catchUp)).text()).toContain('historyStartsAt');
+  expect(await (await rpc(secret,'tools/call',{...catchUp,arguments:{afterRevision:1,projectId:id}})).text()).toContain('Supply the previous revision');
   const read = {name:'get_project_context',arguments:{}};
   const result = await (await rpc(secret,'tools/call',read)).json() as {result:{structuredContent:{projectId:string;role:string;entries:{text:string}[]}}};
   expect(result.result.structuredContent).toMatchObject({projectId:id,role:'viewer',entries:[{text:add.text}]});
   expect(await (await req('alice','GET',readers)).json()).toMatchObject({readers:[{id:readerId,lastReadRevision:expect.any(Number),lastReadAt:expect.any(String)}]});
   expect(await (await rpc(secret,'tools/call',{name:'get_my_memories',arguments:{}})).text()).toContain('Unknown project reader tool');
+  const search = {name:'search_project_entries',arguments:{query:'south exit'}};
+  const found = await (await rpc(secret,'tools/call',search)).json();
+  expect(found).toMatchObject({result:{structuredContent:{results:[{text:add.text,authorHandle:'alice'}],method:'keyword'}}});
+  expect(await (await rpc(secret,'tools/call',{name:'search_my_memories',arguments:{query:'private'}})).text()).toContain('Unknown project reader tool');
+  expect(await (await rpc(secret,'tools/call',{...search,arguments:{query:'search',projectId:id}})).text()).toContain('Supply a search query');
   const other = await createProject(env,'alice',{title:'Another private space',idempotencyKey:'other-project-space'},web('alice'));
   expect(await (await rpc(secret,'tools/call',{name:'get_project_context',arguments:{projectId:other.project.id}})).text()).toContain('Supply only the cursor');
   expect((await req('casey','DELETE',readers+'/'+readerId)).status).toBe(404);
@@ -536,4 +544,42 @@ it('requires a website session inside the link routes even when another channel 
   expect((await useLink('casey', 'preview', link.token)).status).toBe(200);
   expect(db.prepare('SELECT count(*) AS n FROM project_invite_links').get()!.n).toBe(1);
   expect(db.prepare('SELECT count(*) AS n FROM project_members').get()!.n).toBe(0);
+});
+
+it('paginates long project documents without skipping, splitting or repeating any entry', async () => {
+  const ids = [];
+  for (let n = 0; n < 4; n++) {
+    const body = { ...add, text: String(n).repeat(8_000), idempotencyKey: 'long-brief-' + n };
+    const response = await req('alice', 'POST', path() + '/entries', body);
+    expect(response.status).toBe(201);
+    ids.push((await response.json() as { entryId: string }).entryId);
+  }
+  expect((await req('alice', 'POST', path() + '/entries', { ...add, text: 'a'.repeat(8_001) })).status).toBe(400);
+  const first = await getProjectHandoff(env, 'alice', id, web('alice'));
+  expect(first.entries).toHaveLength(2);
+  expect(first.omittedCount).toBe(2);
+  const second = await getProjectHandoff(env, 'alice', id, web('alice'), first.nextCursor!);
+  expect(second.nextCursor).toBeNull();
+  expect([...first.entries, ...second.entries].map(e => e.id)).toEqual(ids.reverse());
+});
+
+it('returns attributed entry changes, protects withdrawn wording and erases history on project deletion', async () => {
+  await join('editor');
+  const added = await addProjectEntry(env, 'bob', id, add, web('bob'));
+  await editProjectEntry(env, 'alice', id, added.entryId,
+    { text: 'Updated private test wording.', expectedVersion: 1, idempotencyKey: 'test-history-edit' }, web('alice'));
+  const changes = path() + '/changes?afterRevision=' + (added.revision - 1);
+  const before = await (await req('bob','GET',changes)).json() as { changes: { action:string; actorHandle:string; currentEntryUrl:string|null }[] };
+  expect(before.changes.map(c => [c.action, c.actorHandle])).toEqual([['added','bob'], ['edited','alice']]);
+  expect(before.changes[0]?.currentEntryUrl).toContain('#entry-' + added.entryId);
+  expect((await req('casey','GET',changes)).status).toBe(404);
+  const withdrawn = await req('alice','DELETE',path() + '/entries/' + added.entryId,
+    { expectedVersion: 2, idempotencyKey: 'test-history-delete' });
+  const current = await withdrawn.json() as { revision:number };
+  const after = await (await req('bob','GET',changes)).json() as typeof before;
+  expect(after.changes.map(c => c.currentEntryUrl)).toEqual([null,null,null]);
+  expect(after.changes.at(-1)).toMatchObject({ action:'withdrawn', actorHandle:'alice' });
+  expect(JSON.stringify(after)).not.toContain('test wording');
+  expect((await req('alice','DELETE',path(), { expectedRevision: current.revision })).status).toBe(200);
+  expect(db.prepare('SELECT count(*) AS n FROM project_entry_activity').get()?.n).toBe(0);
 });

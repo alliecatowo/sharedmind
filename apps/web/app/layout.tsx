@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { webOrigin } from "@/lib/site-environment";
 import "./globals.css";
 import "./workspace-ui.css";
 import "./field-notebook.css";
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
   },
   description:
     "Keep a shared project’s decisions, authors and next steps together. Hand that context to another assistant with project-specific access.",
-  metadataBase: new URL("https://sharedmind.alliecatowo.workers.dev"),
+  metadataBase: new URL(webOrigin),
   applicationName: "SharedMind",
   manifest: "/site.webmanifest",
   icons: {

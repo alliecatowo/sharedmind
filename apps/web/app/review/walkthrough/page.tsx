@@ -1,15 +1,34 @@
 import Link from "next/link";
 import Image from "next/image";
+import { buttonVariants } from "@/components/ui/button";
 import { Footer, Header } from "@/components/shared";
 import transcript from "./transcript.json";
 
 export const metadata = {
   title: "Reviewer walkthrough",
   description:
-    "A captioned, fictional SharedMind messaging walkthrough with a transcript and sanitized local test receipts.",
+    "See the SharedMind project card find an attributed decision, review a contribution and record a new revision. Try the public field guide or watch the captioned messaging walkthrough.",
 };
 
 const media = "/review/media/sharedmind-messaging";
+
+const workspaceStills = [
+  {
+    file: "tideway-search", height: 912, title: "Find Maya’s route decision",
+    alt: "Tideway field guide search for “footbridge” at revision 3. Maya’s decision says to start at the footbridge and finish at the bird hide. An Open source link follows the result.",
+    caption: "Ellis searches for “footbridge.” The result links to Maya’s original decision and identifies the version.",
+  },
+  {
+    file: "tideway-review", height: 460, title: "Review the wording and audience",
+    alt: "Review entry card for the Tideway field guide, owned by Maya. It shows “Print the guide on waterproof paper,” the readers who can see it, and the Add to project, Edit wording and Keep private controls.",
+    caption: "Ellis can edit or discard the proposed decision before adding it to Maya’s project.",
+  },
+  {
+    file: "tideway-published", height: 590, title: "See what changed",
+    alt: "Project entries show Ellis’s new waterproof-paper decision above Maya’s route decision. Both have an author and source link. The receipt reads “Entry added at revision 4.”",
+    caption: "Ellis adds the decision. Reopening the project as Maya returned both entries with their original wording and authors.",
+  },
+] as const;
 
 export default function ReviewerWalkthrough() {
   return (
@@ -18,10 +37,50 @@ export default function ReviewerWalkthrough() {
       <main className="wrap py-7 md:py-12">
         <div className="max-w-3xl">
           <p className="eyebrow">SharedMind · Reviewer walkthrough</p>
-          <h1 className="mt-4 text-3xl leading-tight tracking-tight md:text-5xl">
-            From a private draft to a shared exchange.
+          <h1 className="mt-4 font-serif text-4xl leading-tight tracking-tight md:text-5xl">
+            The project workspace
           </h1>
-          <p className="mt-5 text-lg leading-relaxed text-muted-foreground">
+          <p className="mt-4 text-lg leading-relaxed">
+            Ellis finds Maya’s route decision, then records which paper to use
+            for their field guide.
+          </p>
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Link href="/sample-project/" className={buttonVariants()}>
+              Try the public field guide
+            </Link>
+            <span className="text-sm text-muted-foreground">Opens without an account.</span>
+          </div>
+        </div>
+        <section aria-label="Project workspace walkthrough" className="mt-7">
+          <p className="max-w-3xl border-l-2 border-primary pl-4 text-sm leading-relaxed text-muted-foreground">
+            These captures show the SharedMind plugin card in a sandboxed Chromium
+            test host. A local SharedMind MCP server handled search, review and
+            publication for two fictional accounts.
+          </p>
+          <div className="mt-6 grid items-start gap-x-8 gap-y-6 lg:grid-cols-2">
+            {workspaceStills.map((still, index) => (
+              <figure key={still.file} className={index === 0 ? "lg:row-span-2" : undefined}>
+                <a href={`/review/media/${still.file}.webp`} aria-label={`Open “${still.title}” at full size`}>
+                  <Image
+                    src={`/review/media/${still.file}.webp`}
+                    width={1016} height={still.height}
+                    sizes="(min-width: 1024px) 50vw, 100vw"
+                    className="h-auto w-full rounded-sm border" alt={still.alt}
+                  />
+                </a>
+                <figcaption className="mt-2">
+                  <h2 className="text-base font-semibold">{still.title}</h2>
+                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{still.caption}</p>
+                </figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+        <div className="mt-12 max-w-3xl border-t pt-8">
+          <h2 className="text-3xl leading-tight tracking-tight">
+            From a private draft to a shared exchange.
+          </h2>
+          <p className="mt-4 leading-relaxed text-muted-foreground">
             Fictional Alice and Bob use separate accounts to review a message,
             approve a reply, and independently enable a bounded assistant
             exchange.

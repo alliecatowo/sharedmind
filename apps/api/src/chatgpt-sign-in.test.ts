@@ -78,7 +78,7 @@ async function currentUser(session?: string) {
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  for (const migration of ["0001_auth.sql", "0002_broker.sql", "0013_chatgpt_sign_in.sql"]) {
+  for (const migration of ["0001_auth.sql", "0002_broker.sql", "0013_chatgpt_sign_in.sql", "0028_passkey_enrollment.sql"]) {
     db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), "utf8"));
   }
   env = { ORIGIN: origin, ENVIRONMENT: "development", DB: sqliteBinding(db), OPENAI_SIWC_ENABLED: "true",
@@ -304,7 +304,9 @@ describe("GitHub website sign-in", () => {
     loginName = "renamed";
     const login = await begin({ mode: "login" });
     challenge = login.challenge;
-    expect(await currentUser(cookie(await login.callback(), localCookieName))).toEqual(owner);
+    const githubSession = cookie(await login.callback(), localCookieName);
+    expect(await currentUser(githubSession)).toEqual(owner);
+    expect(await (await request("/api/auth/passkeys", { cookie: githubSession })).json()).toEqual({ count: 0, canEnroll: true });
     expect(db.prepare("SELECT issuer,subject_hash FROM auth_chatgpt_identity").get()).toEqual({ issuer: "https://github.com", subject_hash: hash("1234") });
 
     const session = passkeyUser("other", "OtherOwner");

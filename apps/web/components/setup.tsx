@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
+import { webOrigin, webEnvironment } from "@/lib/site-environment";
 import { Activity, CheckCheck, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -159,13 +160,17 @@ export function Setup() {
   const status = useResource<{ status: AgentStatus }>("/status");
   const [busy, setBusy] = useState(false);
   const s = status.data?.status;
-  const origin = useSyncExternalStore(
-    () => () => {},
-    () => window.location.origin,
-    () => "",
-  );
-  const endpoint = `${origin}/mcp`;
-  const setupPrompt = workSetupPrompt(origin);
+  const endpoint = `${webOrigin}/mcp`;
+  const setupPrompt = workSetupPrompt(webOrigin);
+  if (webEnvironment === "development") {
+    return (
+      <AppShell active="ChatGPT setup">
+        <h1 className="text-2xl">Connect a local MCP client</h1>
+        <p className="my-3">This server runs on localhost. Use the installation guide to connect a local MCP Inspector or open the staging ChatGPT setup.</p>
+        <Link className="text-link" href="/install/#chatgpt">Open the connection guide</Link>
+      </AppShell>
+    );
+  }
   return (
     <AppShell active="ChatGPT setup">
       <div className="workspace-ui setup-workspace">
@@ -202,7 +207,7 @@ export function Setup() {
                   <p>
                     Open ChatGPT Plugins in the account and workspace you want
                     to connect. Select plus → Add custom MCP server, name it
-                    SharedMind, and enter this endpoint under Connection. Choose
+                    {webEnvironment === "staging" ? "SharedMind Staging" : "SharedMind"}, and enter this endpoint under Connection. Choose
                     OAuth with dynamic registration, review the warning, and
                     select Create as a plugin. Sign in to this SharedMind
                     account when asked.

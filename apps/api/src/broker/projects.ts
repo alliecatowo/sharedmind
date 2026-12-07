@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BrokerError, idempotencyKey, instant, uid, userText } from './contracts';
+import { boundedUserText, BrokerError, idempotencyKey, instant, uid } from './contracts';
 import { decrypt, encrypt, fingerprint } from './crypto';
 import { date, requireRecord, type BrokerEnv } from './db';
 import { currentReader, type MemoryReadAccess } from './memory-access';
@@ -29,13 +29,14 @@ export const projectHandoffOutput = record({
 });
 export const createProjectInput = record({ title: z.string().trim().min(1).max(100).refine(s => !/[\p{Cc}\p{Cf}]/u.test(s)), idempotencyKey });
 export const createProjectOutput = record({ project });
-export const addProjectEntryInput = record({ kind, text: userText, idempotencyKey });
+const projectText = boundedUserText(8_000);
+export const addProjectEntryInput = record({ kind, text: projectText, idempotencyKey });
 export const projectMemoryCopyInput = addProjectEntryInput.extend({
   memoryId: uid, memoryRevision: uid,
   // Preserve the selected substring, including line endings and indentation.
   text: z.string().min(1).max(1200).refine(value => !!value.trim() && !/[\uD800-\uDFFF]/u.test(value)),
 });
-export const editProjectEntryInput = record({ text: userText, expectedVersion: positive, idempotencyKey });
+export const editProjectEntryInput = record({ text: projectText, expectedVersion: positive, idempotencyKey });
 export const removeProjectEntryInput = record({ expectedVersion: positive, idempotencyKey });
 export const projectWriteOutput = record({ entryId: uid, version: positive, revision: positive });
 export const inviteProjectMemberInput = record({ connectionId: uid, role: memberRole, idempotencyKey });
@@ -71,7 +72,7 @@ export function projectScope(env: BrokerEnv, user: string, access: Access, proje
   return scopedActor(env, user, projectId, reader.sql, reader.bindings);
 }
 
-type ProjectReader = { channel: 'project-reader'; readerId: string };
+export type ProjectReader = { channel: 'project-reader'; readerId: string };
 // Project-link members joined this project directly. A connection invitation
 // remains tied to the exact active relationship on which it was accepted.
 const liveMembership = `(m.connection_id IS NULL OR (k.state='active' AND
@@ -156,7 +157,8 @@ export async function createProject(env: BrokerEnv, user: string, input: z.infer
   return { project: await getProject(env, user, receipt.id, access) };
 }
 
-const entriesSelect = `SELECT e.*,a.id AS author_agent,a.handle AS author_handle,a.display_name AS author_name,
+const entriesSelect = `SELECT e.id,e.kind,e.ciphertext,e.version,e.created_at,e.updated_at,
+    e.project_revision,e.authoring_channel,e.updated_via,a.id AS author_agent,a.handle AS author_handle,a.display_name AS author_name,
     b.id AS editor_agent,b.handle AS editor_handle,b.display_name AS editor_name
   FROM permitted p JOIN project_entries e ON e.project_id=p.id
   LEFT JOIN agents a ON a.user_id=e.author_id LEFT JOIN agents b ON b.user_id=e.updated_by`;
@@ -188,12 +190,16 @@ export async function readProject(env: BrokerEnv, user: string, id: string, acce
   return { project: item, entries, members };
 }
 
-export async function getProjectHandoff(env: BrokerEnv, user: string, id: string, access: Access | ProjectReader,
-  cursor?: z.infer<typeof projectCursor>) {
-  const scope = access.channel === 'project-reader'
+export function projectReadScope(env: BrokerEnv, user: string, id: string, access: Access | ProjectReader) {
+  return access.channel === 'project-reader'
     ? scopedActor(env, user, id, `FROM project_readers WHERE id=? AND sponsor_user_id=? AND project_id=?
       AND revoked_at IS NULL AND expires_at>unixepoch()`, [access.readerId, user, id])
     : projectScope(env, user, access, id);
+}
+
+export async function getProjectHandoff(env: BrokerEnv, user: string, id: string, access: Access | ProjectReader,
+  cursor?: z.infer<typeof projectCursor>) {
+  const scope = projectReadScope(env, user, id, access);
   const range = cursor ? 'WHERE e.project_revision<?' : '';
   const args = cursor ? [cursor.beforeRevision] : [];
   const [info, content, count] = await env.DB.batch([
@@ -205,9 +211,16 @@ export async function getProjectHandoff(env: BrokerEnv, user: string, id: string
   if (cursor && row.revision !== cursor.atRevision) throw changed();
   const title = await decrypt(env.CONTENT_KEY, row.id, row.title_ciphertext);
   const rows = content!.results as (EntryRow & { project_revision: number })[];
-  const entries = await Promise.all(rows.map(e => decodeEntry(env, e)));
+  const decoded = await Promise.all(rows.map(e => decodeEntry(env, e)));
+  const entries: typeof decoded = [];
+  let remainingCharacters = 18_000;
+  for (const entry of decoded) {
+    if (entry.text.length > remainingCharacters) break;
+    entries.push(entry);
+    remainingCharacters -= entry.text.length;
+  }
   const omittedCount = (count!.results[0] as { n: number }).n - entries.length;
-  const nextCursor = omittedCount ? { beforeRevision: rows[rows.length-1]!.project_revision, atRevision: row.revision } : null;
+  const nextCursor = omittedCount ? { beforeRevision: rows[entries.length-1]!.project_revision, atRevision: row.revision } : null;
   await checkRevision(scope, row);
   return { projectId: id, title, role: access.channel === 'project-reader' ? 'viewer' as const : row.role,
     revision: row.revision, entries, omittedCount, nextCursor };

@@ -34,6 +34,7 @@ import {
   disconnectEvents,
   getEventDiagnostics,
 } from "./events/delivery";
+export { SearchEmbeddingContainer } from "./broker/embedding-container";
 export { WebhookTransportContainer } from "./events/container";
 
 const app = new Hono<{ Bindings: Env; Variables: { userId: string; sessionId?: string } }>();

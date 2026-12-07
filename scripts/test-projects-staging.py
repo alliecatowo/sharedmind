@@ -104,8 +104,8 @@ def verify(owner, peer):
             "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "sharedmind-project-smoke", "version": "1"},
         })["result"]
         catalog = project_rpc(native, key["secret"], "tools/list")["result"]["tools"]
-        check([t["name"] for t in catalog] == ["get_project_context"], "Unexpected project-reader tools")
-        check(catalog[0]["annotations"]["readOnlyHint"] is True, "Reader tool lacks read-only annotation")
+        check([t["name"] for t in catalog] == ["get_project_context", "search_project_entries", "get_project_changes"], "Unexpected project-reader tools")
+        check(all(tool["annotations"]["readOnlyHint"] for tool in catalog), "Reader tool lacks read-only annotation")
         result = project_rpc(native, key["secret"], "tools/call", {"name": "get_project_context", "arguments": {}})["result"]
         handoff = result["structuredContent"]
         check(handoff["projectId"] == pid and handoff["role"] == "viewer" and handoff["revision"] == entry["revision"],
@@ -115,11 +115,18 @@ def verify(owner, peer):
         check(returned["id"] == entry["entryId"] and returned["text"] == wording["text"] and
               returned["author"]["agentId"] == peer_profile["agentId"] and returned["version"] == entry["version"],
               "Authored project entry did not survive the handoff")
+        search = project_rpc(native, key["secret"], "tools/call", {
+            "name": "search_project_entries", "arguments": {"query": "west observatory", "limit": 1},
+        })["result"]["structuredContent"]
+        check(search["projectRevision"] == entry["revision"] and search["results"][0]["id"] == entry["entryId"]
+              and search["results"][0]["url"].endswith("#entry-" + entry["entryId"]), "Scoped search citation mismatch")
+        check(private_marker not in json.dumps(search) and note["id"] not in json.dumps(search), "Private note leaked into search")
+        print(f"Verified scoped search, method {search['method']}, semantic sources {search['semanticCount']}.", flush=True)
         full_result = json.dumps(result)
         check(private_marker not in full_result and note["id"] not in full_result, "Private note leaked into handoff")
         personal = project_rpc(native, key["secret"], "tools/call", {"name": "get_my_memories", "arguments": {}})
         check("error" in personal or personal.get("result", {}).get("isError"), "Personal tool accessible with project key")
-        print(f"Verified standalone MCP {init['protocolVersion']}, one read-only tool, project revision {handoff['revision']}, "
+        print(f"Verified standalone MCP {init['protocolVersion']}, two read-only tools, project revision {handoff['revision']}, "
               "entry provenance and exclusion of the synthetic private note.", flush=True)
 
         copied = call(owner, path + "/from-memory", {

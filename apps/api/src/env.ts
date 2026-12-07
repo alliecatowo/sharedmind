@@ -20,6 +20,9 @@ export interface Env {
   DIRECTORY_REVIEW_PASSWORD_B?: string;
   CONTENT_KEY: string;
   AUTH_LIMITER?: RateLimit;
+  SEARCH_LIMITER?: RateLimit;
+  SEARCH_QUERY_LIMITER?: RateLimit;
+  SEARCH_EMBEDDINGS?: DurableObjectNamespace;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET?: string;
   OPENAI_DOMAIN_CHALLENGE?: string;

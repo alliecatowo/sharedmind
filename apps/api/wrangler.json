@@ -108,6 +108,16 @@
             "limit": 30,
             "period": 60
           }
+        },
+        {
+          "name": "SEARCH_LIMITER",
+          "namespace_id": "7591",
+          "simple": { "limit": 15, "period": 60 }
+        },
+        {
+          "name": "SEARCH_QUERY_LIMITER",
+          "namespace_id": "7601",
+          "simple": { "limit": 60, "period": 60 }
         }
       ],
       "triggers": {
@@ -118,6 +128,10 @@
           {
             "name": "CALLBACK_TRANSPORT",
             "class_name": "WebhookTransportContainer"
+          },
+          {
+            "name": "SEARCH_EMBEDDINGS",
+            "class_name": "SearchEmbeddingContainer"
           }
         ]
       },
@@ -125,6 +139,10 @@
         {
           "tag": "v1",
           "new_sqlite_classes": ["WebhookTransportContainer"]
+        },
+        {
+          "tag": "v2-search-embeddings",
+          "new_sqlite_classes": ["SearchEmbeddingContainer"]
         }
       ],
       "containers": [
@@ -134,6 +152,13 @@
           "image_build_context": "../transport",
           "max_instances": 1,
           "instance_type": "lite"
+        },
+        {
+          "class_name": "SearchEmbeddingContainer",
+          "image": "../embeddings/Dockerfile",
+          "image_build_context": "../embeddings",
+          "max_instances": 1,
+          "instance_type": "basic"
         }
       ]
     },
@@ -183,6 +208,16 @@
             "limit": 30,
             "period": 60
           }
+        },
+        {
+          "name": "SEARCH_LIMITER",
+          "namespace_id": "7592",
+          "simple": { "limit": 15, "period": 60 }
+        },
+        {
+          "name": "SEARCH_QUERY_LIMITER",
+          "namespace_id": "7602",
+          "simple": { "limit": 60, "period": 60 }
         }
       ],
       "triggers": {
@@ -193,6 +228,10 @@
           {
             "name": "CALLBACK_TRANSPORT",
             "class_name": "WebhookTransportContainer"
+          },
+          {
+            "name": "SEARCH_EMBEDDINGS",
+            "class_name": "SearchEmbeddingContainer"
           }
         ]
       },
@@ -200,6 +239,10 @@
         {
           "tag": "v1",
           "new_sqlite_classes": ["WebhookTransportContainer"]
+        },
+        {
+          "tag": "v2-search-embeddings",
+          "new_sqlite_classes": ["SearchEmbeddingContainer"]
         }
       ],
       "containers": [
@@ -209,6 +252,13 @@
           "image_build_context": "../transport",
           "max_instances": 1,
           "instance_type": "lite"
+        },
+        {
+          "class_name": "SearchEmbeddingContainer",
+          "image": "../embeddings/Dockerfile",
+          "image_build_context": "../embeddings",
+          "max_instances": 1,
+          "instance_type": "basic"
         }
       ]
     }

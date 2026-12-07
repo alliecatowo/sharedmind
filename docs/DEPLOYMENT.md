@@ -1,12 +1,14 @@
 # Deployment and operations
 
-The checked-in Wrangler config pins Cloudflare account `b5a5597b0747d132aa369ff7e5739966`. Use the workspace Wrangler via pnpm. The GitHub repository is private. Local development uses simulated bindings, staging and production each use distinct Cloudflare resources. Vercel is unnecessary for this deployment.
+The checked-in Wrangler config pins Cloudflare account `b5a5597b0747d132aa369ff7e5739966`. Use the workspace Wrangler via pnpm. The GitHub repository is public. Local development uses simulated bindings, staging and production each use distinct Cloudflare resources. Vercel is unnecessary for this deployment.
 
 | Environment | Worker and MCP | Data / delivery |
 | --- | --- | --- |
 | Development | http://localhost:8787/mcp | Local D1, local KV, local Queue. Cloud callback subscription needs the private transport binding. |
 | Staging | https://sharedmind-staging.alliecatowo.workers.dev/mcp | sharedmind-staging, sharedmind-oauth-staging, sharedmind-delivery-staging and its own lite Container |
 | Production | https://sharedmind.alliecatowo.workers.dev/mcp | sharedmind-production, sharedmind-oauth-production, sharedmind-delivery-production and its own lite Container |
+
+The static site's MCP address, installation instructions and downloaded ZIP come from the selected Wrangler environment. An unqualified `pnpm build` produces the staging export. For production run `SHAREDMIND_WEB_TARGET=production pnpm build` and `python3 scripts/check-web-target.py production`. The deployment workflow selects the matching target automatically and compares the live download to the local package. `pnpm dev` selects the local Worker and omits the hosted installation ZIP.
 
 See [Wrangler configuration](../apps/api/wrangler.json) for D1 and KV identifiers, schedules, rate-limit namespaces, transport size and instance limit. Each environment has its own managed Turnstile widget restricted to its hostname. Keep startup billing correspondence outside source control.
 
@@ -42,7 +44,7 @@ The release workflow uses the encrypted Actions secret `CLOUDFLARE_API_TOKEN`. I
 
 ## Startup grant
 
-Workers Paid is active on the account pinned in Wrangler. The account-specific award confirmation applies a 100% discount to the monthly Workers Paid base fee. Eligible metered usage, including the callback Containers, draws against the startup grant after included allowances. The dashboard showed $10,000 remaining on December 1, 2026, expiring November 19, 2027. The grant is account-wide. Cloudflare settles the actual charges and credits on its invoice. The deployed stack uses no Workers AI inference, R2 or PlanetScale. Each environment caps callback transport at one lite Container.
+Workers Paid is active on the account pinned in Wrangler. The account-specific award confirmation applies a 100% discount to the monthly Workers Paid base fee. Eligible metered usage, including the callback Containers, draws against the startup grant after included allowances. The dashboard showed $10,000 remaining on December 1, 2026, expiring November 19, 2027. The grant is account-wide. Cloudflare settles the actual charges and credits on its invoice. Search runs a local embedding model in a separate Cloudflare Container. Each environment caps callback transport at one lite Container.
 
 ## Synthetic reviewer and transport checks
 
@@ -57,3 +59,11 @@ The separate test Worker at sharedmind-protocol-receiver-staging.alliecatowo.wor
 ## Operations and privacy
 
 Check /health and the two discovery documents after deployments. Use the staging Diagnostics view to distinguish a successful callback handshake from a webhook receipt and an agent response. The cron recovers missed enqueue attempts, expires old grants/challenges and removes data past its retention date. Store only redacted incident IDs or timestamps in issue reports. Support form tickets are encrypted in D1; the sender receives a reference. For a request involving disclosed content, account deletion removes SharedMind’s live records, while copies already delivered to ChatGPT may remain under the recipients’ accounts.
+
+### Project and memory retrieval
+
+Apply migration `0026_search_vectors.sql` before deploying the API. Staging and production each bind one basic Cloudflare Container as `SEARCH_EMBEDDINGS`. Its image includes pinned, checksum-verified BGE small English weights. The container has internet egress disabled, receives only the query and authorized text, and idles after two minutes. Each search can embed one query and up to eight source passages in one request. Each account can run 60 queries per minute per Cloudflare location. Up to 15 of these may run inference. Project-only readers share their sponsor’s budget. Missing, throttled or failed inference leaves whole-document keyword search available. [Container instance sizes](https://developers.cloudflare.com/containers/platform/limits/). [BGE model](https://huggingface.co/BAAI/bge-small-en-v1.5).
+
+The API searches up to 100 entries inside the selected project, or up to 200 unexpired notes the owner explicitly enabled for their assistant. Every result carries an ID, version, excerpt and link. The response reports the number searched and the number covered by semantic ranking. Long entries index their beginning, end and middle first. The optional `partialSemanticCount` reports how many sources still have unindexed passages. Additional searches fill them within each request's budget. Search vectors are encrypted on the source row and invalidated on edit or loss of the memory’s assistant grant. Queries are never stored by the search service.
+
+Run `python3 scripts/test-projects-staging.py` with the existing staging probe setup to verify the scoped reader, citations, and revocation. Its output includes the active search method and semantic candidate count. With the embedding container healthy, a populated staging fixture should report `hybrid` with one semantic source. The model is optimized for English.

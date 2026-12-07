@@ -1,3 +1,4 @@
+import { installOrigin } from "./fixtures/web-target";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { tmpdir } from "node:os";
@@ -194,6 +195,6 @@ test("setup asks for one read-only catch-up check and leaves older requests to o
   expect(prompt).toContain("Do not process these older requests");
   expect(prompt).toContain("Do not repeat this inbox check or poll");
   expect(prompt).toContain(
-    new URL(page.url()).origin + "/conversation/?id=CONVERSATION_ID",
+    installOrigin + "/conversation/?id=CONVERSATION_ID",
   );
 });

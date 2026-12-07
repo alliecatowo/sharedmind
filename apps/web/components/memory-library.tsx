@@ -1,6 +1,7 @@
 "use client";
+import { ContextSearch } from "@/components/context-search";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -138,7 +139,7 @@ function FromConnections() {
 }
 
 function LibraryContents() {
-  const vault = useResource<{ memories: MemorySummary[] }>("/memories");
+  const vault = useResource<{ memories: MemorySummary[] }>("/memories", 30000);
   const banks = useResource<{ banks: MemoryBank[] }>("/memory-banks");
   const [opened, setOpened] = useState<string | null>(null);
   const [creating, setCreating] = useState<string | null>(null);
@@ -146,6 +147,26 @@ function LibraryContents() {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState("mine");
   const items = vault.data?.memories ?? [];
+  const availableMemories = vault.data?.memories;
+  useEffect(() => {
+    if (!availableMemories) return;
+    let active = true;
+    const followCitation = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#memory-")) return;
+      const id = hash.slice("#memory-".length);
+      if (active && availableMemories.some(memory => memory.id === id)) setOpened(id);
+    };
+    queueMicrotask(followCitation);
+    window.addEventListener("hashchange", followCitation);
+    return () => { active = false; window.removeEventListener("hashchange", followCitation); };
+  }, [availableMemories]);
+  const closeMemory = () => {
+    if (window.location.hash.startsWith("#memory-")) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+    setOpened(null);
+  };
   const needle = query.trim().toLocaleLowerCase();
   const filtered = items.filter((m) => {
     const matchesText = (m.title + " " + (m.source.label ?? ""))
@@ -214,6 +235,9 @@ function LibraryContents() {
                 <h2 id="saved-library-heading">Saved memories</h2>
                 <p>Private until you choose an assistant or connection.</p>
               </div>
+              {items.some(m => m.assistantAccess) && <ContextSearch
+                key={items.filter(m => m.assistantAccess).map(m => m.id + m.revision).join("/")}
+                endpoint="/memories/search" scope="memories" onSelect={setOpened} />}
               {vault.data && (
                 <span className="workspace-tally">{items.length} saved</span>
               )}
@@ -255,6 +279,7 @@ function LibraryContents() {
                   <div className="workspace-register">
                     {filtered.map((m) => (
                       <button
+                        id={"memory-" + m.id}
                         type="button"
                         key={m.id}
                         className="vault-row workspace-memory-row"
@@ -331,7 +356,7 @@ function LibraryContents() {
         <MemoryDetail
           key={opened}
           id={opened}
-          onClose={() => setOpened(null)}
+          onClose={closeMemory}
           onChanged={() => void vault.reload()}
         />
       )}

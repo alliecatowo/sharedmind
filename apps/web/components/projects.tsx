@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,6 +12,7 @@ import {
   ClipboardList,
   FileOutput,
   FolderOpen,
+  History,
   ListTodo,
   Mail,
   NotebookPen,
@@ -21,6 +22,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { dateText, ErrorBox, errorText } from "@/components/shared";
+import { ContextSearch } from "@/components/context-search";
+import { ProjectActivity } from "@/components/project-activity";
+import { ProjectEntryBody } from "@/components/project-writing";
 import { ProjectMemory } from "@/components/project-memory";
 import { ProjectInviteLinks } from "@/components/project-invite-links";
 import { ProjectReaders } from "@/components/project-readers";
@@ -283,7 +287,7 @@ function ManageMember({
 type Panel =
   | { kind: "entry"; type: ProjectKind; entry?: ProjectEntry }
   | { kind: "member"; member: Member }
-  | { kind: "invite" | "handoff" | "leave" | "memory" | "invite-link" }
+  | { kind: "activity" | "invite" | "handoff" | "leave" | "memory" | "invite-link" }
   | { kind: "delete"; revision: number }
   | null;
 
@@ -293,7 +297,25 @@ function ProjectCanvas({ id }: { id: string }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState("");
+  const ready = Boolean(resource.data);
+  useEffect(() => {
+    if (!ready) return;
+    const showEntry = () => {
+      const hash = window.location.hash.slice(1);
+      if (hash.startsWith("entry-")) document.getElementById(hash)?.scrollIntoView({ block: "center" });
+    };
+    showEntry();
+    window.addEventListener("hashchange", showEntry);
+    return () => window.removeEventListener("hashchange", showEntry);
+  }, [id, ready]);
   const close = () => setPanel(null);
+  function openEntry(entryId: string) {
+    close();
+    const element = document.getElementById("entry-" + entryId);
+    if (!element) return;
+    window.history.replaceState(window.history.state, "", "#entry-" + encodeURIComponent(entryId));
+    requestAnimationFrame(() => { element.focus({ preventScroll: true }); element.scrollIntoView({ block: "center" }); });
+  }
   async function exitProject(expectedRevision?: number) {
     setLeaving(true);
     setLeaveError("");
@@ -353,6 +375,9 @@ function ProjectCanvas({ id }: { id: string }) {
           </p>
         </div>
         <div className="project-head-actions">
+          <ContextSearch key={project.id + "-" + project.revision} endpoint={projectPath(id) + "/search"} scope="project"
+            onSelect={openEntry} />
+          <Button variant="outline" onClick={() => setPanel({ kind: "activity" })}><History />Activity</Button>
           {writable && (
             <Button variant="outline" onClick={() => setPanel({ kind: "memory" })}>
               <BookOpen />
@@ -392,8 +417,8 @@ function ProjectCanvas({ id }: { id: string }) {
                   )}
                 </header>
                 {items.map((entry) => (
-                  <article key={entry.id} className="project-entry">
-                    <p className="project-entry-text">{entry.text}</p>
+                  <article key={entry.id} id={"entry-" + entry.id} tabIndex={-1} className="project-entry">
+                    <ProjectEntryBody entry={entry} projectId={id} writable={writable} reload={resource.reload} />
                     <footer>
                       <span>
                         {entry.author?.displayName ?? "Unavailable contributor"}
@@ -494,6 +519,7 @@ function ProjectCanvas({ id }: { id: string }) {
           )}
         </aside>
       </div>
+      {panel?.kind === "activity" && <ProjectActivity id={id} revision={project.revision} close={close} openEntry={openEntry} />}
       {panel?.kind === "entry" && writable && (
         <EntryEditor
           project={project}

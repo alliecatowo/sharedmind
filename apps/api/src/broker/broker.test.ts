@@ -260,7 +260,11 @@ describe('interfaces and encrypted records', () => {
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ profile: { handle: 'alice' } });
     expect(result.headers.get('cache-control')).toBe('no-store');
-    expect(listBrokerTools()).toHaveLength(34);
+    const toolNames = listBrokerTools().map(tool => tool.name);
+    expect(new Set(toolNames).size).toBe(toolNames.length);
+    expect(listBrokerTools().find(tool => tool.name === 'get_work_brief')?.annotations).toMatchObject({
+      readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false,
+    });
     expect(listBrokerTools().every((tool) => tool.inputSchema.type === 'object' && tool.outputSchema?.type === 'object')).toBe(true);
     expect(listBrokerTools().find(({ name }) => name === 'send_message')?.annotations).toMatchObject({
       readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,

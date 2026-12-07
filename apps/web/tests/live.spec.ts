@@ -160,7 +160,7 @@ test("deployed static assets, CSP hydration, private reviewer dashboard and them
   );
   const secrets = JSON.parse(
     fs.readFileSync(
-      path.resolve(process.cwd(), "../../.sharedmind/staging-secrets.json"),
+      process.env.SHAREDMIND_REVIEW_SECRETS ?? path.resolve(process.cwd(), "../../.sharedmind/staging-secrets.json"),
       "utf8",
     ),
   );

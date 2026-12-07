@@ -23,8 +23,16 @@ test("reviewer can play a captioned walkthrough with honest host provenance and 
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/review/walkthrough/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "From a private draft to a shared exchange.",
+    "The project workspace",
   );
+  const project = page.getByRole("region", { name: "Project workspace walkthrough" });
+  await expect(project).toContainText("sandboxed Chromium test host");
+  await expect(project.getByRole("img")).toHaveCount(3);
+  await expect(page.getByRole("link", { name: "Try the public field guide" })).toHaveAttribute("href", "/sample-project/");
+  for (const image of await project.getByRole("img").all()) {
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBe(1016);
+  }
   await expect(page.locator("#recording-context")).toContainText(
     "scripted MCP client",
   );

@@ -194,6 +194,7 @@ test("accept a viewer invitation and download only attributed project content", 
   await expect(page.getByRole("heading", { name: projectTitle })).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Add |Edit |Invite a connection)/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Prepare handoff" }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "connect your ChatGPT account" })).toHaveAttribute("href", "/setup/");
   const markdown = await page.getByLabel("Markdown preview").inputValue();
   expect(markdown).toContain("Revision 4");
   expect(markdown).toContain("Written by Ada Rowan (@ada)");
@@ -460,4 +461,56 @@ test("a project reader key is shown once and can be revoked from the workspace",
   await page.getByRole("button", { name: "Confirm revocation" }).click();
   await expect(page.getByText("No active keys.")).toBeVisible();
   expect(active).toBe(false);
+});
+
+test("search opens the cited entry and the editor previews checklists without fetching embedded images", async ({ page }) => {
+  await fixture(page, "editor");
+  await page.route("**/api/projects/harbor/search", route => {
+    expect(route.request().postDataJSON().query).toBe("weatherproof maps");
+    return route.fulfill({ json: { method: "hybrid", semanticCount: 4, searchedCount: 4,
+      results: [{ id: "d", title: "Use waterproof paper", text: "Use waterproof paper for the walking maps.", kind: "decision", authorHandle: "ada", version: 1 }] } });
+  });
+  let remoteRequests = 0;
+  await page.route("https://redacted.example/**", route => { remoteRequests++; return route.abort(); });
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Search project" }).click();
+  await page.getByLabel("Search wording").fill("weatherproof maps");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Ranked by meaning");
+  await page.getByRole("button", { name: /Use waterproof paper/ }).click();
+  await expect(page).toHaveURL(/#entry-d$/);
+  await expect(page.locator("#entry-d")).toBeInViewport();
+  await page.getByRole("button", { name: "Add task" }).click();
+  await page.getByRole("button", { name: "Checklist", exact: true }).click();
+  const draft = page.getByLabel("Entry text");
+  await expect(draft).toHaveValue("- [ ] Task");
+  await draft.fill("## Route\n\n- [ ] Inspect ramp\n\n![Map](https://redacted.example/map.png)");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Route" })).toBeVisible();
+  await page.getByRole("checkbox", { name: "Inspect ramp" }).check();
+  await page.getByRole("button", { name: "Save entry" }).click();
+  const entry = page.locator("#entry-new");
+  await expect(entry.getByRole("checkbox", { name: "Inspect ramp" })).toBeChecked();
+  expect(remoteRequests).toBe(0);
+});
+
+test("a member can trace an edit to its live entry and see a withdrawal without its former wording", async ({ page }) => {
+  await fixture(page, "editor");
+  await page.route("**/api/projects/harbor/changes?afterRevision=*", route => {
+    const after = Number(new URL(route.request().url()).searchParams.get("afterRevision"));
+    return route.fulfill({ json: {
+      projectRevision: 4, historyStartsAt: 2, completeFromRequestedRevision: after >= 2, nextAfterRevision: null,
+      changes: [{ revision: 3, entryId: "d", entryVersion: 2, kind: "decision", action: "edited", actorHandle: "mina", changedAt: date, currentEntryUrl: "#entry-d" },
+        { revision: 4, entryId: "old", entryVersion: 2, kind: "note", action: "withdrawn", actorHandle: "ada", changedAt: date, currentEntryUrl: null }].filter(c => c.revision > after),
+    } });
+  });
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await expect(page.getByText("@mina edited a decision")).toBeVisible();
+  await expect(page.getByText("@ada withdrew a note")).toBeVisible();
+  await expect(page.getByText("Entry history begins at revision 2 for this project.")).toBeVisible();
+  await page.getByLabel("Changes after revision").fill("3");
+  await page.getByRole("button", { name: "Show changes" }).click();
+  await expect(page.getByText("@mina edited a decision")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Read current entry" })).toHaveCount(0);
 });

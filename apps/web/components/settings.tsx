@@ -2,6 +2,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { startRegistration } from "@simplewebauthn/browser";
+import { withReturnPath } from "@/lib/navigation";
 import { LockKeyhole, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { signInError, startWebsiteSignIn, useSignInResult, providerNames, type SignInStatus, type SignInProvider } from "@/lib/chatgpt-sign-in";
@@ -32,7 +34,7 @@ import {
   dateText,
 } from "@/components/shared";
 import { PolicyEditor } from "@/components/connections";
-import { api, useResource, type Connection, type Profile } from "@/lib/api";
+import { api, ApiError, useResource, type Connection, type Profile } from "@/lib/api";
 export function Permissions() {
   const list = useResource<{ connections: Connection[] }>("/connections");
   const [id, setId] = useState("");
@@ -190,7 +192,72 @@ function ProviderSignInSettings({ provider }: { provider: SignInProvider }) {
             </div>
           </>
         ) : status.data.linked && (
-          <p className="text-sm text-muted-foreground">This is your account’s sign-in method. To close the account and remove its sign-in, use Delete account below.</p>
+          <p className="text-sm text-muted-foreground">Add a passkey in Settings to give this account another sign-in method.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function PasskeySettings({ username, onAdded }: { username: string; onAdded: () => void }) {
+  const status = useResource<{ count: number; canEnroll: boolean }>("/auth/passkeys");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [added, setAdded] = useState(false);
+
+  async function addPasskey() {
+    setBusy(true);
+    setError("");
+    setAdded(false);
+    try {
+      const options = await api<Parameters<typeof startRegistration>[0]["optionsJSON"]>("/auth/passkeys/options", {});
+      const credential = await startRegistration({ optionsJSON: options });
+      await api("/auth/passkeys/verify", { credential });
+      await status.reload();
+      setAdded(true);
+      onAdded();
+    } catch (cause) {
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) await status.reload();
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signInAgain() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/auth/logout", {});
+      window.location.assign(withReturnPath("/login/", "/settings/#passkeys"));
+    } catch (cause) {
+      setError(errorText(cause));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card id="passkeys">
+      <CardHeader>
+        <CardTitle>Passkeys</CardTitle>
+        <CardDescription>
+          {status.data ? `${status.data.count} ${status.data.count === 1 ? "passkey" : "passkeys"} registered for ${username}.` :
+            `Manage device and security key sign-in for ${username}.`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {(error || status.error) && <ErrorBox message={error || status.error!} />}
+        {added && <p role="status">Passkey added to {username}.</p>}
+        {status.data?.canEnroll && (
+          <Button variant="outline" disabled={busy} onClick={addPasskey}>
+            {busy ? "Adding passkey…" : "Add a passkey"}
+          </Button>
+        )}
+        {status.data && !status.data.canEnroll && (
+          <>
+            <p className="text-sm text-muted-foreground">Adding a passkey requires a sign-in within the last five minutes. Sign back in as {username} to return here.</p>
+            <Button variant="outline" disabled={busy} onClick={signInAgain}>Sign out and sign in again</Button>
+          </>
         )}
       </CardContent>
     </Card>
@@ -198,6 +265,7 @@ function ProviderSignInSettings({ provider }: { provider: SignInProvider }) {
 }
 
 export function Settings() {
+  const [signInVersion, setSignInVersion] = useState(0);
   const router = useRouter();
   const profile = useResource<{ profile: Profile | null }>("/profile");
   const sessions = useResource<{
@@ -359,8 +427,9 @@ export function Settings() {
           </Card>
         </div>
         <div className="space-y-6">
-          <ProviderSignInSettings provider="github" />
-          <ProviderSignInSettings provider="chatgpt" />
+          {session.data?.user && <PasskeySettings username={session.data.user.username} onAdded={() => setSignInVersion(version => version + 1)} />}
+          <ProviderSignInSettings key={`github-${signInVersion}`} provider="github" />
+          <ProviderSignInSettings key={`chatgpt-${signInVersion}`} provider="chatgpt" />
           <Card>
             <CardHeader>
               <CardTitle>ChatGPT authorization</CardTitle>

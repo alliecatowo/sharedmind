@@ -28,8 +28,8 @@ export function Landing() {
             <p className="notebook-action-note">
               Explore the sample and take a handoff with you. No account required.
             </p>
-            <Link className="notebook-guide-link" href="/vault/">
-              Local Vault guide <span aria-hidden="true">↗</span>
+            <Link className="notebook-guide-link" href="/install/">
+              Install in ChatGPT <span aria-hidden="true">↗</span>
             </Link>
           </div>
           <Link href="/sample-project/" className="notebook-example project-teaser">
@@ -64,6 +64,7 @@ export function Landing() {
             </p>
             <MemoryImport mode="download" triggerVariant="outline" />
             <div className="notebook-text-links">
+              <Link className="text-link" href="/vault/">Local Vault guide</Link>
               <Link className="text-link" href="/how-it-works/">
                 How connections work
               </Link>
@@ -189,6 +190,10 @@ const legal = {
         "You can write a memory or review excerpts from a file on your device. Only the entries you select and save are uploaded. SharedMind stores their text and source details encrypted. New entries are private. You can grant access to your connected assistant or to specific people, or attach an exact version to one exchange. The other participant and their connected assistant can read its title and text in that exchange. Source details remain visible only to you. Editing the wording clears grants and attachments.",
       ],
       [
+        "Finding and revisiting project work",
+        "When you search a project or your assistant-enabled notes, SharedMind processes the query and eligible wording in a private Cloudflare Container. It caches encrypted numerical representations of the wording to find passages with a similar meaning. Search checks current access before returning results. Project activity records the entry type, revision, action, contributor and time. Withdrawing an entry removes its wording from the live project. The activity record can still show that it was withdrawn.",
+      ],
+      [
         "Project invitations",
         "A project owner can create a single-use invitation for a viewer or editor. Anyone holding a valid link can sign in, preview the project name and inviter, and accept that role. The owner can revoke an unused invitation or remove a member. Joining this way grants access to that project only. Personal messages and memory sharing have separate permissions.",
       ],
@@ -230,7 +235,7 @@ const legal = {
       ],
       [
         "Service providers and security",
-        "SharedMind uses Cloudflare for application hosting, relational storage, and asynchronous delivery. ChatGPT processes requests and responses within connected accounts. HTTPS protects transport; stored sensitive content and subscription credentials are encrypted by the application. Access is participant-scoped. No service can guarantee absolute security.",
+        "SharedMind uses Cloudflare for hosting, storage, delivery, and search. When you search a project or your assistant-enabled memories, a private SharedMind container processes the query and authorized passages to find related wording. Its model runs with outbound network access disabled. SharedMind encrypts cached search vectors alongside the source. Editing the source clears its cached vectors, as does turning off assistant access for a memory. ChatGPT processes requests and responses within connected accounts. HTTPS protects transport; stored sensitive content and subscription credentials are encrypted by the application. Access is participant-scoped. No service can guarantee absolute security.",
       ],
       [
         "Questions or requests",

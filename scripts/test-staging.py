@@ -63,7 +63,8 @@ class Fields(HTMLParser):
 
 class Client:
     def __init__(self):
-        self.http = build_opener(NoRedirect(), HTTPCookieProcessor(CookieJar()))
+        self.cookies = CookieJar()
+        self.http = build_opener(NoRedirect(), HTTPCookieProcessor(self.cookies))
         self.bearer = None
 
     def request(

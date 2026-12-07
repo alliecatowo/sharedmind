@@ -1,0 +1,497 @@
+import { searchFallbackMessages } from "../../../../shared/search-feedback";
+
+// Embedded in the sandboxed resource. All data and mutations travel over the host bridge.
+export const workspaceClient = String.raw`
+const fallbackMessages = ${JSON.stringify(searchFallbackMessages)};
+const el = id => document.getElementById(id);
+const labels = { brief: "Brief", decision: "Decision", task: "Task", note: "Note" };
+const plural = { all: "Entries", brief: "Brief", decision: "Decisions", task: "Tasks", note: "Notes" };
+let project = null;
+let selectedKind = "all";
+let searchResults = null;
+let writeScope = false;
+let key = null;
+let prepared = null;
+let generation = 0;
+let viewSequence = 0;
+let draftSequence = 0;
+let createKey = null;
+let pendingRoute;
+let ended = false;
+let rootSignature = null;
+
+function message(text) { el("status").textContent = text; }
+function show(id, visible) { el(id).hidden = !visible; }
+function canCall() { return bridge ? !!hostCapabilities.serverTools : typeof window.openai?.callTool === "function"; }
+function create(tag, text, className) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function clearDraft() {
+  draftSequence++;
+  el("prepare").disabled = false;
+  el("publish").disabled = false;
+  el("revise").disabled = false;
+  el("private").disabled = false;
+  prepared = null;
+  key = null;
+  el("draft").value = "";
+  el("exact").textContent = "";
+  el("destination").textContent = "";
+  show("approval", false);
+  show("compose", false);
+}
+function reset() {
+  generation++;
+  viewSequence++;
+  clearDraft();
+  createKey = null;
+  el("newTitle").value = "";
+  el("newTitle").disabled = false;
+  el("create").disabled = false;
+  el("cancelCreate").disabled = false;
+  show("createProject", false);
+  show("newProject", false);
+  project = null;
+  searchResults = null;
+  selectedKind = "all";
+  el("query").value = "";
+  el("search").textContent = "Search";
+  el("entries").replaceChildren();
+  el("projectsList").replaceChildren();
+  el("detail").textContent = "";
+  el("title").textContent = "Projects";
+  el("website").href = site + "/projects/";
+  show("workspace", false);
+  show("directory", false);
+  show("back", false);
+  show("searchForm", false);
+}
+function projectLink(id) {
+  const url = new URL("/projects/", site);
+  url.searchParams.set("id", id);
+  return url.href;
+}
+function websiteLink(id, url) {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === site && parsed.pathname === "/projects/" && parsed.searchParams.get("id") === id ? parsed.href : projectLink(id);
+  } catch { return projectLink(id); }
+}
+function directory(items, next = null, append = false) {
+  if (!append) reset();
+  show("directory", true);
+  const list = el("projectsList");
+  if (!items.length) {
+    const empty = create("p", "You haven’t joined a project yet.", "empty");
+    if (!canCall() || !writeScope) {
+      const createLink = create("a", "Create a project on SharedMind");
+      createLink.href = site + "/projects/";
+      createLink.target = "_blank";
+      createLink.rel = "noopener noreferrer";
+      empty.append(" ", createLink);
+    }
+    list.append(empty);
+  }
+  for (const item of items) {
+    const row = create(canCall() ? "button" : "a", "", "project-row");
+    if (row.tagName === "BUTTON") {
+      row.type = "button";
+      row.onclick = () => openProject(item.id);
+    } else {
+      row.href = projectLink(item.id);
+      row.target = "_blank";
+      row.rel = "noopener noreferrer";
+    }
+    row.append(create("strong", item.title), create("small", item.role + " · rev " + item.revision));
+    list.append(row);
+  }
+  show("newProject", canCall() && writeScope);
+  show("moreProjects", canCall() && !!next);
+  el("moreProjects").disabled = false;
+  el("moreProjects").onclick = () => openDirectory(next);
+  message("");
+}
+function present(data, url) {
+  reset();
+  project = data;
+  el("title").textContent = project.title;
+  el("detail").textContent = project.role + " access · revision " + project.revision;
+  el("website").href = websiteLink(data.projectId, url);
+  show("back", canCall());
+  show("workspace", true);
+  show("add", canCall() && writeScope && project.role !== "viewer");
+  show("find", canCall());
+  show("refresh", canCall());
+  drawEntries();
+  message("");
+}
+function render(result, summary = result?.structuredContent) {
+  if (ended) return;
+  if (result?.isError) { unavailable(); return; }
+  if (!summary || !["directory", "project"].includes(summary.view)) return;
+  const signature = JSON.stringify(summary);
+  if (signature === rootSignature) return;
+  rootSignature = signature;
+  writeScope = summary.writeScope === true;
+  if (pendingRoute !== undefined && canCall()) {
+    const path = pendingRoute;
+    pendingRoute = undefined;
+    if (path) { openProject(path); return; }
+    if (summary.view !== "directory") { openDirectory(); return; }
+  }
+  if (summary.view === "directory" && Array.isArray(summary.projects)) directory(summary.projects, summary.nextProjectAfter);
+  if (summary.view === "project" && summary.project?.projectId && Array.isArray(summary.project.entries)) present(summary.project, summary.url);
+}
+// Entrypoint routes carry only a project ID. Access is checked again by the server.
+function applyHostRoute(context) {
+  const raw = context?.["openai/deepLink"]?.url;
+  if (ended || typeof raw !== "string") return;
+  let target = null;
+  if (raw !== "/" && raw !== "/projects" && raw !== "/projects/") {
+    if (!raw.startsWith("/projects/") && !raw.startsWith("/projects?")) return;
+    const route = new URL(raw, site);
+    const id = route.searchParams.get("id");
+    if (route.origin !== site || !["/projects", "/projects/"].includes(route.pathname) || route.hash ||
+        route.searchParams.size !== 1 || !id || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
+    target = id;
+  }
+  if (rootSignature === null) { pendingRoute = target; return; }
+  if (!canCall()) return;
+  if (target) { if (project?.projectId !== target) openProject(target); }
+  else openDirectory();
+}
+function unavailable() {
+  reset();
+  show("back", canCall());
+  message("This view is unavailable. Reopen your projects to check access and the latest revision.");
+}
+async function read(name, args) {
+  const result = await callTool(name, args);
+  if (result?.isError || !result?.structuredContent) throw new Error("Read unavailable");
+  return result.structuredContent;
+}
+async function openProject(id) {
+  reset();
+  const current = generation;
+  message("Opening the project…");
+  try {
+    const next = await read("get_project_context", { projectId: id });
+    if (current === generation && !ended) { present(next, next.url); el("title").focus(); }
+  } catch { if (current === generation) unavailable(); }
+}
+async function openDirectory(after = null) {
+  if (!after) reset();
+  el("moreProjects").disabled = true;
+  const current = generation;
+  message("Opening projects…");
+  try {
+    const data = await read("open_project_workspace", after ? { afterProjectId: after } : {});
+    if (current === generation && !ended) directory(data.projects, data.nextProjectAfter, !!after);
+  } catch { if (current === generation) unavailable(); }
+}
+function credit(person) { return person?.displayName ? person.displayName + " (@" + person.handle + ")" : "Former member"; }
+function discussButton(item, kind) {
+  if (bridge ? !hostCapabilities.message?.text : typeof window.openai?.sendFollowUpMessage !== "function") return null;
+  const button = create("button", "Discuss in chat", "flat");
+  button.type = "button";
+  button.onclick = async event => {
+    if (!event.isTrusted || !project) return;
+    const current = generation;
+    const prompt = "Read SharedMind project " + project.projectId + " at its current revision. Help me work on " + kind + " entry " + item.id + ". I selected it at revision " + project.revision + ".";
+    button.disabled = true;
+    try {
+      const canDraft = bridge && !!hostCapabilities.experimental?.["openai/message"];
+      const options = canDraft ? { _meta: { "openai/message": { target: "active", send: false } } } : {};
+      const result = bridge
+        ? await request("ui/message", { role: "user", content: [{ type: "text", text: prompt }], ...options })
+        : await window.openai.sendFollowUpMessage({ prompt });
+      if (result?.isError) throw new Error();
+      if (current === generation) message(canDraft ? "The entry reference is in your chat draft." : "Sent the selected entry reference to this chat.");
+    } catch { if (current === generation) message("Ask this chat about entry " + item.id + " in the open project."); }
+    finally { button.disabled = false; }
+  };
+  return button;
+}
+function drawEntries() {
+  const output = el("entries");
+  output.replaceChildren();
+  const searching = searchResults !== null;
+  el("entriesHeading").textContent = searching ? "Search results" : plural[selectedKind];
+  for (const button of el("filters").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(!searching && button.dataset.kind === selectedKind));
+  }
+  const items = searching ? searchResults : project.entries.filter(e => selectedKind === "all" || e.kind === selectedKind);
+  if (!items.length) output.append(create("p", searching ? "No matching entries." : "No entries in this view.", "empty"));
+  for (const item of items) {
+    const article = document.createElement("article");
+    const author = searching ? (item.authorHandle ? "@" + item.authorHandle : "Former member") : credit(item.author);
+    let detail = (labels[item.kind] || "Entry") + " · " + author + " · v" + item.version;
+    if (!searching && item.updatedBy && item.updatedBy.agentId !== item.author?.agentId) detail += " · edited by " + credit(item.updatedBy);
+    const long = item.text.length > 600;
+    const body = create("p", long ? item.text.slice(0, 600) + "…" : item.text);
+    body.dir = "auto";
+    article.append(create("div", detail, "byline"), body);
+    if (long) {
+      const expand = create("button", "Read full entry", "flat");
+      expand.type = "button";
+      expand.setAttribute("aria-expanded", "false");
+      expand.onclick = () => {
+        const opening = expand.getAttribute("aria-expanded") === "false";
+        body.textContent = opening ? item.text : item.text.slice(0, 600) + "…";
+        expand.textContent = opening ? "Show less" : "Read full entry";
+        expand.setAttribute("aria-expanded", String(opening));
+      };
+      article.append(expand);
+    }
+    {
+      const link = create("a", "Open source");
+      const entryUrl = projectLink(project.projectId) + "#entry-" + encodeURIComponent(item.id);
+      link.href = searching ? websiteLink(project.projectId, item.url || entryUrl) : entryUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      article.append(link);
+    }
+    const discuss = discussButton(item, item.kind);
+    if (discuss) article.append(discuss);
+    output.append(article);
+  }
+  show("older", !searching && canCall() && !!project.nextCursor);
+}
+
+function newKey(prefix) {
+  return prefix + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, "0")).join("");
+}
+function bindDirectory() {
+  const title = el("newTitle");
+  const create = el("create");
+  const cancel = el("cancelCreate");
+  el("newProject").onclick = () => {
+    if (!canCall() || !writeScope) return;
+    show("newProject", false);
+    show("createProject", true);
+    title.focus();
+  };
+  cancel.onclick = () => {
+    title.value = "";
+    createKey = null;
+    show("createProject", false);
+    show("newProject", true);
+    el("newProject").focus();
+    message("");
+  };
+  title.oninput = () => { createKey = null; };
+  async function submit(event) {
+    if (!event.isTrusted || create.disabled || !title.reportValidity() || !canCall() || !writeScope) return;
+    const name = title.value.trim();
+    if (!name) { title.focus(); message("Enter a project name."); return; }
+    createKey ??= newKey("project-");
+    const current = generation;
+    title.disabled = create.disabled = cancel.disabled = true;
+    message("Creating your project…");
+    try {
+      const next = await read("create_project", { title: name, idempotencyKey: createKey });
+      if (current !== generation || ended) return;
+      if (!next.project?.id) throw new Error();
+      await openProject(next.project.id);
+    } catch {
+      if (current !== generation || ended) return;
+      title.disabled = create.disabled = cancel.disabled = false;
+      message("Could not confirm creation. Retry with the same name or check Projects on SharedMind.");
+    }
+  }
+  create.onclick = submit;
+  title.onkeydown = event => { if (event.key === "Enter") { event.preventDefault(); submit(event); } };
+}
+function bindComposer() {
+  const draft = el("draft");
+  const type = el("kind");
+  const reviewButton = el("prepare");
+  const publishButton = el("publish");
+  const edit = () => {
+    prepared = null;
+    el("exact").textContent = "";
+    el("destination").textContent = "";
+    show("approval", false);
+    show("compose", true);
+    draft.focus();
+  };
+  el("add").onclick = () => {
+    if (!project || !writeScope || project.role === "viewer") return;
+    if (prepared) { publishButton.focus(); return; }
+    show("compose", true);
+    draft.focus();
+  };
+  const change = () => {
+    draftSequence++;
+    key = null;
+    prepared = null;
+    reviewButton.disabled = false;
+  };
+  draft.oninput = change;
+  type.onchange = change;
+  el("discard").onclick = el("private").onclick = () => {
+    clearDraft();
+    message("Draft discarded.");
+    el("add").focus();
+  };
+  el("revise").onclick = () => {
+    if (publishButton.disabled) return;
+    draftSequence++;
+    edit();
+    message("");
+  };
+  reviewButton.onclick = async event => {
+    event.preventDefault();
+    if (!event.isTrusted || reviewButton.disabled || !project || !writeScope || project.role === "viewer") return;
+    const text = draft.value.trim();
+    if (!text) { draft.focus(); return; }
+    const kind = type.value;
+    const projectId = project.projectId;
+    const current = ++draftSequence;
+    key ??= newKey("workspace-");
+    reviewButton.disabled = true;
+    message("Preparing the exact wording for review…");
+    try {
+      const result = await callTool("review_project_update", { projectId, kind, text, idempotencyKey: key });
+      if (current !== draftSequence || ended) return;
+      const summary = result?.structuredContent;
+      if (result?.isError || !summary || summary.projectUrl !== projectLink(projectId)) throw new Error();
+      if (summary.status === "website") {
+        message("Open this project on SharedMind to add your wording.");
+        return;
+      }
+      const meta = result._meta?.["sharedmind/project-update"];
+      if (summary.status !== "ready" || !meta?.proof || meta.text !== text || meta.kind !== kind || !(meta.expiresAt * 1000 > Date.now())) throw new Error();
+      prepared = { proof: meta.proof, text, expiresAt: meta.expiresAt };
+      el("exact").textContent = text;
+      el("destination").textContent = labels[kind] + " for " + meta.projectTitle + " (owned by @" + meta.ownerHandle + ")";
+      show("compose", false);
+      show("approval", true);
+      publishButton.disabled = false;
+      publishButton.focus();
+      message("");
+    } catch {
+      if (current === draftSequence) message("Review unavailable. Reopen the project to check access, or try reviewing this draft again.");
+    } finally {
+      if (current === draftSequence) reviewButton.disabled = false;
+    }
+  };
+  publishButton.onclick = async event => {
+    if (!event.isTrusted || !prepared || publishButton.disabled || !project) return;
+    if (prepared.expiresAt * 1000 <= Date.now()) {
+      edit();
+      message("Review expired. Review the wording again.");
+      return;
+    }
+    const projectId = project.projectId;
+    const current = draftSequence;
+    const { proof, text } = prepared;
+    publishButton.disabled = true;
+    el("private").disabled = true;
+    el("revise").disabled = true;
+    message("Adding the reviewed entry…");
+    try {
+      const receipt = await callTool("publish_reviewed_project_update", { proof, text });
+      if (current !== draftSequence || ended) return;
+      if (receipt?.isError || !receipt?.structuredContent?.entryId) throw new Error();
+      const revision = receipt.structuredContent.revision;
+      clearDraft();
+      const active = generation;
+      try {
+        const fresh = await read("get_project_context", { projectId });
+        if (active !== generation || ended) return;
+        present(fresh, fresh.url);
+        message("Entry added at revision " + revision + ".");
+      } catch {
+        if (active === generation) { unavailable(); message("Entry added at revision " + revision + ". Reopen Projects for the latest view."); }
+      }
+    } catch {
+      if (current === draftSequence && !ended) {
+        edit();
+        message("Publication could not be confirmed. Check the project before retrying this wording.");
+      }
+    } finally {
+      if (!ended && project?.projectId === projectId) {
+        publishButton.disabled = false;
+        el("revise").disabled = false;
+        el("private").disabled = false;
+      }
+    }
+  };
+}
+
+function onTeardown() { ended = true; reset(); message(""); }
+function start() {
+  if (!el("website").href) el("website").href = site + "/projects/";
+  setTimeout(() => { if (!ended && rootSignature === null) message("Open Projects on SharedMind to continue."); }, 3500);
+  document.addEventListener("click", async event => {
+    const link = event.target.closest("a[href]");
+    if (!link || !event.isTrusted) return;
+    const url = link.href;
+    if (bridge && hostCapabilities.openLinks) {
+      event.preventDefault();
+      try { await request("ui/open-link", { url }); } catch { message("Open " + url + " in your browser."); }
+    } else if (typeof window.openai?.openExternal === "function") {
+      event.preventDefault();
+      window.openai.openExternal({ href: url });
+    }
+  });
+  el("back").onclick = () => openDirectory();
+  el("refresh").onclick = () => { if (project) openProject(project.projectId); };
+  el("filters").onclick = event => {
+    const kind = event.target.dataset.kind;
+    if (!project || !Object.hasOwn(plural, kind)) return;
+    viewSequence++;
+    show("searchForm", false);
+    selectedKind = kind;
+    searchResults = null;
+    drawEntries();
+    message("");
+  };
+  el("older").onclick = async () => {
+    if (!project?.nextCursor) return;
+    const current = ++viewSequence;
+    const cursor = project.nextCursor;
+    const projectId = project.projectId;
+    message("Loading older entries…");
+    try {
+      const data = await read("get_project_context", { projectId, cursor });
+      if (current !== viewSequence || ended) return;
+      if (data.projectId !== projectId || data.revision !== project.revision) { unavailable(); return; }
+      project = { ...data, entries: [...project.entries, ...data.entries] };
+      drawEntries();
+      message("");
+    } catch { if (current === viewSequence) unavailable(); }
+  };
+  el("find").onclick = () => { show("searchForm", true); el("query").focus(); };
+  const search = async event => {
+    event.preventDefault();
+    const query = el("query").value.trim();
+    if (!query || !project || el("search").disabled) return;
+    el("search").disabled = true;
+    const current = ++viewSequence;
+    message("Searching this project…");
+    try {
+      const data = await read("search_project_entries", { projectId: project.projectId, query, limit: 8 });
+      if (current !== viewSequence || ended) return;
+      if (data.projectRevision !== project.revision) { unavailable(); return; }
+      searchResults = data.results;
+      drawEntries();
+      el("search").textContent = ["timed_out", "temporarily_unavailable"].includes(data.semanticFallback) ? "Retry search" : "Search";
+      const fallback = Object.hasOwn(fallbackMessages, data.semanticFallback) ? fallbackMessages[data.semanticFallback] : "";
+      message(data.method === "keyword" ? "Searched project wording." + (fallback ? " " + fallback : "")
+        : data.partialSemanticCount || data.semanticCount < data.searchedCount
+          ? "Matched wording and meaning. Some passages were searched by wording only." : "Matched project wording and meaning.");
+    } catch { if (current === viewSequence) unavailable(); }
+    finally { el("search").disabled = false; }
+  };
+  el("query").oninput = () => { el("search").textContent = "Search"; };
+  el("search").onclick = search;
+  el("query").onkeydown = event => { if (event.key === "Enter") search(event); };
+  bindDirectory();
+  bindComposer();
+}
+`;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { Copy, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ProjectWritingField } from "@/components/project-writing";
 import { ErrorBox, errorText } from "@/components/shared";
 import { api, ApiError, useResource, type Connection, type Profile } from "@/lib/api";
 import {
@@ -208,18 +210,7 @@ export function EntryEditor({
         {withdraw ? (
           <p className="project-entry-text">{original?.text}</p>
         ) : (
-          <>
-            <Label htmlFor="entry-text">{original ? "Your edit" : "Entry text"}</Label>
-            <Textarea
-              autoFocus
-              id="entry-text"
-              rows={5}
-              maxLength={1200}
-              required
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </>
+          <ProjectWritingField label={original ? "Your edit" : "Entry text"} value={text} onChange={setText} />
         )}
         {error && <ErrorBox message={error} />}
         {conflict && (
@@ -462,6 +453,9 @@ export function Handoff({ project, onClose }: { project: Project; onClose: () =>
       onClose={onClose}
       busy={busy}
     >
+      <p className="text-sm">
+        To use this project directly in a chat, <Link className="text-link" href="/setup/">connect your ChatGPT account</Link>.
+      </p>
       {resource.loading && <p role="status">Preparing handoff…</p>}
       {resource.error && <ErrorBox message={resource.error} />}
       {error && <ErrorBox message={error} />}
