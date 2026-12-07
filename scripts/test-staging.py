@@ -466,9 +466,9 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
             assert policy[0]["type"] == "oauth2"
             scope = "sharedmind:read" if tool["annotations"]["readOnlyHint"] else "sharedmind:write"
             assert policy[0]["scopes"] == [scope]
-        assert len(host.rpc("events/list")["events"]) == 2
+        assert {e["name"] for e in host.rpc("events/list")["events"]} == {"message.received", "response.received", "project.changed"}
     print(
-        f"Two independent probe sessions completed OAuth with S256. They discovered {len(catalog)} tools and two events.",
+        f"Two independent probe sessions completed OAuth with S256. They discovered {len(catalog)} tools and three events.",
         flush=True,
     )
     if existing_exchange and check_memory_access:

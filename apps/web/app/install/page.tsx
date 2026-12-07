@@ -51,6 +51,7 @@ export default function Install() {
             <a className="text-link" href="#zip">Install from a ZIP</a>
             <a className="text-link" href="#check">Check the connection</a>
             <a className="text-link" href="#dot">Check in with a Dot</a>
+            <a className="text-link" href="#project-changes">Follow one project</a>
             <a className="text-link" href="#workspace">Use your workspace in chat</a>
             <a className="text-link" href="#unattended">Unattended conversation</a>
             <Link className="text-link" href="/vault/">Mac Vault &amp; browser notebook</Link>
@@ -156,6 +157,14 @@ export default function Install() {
                 If your chat cannot display the card, open the draft link or choose <strong>Outgoing drafts</strong> in Conversations.
                 For a message someone sent you, say “Let me write my own reply.” Type it on the card, check the recipient and send it. On the website use <strong>Write reply</strong> or <strong>Write a follow-up</strong>.
               </p>
+            </section>
+            <section id="project-changes" className="space-y-4 border-t pt-7">
+              <h2 className="font-serif text-3xl">Follow changes in one project</h2>
+              <p>Open the project in the ChatGPT workspace and choose <strong>Follow changes</strong> to prepare a chat draft. You can also open <Link className="text-link" href="/projects/">Projects</Link> on the website and choose <strong>Follow changes in ChatGPT → Copy project task prompt</strong>.</p>
+              <p>Attach {pluginName} in a cloud Work chat and send the prepared request. Review the <code>project.changed</code> trigger and its <code>project_id</code> filter before confirming. This task belongs to the one project you chose. The Incoming requests and Replies tasks handle your personal exchanges separately.</p>
+              <p>Return to the project and select <strong>Refresh subscription status</strong> to check registration. ChatGPT’s Scheduled view shows task runs and lets you pause the task. The notification carries only the project ID and revision. ChatGPT checks your access before reading the changes.</p>
+              <p><strong>Try it with a teammate.</strong> Once your subscription shows as active, have a second contributor change one decision. Leave the task chat idle. When an update arrives, open its source link and compare the wording, editor and version with the project.</p>
+              <p className="text-sm text-muted-foreground">If ChatGPT cannot find the trigger, refresh the plugin’s tools in Settings. Wait until its Events list shows <code>project.changed</code>, then open a fresh cloud Work chat. Check your workspace’s event-task settings if it still does not appear. To catch up after a missed event or use a host without event tasks, choose <strong>Prepare handoff</strong> in the project or ask your attached chat “What changed since revision 3?” with your last known revision.</p>
             </section>
             <section id="dot" className="space-y-4 border-t pt-7">
               <h2 className="font-serif text-3xl">Check in with a Dot</h2>

@@ -1,6 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { Webhook } from 'standardwebhooks';
+import { Hono } from 'hono';
+import { createBrokerRoutes } from '../broker';
+import { addProjectEntry } from '../broker/projects';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
 import { consumeEventQueue, disconnectEvents, enqueueEvent, getEventDiagnostics, getEventStatus, recoverEvents } from './delivery';
@@ -25,6 +29,7 @@ let beforeSubscriptionWrite: (() => void) | undefined;
 let db: DatabaseSync;
 let env: Env;
 const send = vi.fn();
+const sendBatch = vi.fn();
 
 function databaseBinding(sqlite: DatabaseSync): D1Database {
   function prepared(query: string, values: SQLInputValue[] = []) {
@@ -116,7 +121,7 @@ function makeEvent(eventId: string, options: { type?: 'response' | 'request'; se
     VALUES (?,?,?,?,?,'standard','other',?,?,'fingerprint',?,?,?,?,?)`)
     .run(conversation, options.setup ? null : 'connection-1', requester, receiver, options.setup ? 'setup' : 'exchange',
       type === 'request' ? 'queued' : 'responded', eventId, now, now, now + 900, now + 86400, options.setup ? principal('bob').grantId : null);
-  db.prepare('INSERT INTO messages VALUES (?,?,?,?,?,?)')
+  db.prepare('INSERT INTO messages(id,conversation_id,sender_user_id,kind,ciphertext,created_at) VALUES (?,?,?,?,?,?)')
     .run(message, conversation, type === 'request' ? requester : receiver, type, 'encrypted-only', now);
   db.prepare(`INSERT INTO outbox_events (id,event_type,recipient_user_id,conversation_id,message_id,created_at,created_at_ms)
     VALUES (?,?,?,?,?,?,?)`)
@@ -133,11 +138,13 @@ async function consume(eventId: string) {
 
 beforeEach(() => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql','0002_broker.sql','0003_events.sql','0005_delivery_history.sql','0006_oauth_token_ledger.sql']) {
-    db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
+  const migrations = new URL('../../migrations/', import.meta.url);
+  for (const name of readdirSync(migrations).filter(name => name.endsWith('.sql')).sort()) {
+    db.exec(readFileSync(new URL(name, migrations), 'utf8'));
   }
   requests.length = 0;
   send.mockReset();
+  sendBatch.mockReset();
   liveGrant.mockReset().mockResolvedValue(true);
   verifyChallenge = true;
   afterChallenge = beforeSubscriptionWrite = undefined;
@@ -153,11 +160,234 @@ beforeEach(() => {
   }
   db.exec("INSERT INTO connections (id,user_a_id,user_b_id,state,created_at) VALUES ('connection-1','alice','bob','active',unixepoch())");
   env = {
-    DB: databaseBinding(db), CONTENT_KEY: btoa('c'.repeat(32)), QUEUE: { send }, CALLBACK_TRANSPORT: runtimeTransport(),
+    DB: databaseBinding(db), CONTENT_KEY: btoa('c'.repeat(32)), QUEUE: { send, sendBatch }, CALLBACK_TRANSPORT: runtimeTransport(),
     CALLBACK_TRANSPORT_TOKEN: '68d4'.repeat(16),
   } as unknown as Env;
 });
 afterEach(() => db.close());
+
+describe('project event subscriptions', () => {
+  const project = '963bf0ce-a302-461d-a615-6a0fadf94497';
+  const another = '7ade10d4-c96d-457d-9dc5-f0eb0a16e812';
+  const args = { project_id: project };
+  const delivery = { mode: 'webhook', url: destination, secret: key };
+  const request = async (user: string, filters: unknown = args, name = 'project.changed') => {
+    const result = await handleEventMethod('events/subscribe', { name, arguments: filters, delivery }, env, principal(user));
+    if (!('id' in result)) throw new Error('Expected a subscription result');
+    return result;
+  };
+  const cancel = (user: string, filters: unknown = args) => handleEventMethod('events/unsubscribe',
+    { name: 'project.changed', arguments: filters, delivery: { url: destination } }, env, principal(user));
+  const join = (id: string, connection: string | null = null, state = 'active') =>
+    db.prepare(`INSERT INTO project_members(id, project_id, user_id, connection_id, role, state)
+      VALUES (?, ?, 'bob', ?, 'viewer', ?)`).run(id, project, connection, state);
+  beforeEach(() => {
+    for (const id of [project, another]) db.prepare(`INSERT INTO shared_projects
+      (id,owner_id,create_key,create_fingerprint,title_ciphertext) VALUES (?,'alice',?,'test','fixture')`).run(id,id);
+  });
+
+  function websiteSession(user: string) {
+    db.prepare('INSERT OR IGNORE INTO auth_session(id,token_hash,user_id,expires_at) VALUES (?,?,?,unixepoch()+600)')
+      .run(user + '-session', user + '-session-hash', user);
+    return { channel: 'website' as const, sessionId: user + '-session' };
+  }
+  function publish(operation = 'project-event-review') {
+    return addProjectEntry(env, 'alice', project, {
+      kind: 'decision', text: 'Private working copy for the drafts folder.', idempotencyKey: operation,
+    }, websiteSession('alice'));
+  }
+  const eventRow = () => db.prepare(`SELECT id,project_revision,created_at_ms FROM outbox_events WHERE event_type='project.changed'`)
+    .get() as { id: string; project_revision: number; created_at_ms: number };
+  function websiteStatus(user: string, sessionId: string | undefined, projectId = project) {
+    const site = new Hono<{ Bindings: Env; Variables: { userId: string; sessionId?: string } }>();
+    site.use('*', async (c, next) => { c.set('userId', user); c.set('sessionId', sessionId); await next(); });
+    site.route('/api', createBrokerRoutes());
+    return site.request('/api/projects/' + projectId + '/change-subscription', {}, env);
+  }
+
+  it('publishes one signed ID-only callback for a committed revision even when the writer and queue repeat', async () => {
+    join('member');
+    const subscription = await request('bob');
+    await request('alice');
+    await request('alice', { project_id: another });
+    const receipt = await publish();
+    expect(await publish()).toEqual(receipt);
+    const event = eventRow();
+    expect(event.project_revision).toBe(receipt.revision);
+    expect(sendBatch.mock.calls).toEqual([[[{ body: {eventId: event.id} }]]]);
+    await Promise.all([consume(event.id), consume(event.id)]);
+    await consume(event.id);
+    const delivered = requests.filter(item => !item.verification);
+    expect(delivered).toHaveLength(1);
+    const notice = delivered[0]!;
+    expect(notice.subscriptionId).toBe(subscription.id);
+    expect(notice.webhookId).toBe(event.id);
+    expect(new Webhook(key).verify(notice.body, {
+      'webhook-signature':notice.signature, 'webhook-id':notice.webhookId, 'webhook-timestamp':notice.timestamp,
+    })).toEqual({
+      eventId:event.id, name:'project.changed', timestamp:new Date(event.created_at_ms).toISOString(),
+      data:{ project_id:project, revision:receipt.revision }, cursor:null,
+    });
+    expect(db.prepare('SELECT state,attempts FROM event_deliveries').all()).toEqual([{state:'acknowledged', attempts:1}]);
+    expect((await getEventStatus(env, 'bob')).lastMessageWebhookAcknowledgedAt).toBeNull();
+  });
+
+  it('recovers a failed initial queue publish, retries a transient receiver error with the original event, and expires old rows', async () => {
+    join('member');
+    await request('bob');
+    sendBatch.mockRejectedValueOnce(new Error('queue unavailable'));
+    const receipt = await publish();
+    const event = eventRow();
+    expect(event.project_revision).toBe(receipt.revision);
+    expect(db.prepare('SELECT queued_at FROM outbox_events').get()!.queued_at).toBeNull();
+    db.exec('UPDATE outbox_events SET next_enqueue_at=0');
+    await recoverEvents(env);
+    expect(sendBatch).toHaveBeenLastCalledWith([{body:{eventId:event.id}}]);
+    expect(db.prepare('SELECT queued_at FROM outbox_events').get()!.queued_at).toBeTruthy();
+    deliveryStatus = 503;
+    expect((await consume(event.id)).retry).toHaveBeenCalledTimes(1);
+    db.exec('UPDATE event_deliveries SET due_at=unixepoch()');
+    deliveryStatus = 204;
+    expect((await consume(event.id)).ack).toHaveBeenCalledTimes(1);
+    const notices = requests.filter(item => !item.verification);
+    expect(notices).toHaveLength(2);
+    expect(notices.map(item => item.webhookId)).toEqual([event.id,event.id]);
+    expect(notices[0]!.body).toBe(notices[1]!.body);
+    expect(db.prepare('SELECT state,attempts FROM event_deliveries').get()).toEqual({state:'acknowledged', attempts:2});
+    db.exec('UPDATE outbox_events SET created_at=unixepoch()-86401');
+    await recoverEvents(env);
+    expect(db.prepare('SELECT id FROM outbox_events').all()).toEqual([]);
+    expect(db.prepare('SELECT id FROM event_delivery_attempts').all()).toEqual([]);
+  });
+
+  it.each(['remove', 'rejoin and refollow', 'unsubscribe', 'retire grant', 'replace grant'])(
+    'rechecks authorization after the initial delivery query when the subscription changes (%s)', async change => {
+      join('member','connection-1');
+      await request('bob');
+      await publish();
+      const event = eventRow();
+      liveGrant.mockImplementationOnce(async () => {
+        if (change === 'remove') db.exec("UPDATE connections SET state='revoked' WHERE id='connection-1'");
+        if (change === 'rejoin and refollow') {
+          db.exec("DELETE FROM project_members WHERE id='member'");
+          join('replacement');
+          await request('bob');
+        }
+        if (change === 'unsubscribe') await cancel('bob');
+        if (change === 'retire grant') db.exec(`INSERT INTO oauth_grant_state
+          VALUES ('state','bob','provider','bob-grant',NULL,'rev',unixepoch()+600)`);
+        if (change === 'replace grant') db.exec("UPDATE oauth_binding SET generation='new' WHERE user_id='bob'");
+        return true;
+      });
+      expect((await consume(event.id)).ack).toHaveBeenCalledTimes(1);
+      await consume(event.id);
+      expect(requests.filter(item => !item.verification)).toEqual([]);
+      if (change === 'rejoin and refollow') {
+        await publish('post-rejoin-notice');
+        const fresh = eventRow();
+        expect(fresh.id).not.toBe(event.id);
+        await consume(fresh.id);
+        expect(requests.filter(item => !item.verification).map(item => item.webhookId)).toEqual([fresh.id]);
+      }
+    },
+  );
+
+  it('reports only the requesting session owner’s follow on that project and rechecks the grant and session after the provider query', async () => {
+    join('member');
+    const alice = websiteSession('alice'), bob = websiteSession('bob'), casey = websiteSession('casey');
+    await request('bob');
+    const status = (user: string, sessionId: string, projectId = project) => websiteStatus(user,sessionId,projectId);
+    expect(await (await status('bob', bob.sessionId)).json()).toEqual({active:true, checkedAt:expect.any(String)});
+    expect(await (await status('alice', alice.sessionId)).json()).toEqual({active:false, checkedAt:expect.any(String)});
+    expect(await (await status('alice', alice.sessionId, another)).json()).toMatchObject({active:false});
+    expect((await status('casey', casey.sessionId)).status).toBe(404);
+    expect((await status('bob', alice.sessionId)).status).toBe(404);
+    expect((await websiteStatus('bob', undefined)).status).toBe(401);
+    liveGrant.mockResolvedValueOnce(false);
+    expect(await (await status('bob', bob.sessionId)).json()).toMatchObject({active:false});
+    liveGrant.mockImplementationOnce(async () => {
+      db.exec("INSERT INTO oauth_grant_state VALUES ('state','bob','provider','bob-grant',NULL,'rev',unixepoch()+600)");
+      return true;
+    });
+    expect(await (await status('bob', bob.sessionId)).json()).toMatchObject({active:false});
+    db.exec("DELETE FROM oauth_grant_state");
+    liveGrant.mockImplementationOnce(async () => {
+      db.exec("DELETE FROM auth_session WHERE id='bob-session'");
+      return true;
+    });
+    expect((await status('bob', bob.sessionId)).status).toBe(404);
+    websiteSession('bob');
+    liveGrant.mockImplementationOnce(async () => {
+      db.exec("DELETE FROM project_members WHERE id='member'");
+      return true;
+    });
+    expect((await status('bob', bob.sessionId)).status).toBe(404);
+  });
+
+  it('keys each subscription to exactly one project and the current membership, preserving legacy IDs', async () => {
+    join('member');
+    const owner = await request('alice');
+    const guest = await request('bob');
+    expect(await request('bob')).toMatchObject({ id: guest.id });
+    expect((await request('alice', { project_id: another })).id).not.toBe(owner.id);
+    expect(db.prepare(`SELECT user_id,connection_id,project_member_id FROM event_subscriptions
+      WHERE project_id=? ORDER BY user_id`).all(project)).toEqual([
+      { user_id: 'alice', connection_id: null, project_member_id: null },
+      { user_id: 'bob', connection_id: null, project_member_id: 'member' },
+    ]);
+    for (const name of ['message.received', 'response.received']) {
+      for (const filter of [{}, { connection_id: 'connection-1' }]) {
+        const digest = createHash('sha256').update(JSON.stringify(['alice', destination, name, filter])).digest('hex');
+        expect(await request('alice', filter, name)).toMatchObject({ id: 'sub_' + digest });
+      }
+    }
+    expect(requests).toHaveLength(2);
+  });
+
+  it('rejects account-wide project events, mixed filters, invalid IDs and unauthorized users before verifying callbacks', async () => {
+    for (const filters of [{}, { project_id: 'invalid' }, { project_id: project, connection_id: 'connection-1' },
+      { connection_id: 'connection-1' }, { project_id: project, other: true }]) {
+      await expect(request('alice', filters)).rejects.toMatchObject({ code: -32602 });
+      await expect(cancel('alice', filters)).rejects.toMatchObject({ code: -32602 });
+    }
+    await expect(handleEventMethod('events/subscribe', { name: 'project.changed', delivery }, env, principal('alice')))
+      .rejects.toMatchObject({ code: -32602 });
+    for (const name of ['message.received', 'response.received']) {
+      await expect(request('alice', args, name)).rejects.toMatchObject({ code: -32602 });
+    }
+    await expect(request('anonymous')).rejects.toMatchObject({ code: -32024 });
+    await expect(request('casey')).rejects.toMatchObject({ code: -32024 });
+    join('invited', 'connection-1', 'invited');
+    await expect(request('bob')).rejects.toMatchObject({ code: -32024 });
+    expect(requests).toHaveLength(0);
+  });
+
+  it('checks the relationship during callback verification and permits cancellation after access loss', async () => {
+    join('linked', 'connection-1');
+    afterChallenge = () => { db.exec("UPDATE connections SET state='revoked' WHERE id='connection-1'"); };
+    await expect(request('bob')).rejects.toMatchObject({ code: -32024 });
+    expect(db.prepare('SELECT id FROM event_subscriptions').get()).toBeUndefined();
+    await expect(cancel('bob')).resolves.toEqual({});
+    await expect(request('bob')).rejects.toMatchObject({ code: -32024 });
+  });
+
+  it('keeps a cached verification or refresh from attaching to a replacement membership at commit', async () => {
+    join('original');
+    await request('bob');
+    beforeSubscriptionWrite = () => {
+      db.exec("DELETE FROM project_members WHERE id='original'");
+      join('replacement');
+    };
+    await expect(request('bob')).rejects.toMatchObject({ code: -32024 });
+    expect(requests).toHaveLength(1);
+    expect(db.prepare('SELECT id FROM event_subscriptions').get()).toBeUndefined();
+    beforeSubscriptionWrite = undefined;
+    await request('bob');
+    expect(db.prepare('SELECT project_member_id FROM event_subscriptions').get()).toMatchObject({ project_member_id: 'replacement' });
+    await cancel('bob');
+    expect(db.prepare('SELECT id FROM event_subscriptions').get()).toBeUndefined();
+  });
+});
 
 describe('MCP Events', () => {
   it('blocks subscription writes when the exact access token is revoked but its grant remains active', async () => {
@@ -176,11 +406,13 @@ describe('MCP Events', () => {
     expect(db.prepare('SELECT 1 FROM event_subscriptions').get()).toBeUndefined();
   });
 
-  it('advertises both account events and their webhook delivery contracts', async () => {
+  it('advertises both account events and a project event with a mandatory project filter', async () => {
     const result = await handleEventMethod('events/list', undefined, env, principal('bob'));
     expect(result).toMatchObject({ events: [
       { name: 'message.received', delivery: ['webhook'], payloadSchema: { required: ['conversation_id','message_id'] } },
       { name: 'response.received', delivery: ['webhook'] },
+      { name: 'project.changed', delivery: ['webhook'], inputSchema: { required: ['project_id'], additionalProperties: false },
+        payloadSchema: { required: ['project_id','revision'], additionalProperties: false } },
     ] });
   });
 

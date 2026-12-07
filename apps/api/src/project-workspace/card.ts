@@ -1,7 +1,10 @@
 import { buildCardBridge } from '../mcp-app/card-bridge';
+import { projectTaskPrompt } from '../../../../shared/project-follow';
 import { workspaceClient } from './client';
 
 export function workspaceCard(origin: string) {
+  const plugin = new URL(origin).hostname.startsWith("sharedmind-staging.") ? "SharedMind Staging" : "SharedMind";
+  const followTemplate = projectTaskPrompt(plugin, "{project-id}", "{revision}");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SharedMind projects</title>
 <style>
@@ -34,7 +37,7 @@ label{display:block;font-size:.9rem}input,textarea,select{max-width:100%;backgro
 <button type="button" data-kind="all" aria-pressed="true">All entries</button><button type="button" data-kind="brief" aria-pressed="false">Brief</button>
 <button type="button" data-kind="decision" aria-pressed="false">Decisions</button><button type="button" data-kind="task" aria-pressed="false">Tasks</button><button type="button" data-kind="note" aria-pressed="false">Notes</button>
 </div>
-<div class="group"><button class="primary" id="add" type="button" hidden>Add entry</button><button id="find" type="button">Search project</button><button class="flat" id="refresh" type="button">Refresh</button></div>
+<div class="group"><button class="primary" id="add" type="button" hidden>Add entry</button><button id="find" type="button">Search project</button><button id="follow" type="button" hidden>Follow changes</button><button class="flat" id="refresh" type="button">Refresh</button></div>
 <section id="searchForm" role="search" aria-label="Search project entries" hidden><label for="query">Find a decision, task or note</label><div class="search-row"><input id="query" type="search" required maxlength="200"><button id="search" type="button">Search</button></div></section>
 <section id="compose" aria-label="New project entry" hidden><label for="kind">Entry type</label><select id="kind"><option value="note">Note</option><option value="brief">Brief</option><option value="decision">Decision</option><option value="task">Task</option></select>
 <label for="draft">Wording</label><textarea id="draft" rows="3" maxlength="8000" required></textarea><div class="group"><button class="primary" id="prepare" type="button">Review entry</button><button id="discard" type="button">Cancel</button></div></section>
@@ -44,6 +47,7 @@ label{display:block;font-size:.9rem}input,textarea,select{max-width:100%;backgro
 <p id="status" role="status" aria-live="polite">Opening the workspace…</p>
 </main><script>(() => {
 const site = ${JSON.stringify(origin)};
+const followTemplate = ${JSON.stringify(followTemplate)};
 ${workspaceClient}
 ${buildCardBridge(true)}
 start();

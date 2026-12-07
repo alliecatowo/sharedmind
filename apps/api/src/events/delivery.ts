@@ -1,4 +1,5 @@
 import type { Env } from '../env';
+import { recoverProjectQueue } from './project-queue';
 import { grantIsLive } from '../oauth';
 import type { EventName } from './protocol';
 import { decrypt, postWebhook, type CallbackResult } from './webhook';
@@ -14,34 +15,38 @@ const enqueueReservationSeconds = 90;
 const epoch = () => Math.floor(Date.now() / 1000);
 
 const eventAccessJoins = `FROM outbox_events o
-  JOIN conversations c ON c.id=o.conversation_id
-  JOIN messages m ON m.id=o.message_id AND m.conversation_id=c.id
-  LEFT JOIN connections x ON x.id=c.connection_id
   JOIN event_subscriptions s ON s.user_id=o.recipient_user_id AND s.event_type=o.event_type
+    AND (o.project_subscription_id IS NULL OR o.project_subscription_id=s.id)
   JOIN oauth_binding b ON b.user_id=s.user_id AND b.generation=s.grant_id`;
 
 const eventAccessChecks = `b.expires_at>unixepoch()
   AND s.expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)
   AND s.active_since<=o.created_at_ms
-  AND (s.connection_id IS NULL OR s.connection_id=c.connection_id)
-  AND c.retention_at>unixepoch() AND c.expires_at>unixepoch()
   AND o.created_at>unixepoch()-${maxDeliveryAgeSeconds}
+  AND NOT EXISTS (SELECT 1 FROM oauth_grant_state g
+    WHERE g.user_id=s.user_id AND g.generation=s.grant_id AND (g.ciphertext IS NULL OR g.expires_at<=unixepoch()))
   AND (
-    (c.kind='setup' AND c.connection_id IS NULL AND c.requester_user_id=c.recipient_user_id AND c.setup_grant_id=b.generation
-      AND o.event_type='message.received' AND s.connection_id IS NULL)
+    (o.event_type='project.changed' AND s.id=o.project_subscription_id AND s.project_id=o.project_id
+      AND EXISTS (SELECT 1 FROM project_event_audience a WHERE a.project_id=o.project_id
+        AND a.user_id=s.user_id AND a.member_id IS s.project_member_id))
     OR
-    (c.kind='exchange' AND x.state='active'
-      AND ((x.user_a_id=c.requester_user_id AND x.user_b_id=c.recipient_user_id)
-        OR (x.user_b_id=c.requester_user_id AND x.user_a_id=c.recipient_user_id)))
-  )
-  AND (
-    (o.event_type='message.received' AND o.recipient_user_id=c.recipient_user_id
-      AND m.kind='request' AND m.sender_user_id=c.requester_user_id
-      AND c.state IN ('queued','event_delivered','awaiting_response'))
-    OR
-    (o.event_type='response.received' AND o.recipient_user_id=c.requester_user_id
-      AND m.kind='response' AND m.sender_user_id=c.recipient_user_id
-      AND c.state IN ('responded','declined'))
+    (o.event_type IN ('message.received','response.received') AND EXISTS (
+      SELECT 1 FROM conversations c JOIN messages m ON m.conversation_id=c.id
+      LEFT JOIN connections x ON x.id=c.connection_id
+      WHERE c.id=o.conversation_id AND m.id=o.message_id
+      AND (s.connection_id IS NULL OR s.connection_id=c.connection_id)
+      AND c.retention_at>unixepoch() AND c.expires_at>unixepoch()
+      AND ((c.kind='setup' AND c.connection_id IS NULL AND c.requester_user_id=c.recipient_user_id
+              AND c.setup_grant_id=b.generation AND o.event_type='message.received' AND s.connection_id IS NULL)
+        OR (c.kind='exchange' AND x.state='active'
+          AND ((x.user_a_id=c.requester_user_id AND x.user_b_id=c.recipient_user_id)
+            OR (x.user_b_id=c.requester_user_id AND x.user_a_id=c.recipient_user_id))))
+      AND ((o.event_type='message.received' AND o.recipient_user_id=c.recipient_user_id
+              AND m.kind='request' AND m.sender_user_id=c.requester_user_id
+              AND c.state IN ('queued','event_delivered','awaiting_response'))
+        OR (o.event_type='response.received' AND o.recipient_user_id=c.requester_user_id
+              AND m.kind='response' AND m.sender_user_id=c.recipient_user_id AND c.state IN ('responded','declined')))
+    ))
   )`;
 
 export async function enqueueEvent(env: QueueEnv, eventId: string): Promise<void> {
@@ -83,8 +88,10 @@ interface DeliveryRow {
   secret: string;
   previous_secret: string | null;
   rotate_until: number | null;
-  conversation_id: string;
-  message_id: string;
+  conversation_id: string | null;
+  message_id: string | null;
+  project_id: string | null;
+  project_revision: number | null;
   created_at_ms: number;
 }
 
@@ -137,7 +144,7 @@ async function completeAttempt(
 }
 
 async function checkDelivery(env: Env, eventId: string, subscriptionId: string, leaseToken: string) {
-  return env.DB.prepare(`SELECT o.id AS event_id,o.event_type,o.conversation_id,o.message_id,o.created_at_ms,
+  return env.DB.prepare(`SELECT o.id AS event_id,o.event_type,o.conversation_id,o.message_id,o.project_id,o.project_revision,o.created_at_ms,
     s.id AS subscription_id,s.user_id,s.grant_id,s.callback_url,s.secret,s.previous_secret,s.rotate_until
     ${eventAccessJoins}
     JOIN event_deliveries d ON d.event_id=o.id AND d.subscription_id=s.id
@@ -190,7 +197,9 @@ async function attemptDelivery(env: Env, eventId: string, subscriptionId: string
     eventId: row.event_id,
     name: row.event_type,
     timestamp: new Date(row.created_at_ms).toISOString(),
-    data: { conversation_id: row.conversation_id, message_id: row.message_id },
+    data: row.event_type === 'project.changed'
+      ? { project_id: row.project_id, revision: row.project_revision }
+      : { conversation_id: row.conversation_id, message_id: row.message_id },
     cursor: null,
   });
   const result = await postWebhook(env, {
@@ -252,6 +261,8 @@ export async function consumeEventQueue(batch: MessageBatch<EventQueueMessage>, 
 
 export async function recoverEvents(env: Env): Promise<void> {
   await env.DB.batch([
+    env.DB.prepare(`DELETE FROM outbox_events WHERE event_type='project.changed'
+      AND created_at<unixepoch()-86400`),
     env.DB.prepare(`DELETE FROM event_subscriptions WHERE expires_at<=CAST(unixepoch('subsec')*1000 AS INTEGER)
       OR NOT EXISTS (SELECT 1 FROM oauth_binding WHERE user_id=event_subscriptions.user_id
         AND generation=event_subscriptions.grant_id AND expires_at>unixepoch())
@@ -265,11 +276,12 @@ export async function recoverEvents(env: Env): Promise<void> {
   await expireAttempts(env, null);
   await settleEvents(env, null);
   const unqueued = await env.DB.prepare(`SELECT id FROM outbox_events o
-    WHERE settled_at IS NULL AND next_enqueue_at<=unixepoch()
+    WHERE event_type IN ('message.received','response.received') AND settled_at IS NULL AND next_enqueue_at<=unixepoch()
       AND (expanded_at IS NULL OR EXISTS (SELECT 1 FROM event_deliveries WHERE event_id=o.id
         AND state='pending' AND due_at<=unixepoch() AND lease_until<=unixepoch()))
     ORDER BY created_at LIMIT 50`).all<{id: string}>();
   for (const event of unqueued.results) await enqueueEvent(env, event.id);
+  await recoverProjectQueue(env);
 }
 
 export async function getEventStatus(env: Pick<Env,'DB'>, userId: string) {
@@ -337,8 +349,11 @@ export async function getEventDiagnostics(env: Env, userId: string) {
       (SELECT created_at FROM messages WHERE conversation_id=c.id AND kind='response') AS response_at,
       EXISTS(SELECT 1 FROM event_deliveries WHERE event_id=o.id AND state='failed') AS failed,
       EXISTS(SELECT 1 FROM event_deliveries WHERE event_id=o.id AND state='cancelled') AS cancelled
-      FROM outbox_events o JOIN conversations c ON c.id=o.conversation_id
-      WHERE o.recipient_user_id=? AND c.retention_at>unixepoch()
+      FROM outbox_events o LEFT JOIN conversations c ON c.id=o.conversation_id
+      WHERE o.recipient_user_id=? AND (c.retention_at>unixepoch() OR
+        (o.event_type='project.changed' AND EXISTS (
+          SELECT 1 FROM project_event_audience a JOIN event_subscriptions s ON s.id=o.project_subscription_id
+          WHERE a.project_id=o.project_id AND a.user_id=o.recipient_user_id AND a.member_id IS s.project_member_id)))
       ORDER BY o.created_at_ms DESC LIMIT 20`).bind(userId).all<DeliverySummary>(),
   ]);
   const generations = [...new Set(subscriptions.results.filter((row) => row.access_current).map((row) => row.grant_id))];

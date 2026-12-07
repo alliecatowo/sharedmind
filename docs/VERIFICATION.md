@@ -1,5 +1,17 @@
 # SharedMind verification
 
+## Following a project in release 0.9
+
+December 6, 2026, Pacific. In a signed-in Safari ChatGPT Work chat, a viewer followed one synthetic staging project at revision 3. The first chat could not register the event while the plugin was refreshing. We waited for `project.changed` and its required project ID to appear under Events and opened a fresh cloud Work chat. SharedMind recorded exactly one subscription for that project.
+
+A different contributor edited a decision to wording containing a random value withheld from the receiving chat. The signed callback was acknowledged on its first attempt. Without a follow-up prompt, Work posted revision 4, the correct editor and the exact new decision. Its “Source decision, version 2” link pointed to the matching entry. This was a real native Work run on one connected account using fictional data. [Try the same handoff with a teammate](https://sharedmind.alliecatowo.workers.dev/install/#project-changes)
+
+**Independent protocol check.** A separate disposable staging project had two contributors. The owner subscribed to that one project, and the editor changed the delivery decision. SharedMind produced one event for revision 5. An independent receiver validated the signature, exact envelope, expected project and revision before returning HTTP 204. The owner’s MCP read then returned the revised wording, original author, editor and surviving source. The first run took 85.4 seconds during a transport rollout. Two transient attempts preceded the acknowledgment for the same event ID. A second run with fresh accounts took 7.5 seconds and succeeded on the first attempt. [Repeat the signed receiver test](../scripts/test-project-events-staging.py)
+
+An edit by the subscriber, edits to unrelated projects and a retry of the same committed change produced no extra notices. Unsubscribing stopped future delivery. Removing the editor’s membership blocked both a subsequent subscription and a fresh project read. The probe removed both accounts, grants, registration and project fixtures. Existing personal request and reply subscriptions also passed a separate signed exchange with owner approval and retrieval in 7.5 seconds. These timings come from individual staging runs.
+
+The release tests also upgraded a populated D1 database, preserved existing message subscriptions and delivery history, and exercised 1,600 eligible project endpoints with one failed 100-message batch. Recovery retried the failed batch. The website and native workspace prepare the same fixed-project task request. Each server read checks current permission. The host follows read-only task instructions using its account credential. [Protocol and task controls](EVENTS.md#follow-one-project)
+
 ## Project handoff release 0.8
 
 December 6, 2026, Pacific. The trial used two disposable staging identities for the original contributor and editor. The client runs below used a real signed-in Codex CLI and a Mac with Apple Intelligence. Each model received a question without the new address. These were scripted fixture accounts. A trial with two independent people and their own assistants is still open. [Pair scorecard](PROJECT-PLAYBOOK.md#a-90-second-handoff-scorecard)

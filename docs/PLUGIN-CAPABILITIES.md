@@ -4,6 +4,8 @@ SharedMind lets two people give their assistants a shared place to work. A proje
 
 ## Verified host behavior
 
+**Staging 0.9.0.** A native ChatGPT Work task subscribed to one project as a viewer. Another contributor changed a decision. Work posted the exact previously unseen wording, editor, revision and a source link without a manual prompt. The private plugin’s Events section showed the required project ID after a refresh. A fresh chat successfully registered the task. [Verification record](VERIFICATION.md#following-a-project-in-release-09) · [Install guide](https://sharedmind.alliecatowo.workers.dev/install/#project-changes)
+
 On December 6, 2026, a signed-in Dot in Safari called SharedMind Production on 0.6.1 and reported zero projects. An independent account read matched. On staging, the same Dot then found a newly created private project at revision 3 with two entries. [Dot guide](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot)
 
 **Staging 0.7.0.** The Dot initially reported the new tools unavailable. In ChatGPT, we opened Settings → SharedMind Staging → Refresh tools, then reloaded the Dot. Its work brief reported one project at revision 4. Asked where to park, it returned the updated garage location, bay 43 beside the orange lift, which had changed after the previous handoff. It attributed the decision, linked the exact entry at version 2, and reported hybrid search over both synthetic entries. The staging website independently showed the same wording, author, version and entry URL. This was an on-demand Dot turn on the desktop web host. The Activity panel did not expose a raw per-call trace. [Refresh and test an app](https://developers.openai.com/plugins/deploy/connect-chatgpt)

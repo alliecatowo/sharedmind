@@ -3,6 +3,7 @@ import { boundedUserText, BrokerError, idempotencyKey, instant, uid } from './co
 import { decrypt, encrypt, fingerprint } from './crypto';
 import { date, requireRecord, type BrokerEnv } from './db';
 import { currentReader, type MemoryReadAccess } from './memory-access';
+import { enqueueProjectRevision } from '../events/project-queue';
 import { readMemoryContent } from './memories';
 
 const record = z.strictObject;
@@ -230,6 +231,7 @@ type WriteSpec = {
   eligible: string; args: Param[]; allowed: string; key: string; hash: string;
   apply: (operationId: string) => D1PreparedStatement;
   unavailable: string;
+  changesEntries?: true;
 };
 // A receipt authorizes its mutation only inside this single D1 batch, using a
 // fresh server-generated operation ID. Replays can read the original receipt
@@ -254,8 +256,15 @@ async function writeOnce(env: BrokerEnv, scope: Scope, spec: WriteSpec) {
     }
     throw new BrokerError(409, 'project_changed', spec.unavailable);
   }
-  const saved = receipt!.results[0] as { fingerprint: string; target_id: string; version: number; revision: number };
+  const saved = receipt!.results[0] as { id: string; project_id: string; fingerprint: string; target_id: string; version: number; revision: number };
   if (saved.fingerprint !== spec.hash) throw reusedKey();
+  if (spec.changesEntries && saved.id === operationId) {
+    try {
+      await enqueueProjectRevision(env, saved.project_id, saved.revision);
+    } catch {
+      // The edit and outbox are already durable. Cron retries the queue handoff.
+    }
+  }
   return { entryId: saved.target_id, version: saved.version, revision: saved.revision };
 }
 
@@ -272,6 +281,7 @@ async function appendEntry(env: BrokerEnv, scope: Scope, input: AddEntry, access
   const hash = await fingerprint(env.CONTENT_KEY, [...action, input.kind, input.text]);
   const wording = await encrypt(env.CONTENT_KEY, entryId, input.text);
   return writeOnce(env, scope, {
+    changesEntries: true,
     eligible: `SELECT ? AS target_id,1 AS version WHERE
       (SELECT count(*) FROM project_entries e JOIN permitted p ON p.id=e.project_id)<100
       ${source ? `AND EXISTS (SELECT 1 ${ownedSource} AND m.ciphertext=?)` : ''}`,
@@ -311,6 +321,7 @@ export async function editProjectEntry(env: BrokerEnv, user: string, id: string,
   const hash = await fingerprint(env.CONTENT_KEY, ['edit', entryId, input.expectedVersion, input.text]);
   const wording = await encrypt(env.CONTENT_KEY, entryId, input.text);
   return writeOnce(env, scope, {
+    changesEntries: true,
     eligible: `SELECT e.id AS target_id,e.version+1 AS version FROM project_entries e
       JOIN permitted p ON p.id=e.project_id WHERE e.id=? AND e.version=?`,
     args: [entryId, input.expectedVersion], allowed: canWrite, key: input.idempotencyKey, hash,
@@ -325,6 +336,7 @@ export async function removeProjectEntry(env: BrokerEnv, user: string, id: strin
   const scope = projectScope(env, user, access, id);
   const hash = await fingerprint(env.CONTENT_KEY, ['remove', entryId, input.expectedVersion]);
   return writeOnce(env, scope, {
+    changesEntries: true,
     eligible: `SELECT e.id AS target_id,e.version+1 AS version FROM project_entries e
       JOIN permitted p ON p.id=e.project_id CROSS JOIN actor WHERE e.id=? AND e.version=?
       AND (p.role='owner' OR e.author_id=actor.user_id)`,

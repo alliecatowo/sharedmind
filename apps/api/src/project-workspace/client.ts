@@ -125,6 +125,7 @@ function present(data, url) {
   show("add", canCall() && writeScope && project.role !== "viewer");
   show("find", canCall());
   show("refresh", canCall());
+  show("follow", canDraftMessage());
   drawEntries();
   message("");
 }
@@ -193,6 +194,29 @@ async function openDirectory(after = null) {
   } catch { if (current === generation) unavailable(); }
 }
 function credit(person) { return person?.displayName ? person.displayName + " (@" + person.handle + ")" : "Former member"; }
+function canDraftMessage() {
+  return bridge && !!hostCapabilities.message?.text && !!hostCapabilities.experimental?.["openai/message"];
+}
+function messageChat(prompt, draft) {
+  if (!bridge) return window.openai.sendFollowUpMessage({ prompt });
+  const options = draft ? { _meta: { "openai/message": { target: "active", send: false } } } : {};
+  return request("ui/message", { role: "user", content: [{ type: "text", text: prompt }], ...options });
+}
+async function followProject(event) {
+  if (!event.isTrusted || !project || !canDraftMessage()) return;
+  const current = generation;
+  const button = el("follow");
+  button.disabled = true;
+  try {
+    const prompt = followTemplate.replaceAll('"{project-id}"', JSON.stringify(project.projectId))
+      .replaceAll("{revision}", String(project.revision));
+    const result = await messageChat(prompt, true);
+    if (result?.isError) throw new Error();
+    if (current === generation) message("Review the project task request in your chat draft.");
+  } catch {
+    if (current === generation) message("Open this project on SharedMind and choose Follow changes in ChatGPT.");
+  } finally { button.disabled = false; }
+}
 function discussButton(item, kind) {
   if (bridge ? !hostCapabilities.message?.text : typeof window.openai?.sendFollowUpMessage !== "function") return null;
   const button = create("button", "Discuss in chat", "flat");
@@ -203,11 +227,8 @@ function discussButton(item, kind) {
     const prompt = "Read SharedMind project " + project.projectId + " at its current revision. Help me work on " + kind + " entry " + item.id + ". I selected it at revision " + project.revision + ".";
     button.disabled = true;
     try {
-      const canDraft = bridge && !!hostCapabilities.experimental?.["openai/message"];
-      const options = canDraft ? { _meta: { "openai/message": { target: "active", send: false } } } : {};
-      const result = bridge
-        ? await request("ui/message", { role: "user", content: [{ type: "text", text: prompt }], ...options })
-        : await window.openai.sendFollowUpMessage({ prompt });
+      const canDraft = canDraftMessage();
+      const result = await messageChat(prompt, canDraft);
       if (result?.isError) throw new Error();
       if (current === generation) message(canDraft ? "The entry reference is in your chat draft." : "Sent the selected entry reference to this chat.");
     } catch { if (current === generation) message("Ask this chat about entry " + item.id + " in the open project."); }
@@ -427,6 +448,7 @@ function bindComposer() {
 
 function onTeardown() { ended = true; reset(); message(""); }
 function start() {
+  el("follow").onclick = followProject;
   if (!el("website").href) el("website").href = site + "/projects/";
   setTimeout(() => { if (!ended && rootSignature === null) message("Open Projects on SharedMind to continue."); }, 3500);
   document.addEventListener("click", async event => {
