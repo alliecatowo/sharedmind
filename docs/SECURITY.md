@@ -23,6 +23,12 @@ The provider’s rotating grant records are encrypted in D1 from migration `0007
 
 See [event transport and residual races](EVENTS.md), [broker guarantees](BROKER.md), and [live evidence](VERIFICATION.md). Review additional provider-side protections and obtain publisher approval before a public directory release.
 
+## Project invitations from ChatGPT
+
+The owner chooses a project, role and expiry in the workspace. Its private preparation binds those choices and the retry key to a short-lived proof for the current OAuth session. The server checks owner access and the live grant again when issuing the link. ChatGPT receives the single-use URL in component metadata. The model-visible receipt contains the role, expiry and project ID. A custom MCP client holding the owner's grant controls how it presents its protocol results. [OpenAI tool result fields](https://developers.openai.com/plugins/reference#tool-results)
+
+The service stores a hash of the bearer token. Whoever receives the link can attempt to join until its first acceptance, revocation or expiry. Opening the link shows a preview. The website checks that the account accepting matches the one displayed at review. An addressed invitation to an existing connection can also be reviewed at an entry citation. The lookup returns only the current user's pending invitation to that project. Reading the entry still requires active membership.
+
 ## Marketplace distribution review
 
 The December 2, 2026 UTC pre-publication review covered Git history (including branches, tags and pull request refs), GitHub release attachments, repository issues and comments, and 181 completed Actions logs present at the initial scan. A redacted secret-pattern scan of the history and logs found no matches. We separately compared repository blobs, release files and recorded output against the deployment and reviewer credentials held locally. Those credentials are excluded from the repository.

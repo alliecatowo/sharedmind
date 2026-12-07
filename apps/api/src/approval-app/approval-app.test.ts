@@ -113,6 +113,7 @@ describe('MCP approval card', () => {
       { name: 'send_personal_reply', opener: 'write_personal_reply', resource: personalReplyResource },
       { name: 'apply_memory_access', opener: 'review_memory_access', resource: memoryAppResource },
       { name: 'publish_reviewed_project_update', opener: 'review_project_update', resource: projectResource },
+      { name: 'create_project_invite_link', opener: 'open_project_workspace', resource: workspaceApp.resource },
     ];
     const privateWrites = tools.filter(tool =>
       tool.annotations?.readOnlyHint === false && tool._meta?.['openai/visibility'] === 'private');
@@ -129,6 +130,10 @@ describe('MCP approval card', () => {
       expect(await rpc('tools/call', { name, arguments: {} })).toMatchObject({ isError: true });
     }
     const save = tools.find(tool => tool.name === 'save_memory')!;
+    const prepareInvite = tools.find(tool => tool.name === 'prepare_project_invite_link')!;
+    expect(prepareInvite._meta?.ui).toEqual({ visibility: ['app'] });
+    expect(prepareInvite._meta?.['openai/visibility']).toBe('private');
+    expect(prepareInvite.annotations?.readOnlyHint).toBe(true);
     expect(save._meta?.ui).toMatchObject({ resourceUri: memoryAppResource.uri, visibility: expect.arrayContaining(['app', 'model']) });
     expect(save._meta?.['openai/outputTemplate']).toBe(memoryAppResource.uri);
   });

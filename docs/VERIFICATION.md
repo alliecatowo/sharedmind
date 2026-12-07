@@ -1,5 +1,15 @@
 # SharedMind verification
 
+## Project invitations in release 0.11.0
+
+In a fresh ordinary ChatGPT conversation, an owner asked to invite a read-only teammate using the fictional project title. ChatGPT chose the project invitation surface without a tool name or project ID in the request. The owner created a Viewer link and copied it from the card. A separate signed-in website reviewer opened that link, saw the correct project and role, and explicitly accepted. The membership matched the original project ID, had no personal connection attached, and the two accounts’ existing personal connections remained unchanged. A second attempt to use the link failed. A fresh synthetic account outside the protected reviewer group could not preview its link. The test removed the disposable project and cleared the test link from the clipboard.
+
+A two-account staging check exercised the card protocol with a disposable project owner and a separate guest. Opening the invitation chooser returned project identity without entry contents. Preparing a link made no access change. Switching the role or OAuth subject invalidated the confirmation. The confirmed URL was present only in component metadata. Repeating the request created no second link.
+
+The guest previewed the viewer invitation before joining. A mismatch with the reviewed account preserved the unused token. Acceptance granted only the named project. The two accounts remained personally unconnected, and the guest could neither edit with the viewer role nor invite others. Removing that guest also stopped its project-only reader. The probe removed both accounts and the OAuth registration. [Repeat the staging check](../scripts/test-project-invite-mcp-staging.py)
+
+Two separate browser profiles registered passkeys against an isolated local Worker. A signed-out recipient opened a bookmarked entry while their addressed viewer invitation was pending. After passkey sign-in, the site looked up that one invitation. The decision remained unreadable until the recipient accepted. One acceptance returned to the same entry fragment and focused the cited article. The server reported the viewer role and refused a subsequent edit. The test removed the accounts and their records. [Passkey journey](../apps/web/tests/auth-flow.spec.ts)
+
 ## Revising a cited decision in release 0.10.0
 
 In an ordinary ChatGPT conversation, the synthetic owner supplied the project ID and the proposed wording. ChatGPT located the existing decision and opened a review card showing its original wording, replacement, author and version 1. A separate website read still showed version 1. The owner selected **Save revision** once. The card reported version 2. Its original citation opened the edited entry on the website. An independent API read found exactly one entry with the same ID, the original author and the new wording at project revision 3. The original was written on the website and edited via the assistant. The disposable project was removed.

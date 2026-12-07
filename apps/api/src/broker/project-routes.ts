@@ -24,6 +24,10 @@ projectRoutes.get('/projects', async c => c.json(await listProjects(c.env, c.get
 projectRoutes.post('/projects', async c => c.json(await createProject(c.env, c.get('userId'),
   parse(createProjectInput, await c.req.json()), proof(c)), 201));
 projectRoutes.get('/projects/:id', async c => c.json(await readProject(c.env, c.get('userId'), projectId(c), proof(c))));
+projectRoutes.get('/projects/:id/my-invitation', async c => {
+  const { invitations } = await listProjects(c.env, c.get('userId'), proof(c), projectId(c));
+  return c.json({ invitation: invitations[0] ?? null });
+});
 projectRoutes.get('/projects/:id/change-subscription', async c =>
   c.json(await getProjectSubscriptionStatus(c.env, c.get('userId'), projectId(c), proof(c))));
 const pageNumber = z.string().regex(/^[1-9][0-9]*$/).transform(Number);

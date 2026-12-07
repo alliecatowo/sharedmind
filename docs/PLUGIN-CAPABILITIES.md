@@ -4,6 +4,8 @@ SharedMind lets two people give their assistants a shared place to work. A proje
 
 ## Verified host behavior
 
+**Staging 0.11.0.** An ordinary request to invite a read-only teammate opened the named project's invitation card. A separate account accepted the single-use Viewer link, joined the intended project and kept its existing personal connections. [Native invitation and recipient checks](VERIFICATION.md#project-invitations-in-release-0110)
+
 **Staging 0.10.0.** A fresh ordinary ChatGPT conversation found an existing decision, opened its versioned comparison and saved the confirmed replacement. Both the website and an independent account API read showed one corrected entry at its original citation. [Native edit and concurrent-change checks](VERIFICATION.md#revising-a-cited-decision-in-release-0100)
 
 **Unattended custom reply.** One scoped native ChatGPT Work task answered a new fictional question. The sender could read the automatic final reply 31 seconds after sending. This checked the incoming task and return to the sender’s conversation. A second native task on the sender’s side remains untested. [Timed staging check](VERIFICATION.md#one-native-reply-to-a-custom-message)

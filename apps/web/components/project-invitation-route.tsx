@@ -108,13 +108,17 @@ function InvitationReview({
   onCancel: () => void;
   onAccepted: (id: string) => void;
 }) {
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [reviewed, setReviewed] = useState<{ details: Preview; userId: string } | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [error, setError] = useState("");
   const [accepting, setAccepting] = useState(false);
+  const [reviewPaused, setReviewPaused] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const profile = useResource<{ profile: Profile | null }>("/profile");
-  const ready = !!profile.data?.profile;
+  const account = useResource<{user: {id: string} | null}>("/auth/session", 30000);
+  const profile = useResource<{profile: Profile | null}>("/profile", 30000);
+  const recipient = profile.data?.profile;
+  const userId = recipient && recipient.userId === account.data?.user?.id ? recipient.userId : null;
+  const preview = reviewed && userId === reviewed.userId ? reviewed.details : null;
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
@@ -137,12 +141,19 @@ function InvitationReview({
   );
 
   useEffect(() => {
-    if (!ready) return;
+    if (!userId || reviewPaused) return;
     let active = true;
     const generation = projectInvitationGeneration();
     api<Preview>("/project-invitations/preview", { token })
-      .then((result) => {
-        if (active && stillReviewing(generation)) setPreview(result);
+      .then(async (details) => {
+        const {user} = await api<{user: {id:string} | null}>("/auth/session");
+        if (!active || !stillReviewing(generation)) return;
+        if (user?.id === userId) setReviewed({details,userId});
+        else {
+          setReviewed(null);
+          setReviewPaused(true);
+          setError("Your account changed. Check your identity and review the invitation again.");
+        }
       })
       .catch((e) => {
         if (!active || !stillReviewing(generation)) return;
@@ -154,27 +165,32 @@ function InvitationReview({
     return () => {
       active = false;
     };
-  }, [ready, token, attempt, stillReviewing]);
+  }, [userId, token, attempt, stillReviewing, reviewPaused]);
   async function accept() {
-    if (!preview || accepting) return;
+    if (!preview || !userId || accepting) return;
     const generation = projectInvitationGeneration();
     setAccepting(true);
     setError("");
     try {
-      const result = await api<{ projectId: string }>("/project-invitations/accept", { token });
+      const result = await api<{ projectId: string }>("/project-invitations/accept", { token, expectedUserId: userId });
       if (stillReviewing(generation)) onAccepted(result.projectId);
     } catch (e) {
       if (!stillReviewing(generation)) return;
       if (e instanceof ApiError && [404, 410].includes(e.status)) {
         clearPendingProjectInvitation();
         setUnavailable(true);
+      } else if (e instanceof ApiError && [401,409].includes(e.status)) {
+        setReviewed(null);
+        setReviewPaused(true);
+        setError("Your account or invitation changed. Review it again before joining.");
+        await Promise.all([account.reload(),profile.reload()]);
       } else setError(errorText(e));
     } finally {
       if (stillReviewing(generation)) setAccepting(false);
     }
   }
   if (unavailable) return <Unavailable onCancel={onCancel} />;
-  if (profile.data && !ready)
+  if (profile.data?.profile === null)
     return (
       <section className="empty">
         <h1 className="text-xl">Set up your project identity</h1>
@@ -192,10 +208,11 @@ function InvitationReview({
     <section className="project-link-review">
       <p className="project-link-kicker">Project invitation</p>
       <h1>{preview?.title ?? "Review your invitation"}</h1>
-      {profile.error && (
+      {recipient && account.data && !userId && <p role="status">Check your current account before joining.</p>}
+      {(profile.error || account.error || (recipient && account.data && !userId)) && (
         <>
-          <ErrorBox message={profile.error} />
-          <Button variant="outline" onClick={profile.reload}>
+          {(profile.error || account.error) && <ErrorBox message={profile.error || account.error!} />}
+          <Button variant="outline" onClick={() => Promise.all([account.reload(),profile.reload()])}>
             Try again
           </Button>
         </>
@@ -206,19 +223,22 @@ function InvitationReview({
           variant="outline"
           onClick={() => {
             setError("");
+            setReviewPaused(false);
+            void Promise.all([account.reload(),profile.reload()]);
             setAttempt((n) => n + 1);
           }}
         >
           Retry preview
         </Button>
       )}
-      {!error && !profile.error && !preview && <p role="status">Checking the invitation…</p>}
+      {!error && !profile.error && !account.error && (!recipient || !account.data || userId) && !preview && <p role="status">Checking the invitation…</p>}
       {preview && (
         <>
           <p>
             <strong>{preview.owner.displayName}</strong> (@{preview.owner.handle}) invited you as{" "}
             {preview.role === "editor" ? "an editor" : "a viewer"}.
           </p>
+          <p>You’re joining as <strong>{recipient?.displayName}</strong> (@{recipient?.handle}).</p>
           <p>
             {preview.role === "editor"
               ? "You can read, export, add, and edit entries in this project."
