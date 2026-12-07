@@ -2,6 +2,8 @@
 
 ## Revising a cited decision in release 0.10.0
 
+In an ordinary ChatGPT conversation, the synthetic owner supplied the project ID and the proposed wording. ChatGPT located the existing decision and opened a review card showing its original wording, replacement, author and version 1. A separate website read still showed version 1. The owner selected **Save revision** once. The card reported version 2. Its original citation opened the edited entry on the website. An independent API read found exactly one entry with the same ID, the original author and the new wording at project revision 3. The original was written on the website and edited via the assistant. The disposable project was removed.
+
 Two disposable staging accounts opened the same decision through the website and authenticated MCP. An editor prepared a replacement. The original author changed the entry before confirmation. The first review then failed, and the editor reviewed the new wording before confirming. A repeated confirmation returned the same receipt. A fresh project-only reader found exactly one entry with the original citation, the replacement text, the original author and the new editor. Project history showed one change for the confirmed replacement. [Repeat the staging check](../scripts/test-project-edit-staging.py)
 
 Removing editor rights invalidated the pending review even after the editor regained that role. Removing and reinviting the same person also required a new review. Their previous project reader key stopped working on removal. The probe disconnected the OAuth grants and deleted the disposable accounts and registration.
