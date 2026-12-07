@@ -1146,6 +1146,10 @@ describe("OAuth-backed MCP project handoff", () => {
     const targeted = { projectId, entryId, intent: "invite" };
     const chooser = await call(owner, workspace.name, targeted);
     expect(chooser.structuredContent).toMatchObject({ view: "invite", inviteEntryId: entryId, url: sourceUrl });
+    expect(chooser.content).toMatchObject([{ text: expect.stringContaining("choose Share, then Invite to project") }]);
+    const textOnlyChooser = await call(ownerReader, workspace.name, targeted);
+    expect(textOnlyChooser.content).toMatchObject([{ text: expect.stringContaining("choose Share, then Invite to project") }]);
+    expect(textOnlyChooser.structuredContent).toMatchObject({ writeScope: false, url: sourceUrl });
     expect(chooser._meta?.["sharedmind/invite-destination"]).toEqual({ id: entryId, kind: "decision", excerpt: args.text });
     expect(JSON.stringify([chooser.structuredContent, chooser.content])).not.toContain(args.text);
     expect(await call(editor, workspace.name, targeted)).toMatchObject({ isError: true });

@@ -89,10 +89,11 @@ async function call(env: Env, subject: AppSubject, name: string, args: unknown, 
       const destination = entryId ? await getProjectInviteDestination(env, subject.userId, projectId, entryId,
         { ...access, expiresAt: subject.expiresAt ?? Number.MAX_SAFE_INTEGER }) : undefined;
       const url = destination ? projectEntryUrl(env.ORIGIN, projectId, destination.id) : projectUrl(env.ORIGIN, projectId);
-      const directions = inviteProject.role !== 'owner' ? 'Ask the project owner to invite a teammate.'
-        : canWrite ? 'Choose a role and expiry in the card, then create and copy the invitation privately. You can also use People on the project page.'
-        : destination ? 'Open the cited entry on the website, choose Share, then Invite to project.'
+      const websiteDirections = destination ? 'Open the cited entry on the website, choose Share, then Invite to project.'
         : 'Open the project page and choose People, then Invite by link.';
+      const directions = inviteProject.role !== 'owner' ? 'Ask the project owner to invite a teammate.'
+        : canWrite ? 'Choose a role and expiry in the card, then create and copy the invitation privately. ' + websiteDirections
+        : websiteDirections;
       return { _meta: destination ? { ...sessionMeta, 'sharedmind/invite-destination': destination } : sessionMeta,
         structuredContent: { view: 'invite', intent, inviteProject, ...(destination && { inviteEntryId: destination.id }), url, writeScope: canWrite },
         content: [{ type: 'text', text: inviteProject.title + ' · ' + inviteProject.role + '\n' + directions + '\n' + url }] };
