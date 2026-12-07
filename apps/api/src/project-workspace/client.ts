@@ -1,8 +1,10 @@
+import { projectEditClient } from "../project-app/edit-review";
 import { searchFallbackMessages } from "../../../../shared/search-feedback";
 
 // Embedded in the sandboxed resource. All data and mutations travel over the host bridge.
 export const workspaceClient = String.raw`
 const fallbackMessages = ${JSON.stringify(searchFallbackMessages)};
+${projectEditClient}
 const el = id => document.getElementById(id);
 const labels = { brief: "Brief", decision: "Decision", task: "Task", note: "Note" };
 const plural = { all: "Entries", brief: "Brief", decision: "Decisions", task: "Tasks", note: "Notes" };
@@ -12,6 +14,7 @@ let searchResults = null;
 let writeScope = false;
 let key = null;
 let prepared = null;
+let editing = null;
 let generation = 0;
 let viewSequence = 0;
 let draftSequence = 0;
@@ -29,6 +32,78 @@ function create(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
+function configureComposer() {
+  const active = !!editing;
+  el("composeTitle").textContent = active ? "Revise " + editing.kind : "New project entry";
+  el("draftLabel").textContent = active ? "Your proposed wording" : "Wording";
+  el("prepare").textContent = active ? "Review revision" : "Review entry";
+  el("reviewTitle").textContent = active ? "Review revision" : "Review entry";
+  el("publish").textContent = active ? "Save revision" : "Add to project";
+  el("composeCredit").textContent = active ? editCredit(editing) : "";
+  el("composeCurrent").textContent = active ? editing.previousText : "";
+  show("composeBefore",active);
+  show("kindControl",!active);
+}
+function composeRevision(target, text) {
+  editing = target;
+  prepared = null;
+  key = null;
+  configureComposer();
+  el("draft").value = text;
+  el("exact").textContent = el("reviewCurrent").textContent = el("reviewCredit").textContent = "";
+  show("reviewBefore",false);
+  show("approval",false);
+  show("compose",true);
+  el("prepare").disabled = false;
+  el("draft").focus();
+}
+async function selectRevision(item, fromSearch) {
+  if (!canCall() || !writeScope || !project || project.role === "viewer") return;
+  if (!el("compose").hidden || !el("approval").hidden) {
+    message("Finish or discard the open draft before revising another entry.");
+    (prepared ? el("publish") : el("draft")).focus();
+    return;
+  }
+  let target = {projectId:project.projectId,entryId:item.id,expectedVersion:item.version,kind:item.kind,
+    previousText:item.text,authorHandle:item.author?.handle ?? null,editorHandle:item.updatedBy?.handle ?? null};
+  const current = ++draftSequence;
+  if (fromSearch) {
+    try { target = await readCurrentEdit(target,() => current === draftSequence && !ended); }
+    catch { target = null; }
+    if (current !== draftSequence || ended) return;
+    if (!target) { unavailable(); return; }
+  }
+  composeRevision(target,target.previousText);
+  message("");
+}
+async function recoverRevision(target, proposal, current) {
+  const active = () => current === draftSequence && !ended;
+  prepared = null;
+  editing = null;
+  el("exact").textContent = el("reviewCurrent").textContent = el("composeCurrent").textContent = "";
+  el("draft").value = "";
+  show("approval",false);
+  show("compose",false);
+  message("Checking the current entry…");
+  let latest;
+  try { latest = await readCurrentEdit(target,active); } catch { latest = null; }
+  if (!active()) return;
+  if (!latest) {
+    unavailable();
+    el("website").href = editSource(site,target.projectId,target.entryId);
+    message("The current entry could not be verified. Open its source on SharedMind to check access and wording.");
+    return;
+  }
+  if (latest.previousText === proposal) {
+    await openProject(target.projectId);
+    if (project?.projectId === target.projectId) message("The current entry already has that wording. Check its source for attribution.");
+    return;
+  }
+  composeRevision(latest,proposal);
+  message(latest.expectedVersion !== target.expectedVersion
+    ? "Someone revised this entry. Compare the current wording with your proposal, then review again."
+    : "The change could not be confirmed. Check the current wording and review again.");
+}
 function clearDraft() {
   draftSequence++;
   el("prepare").disabled = false;
@@ -36,7 +111,11 @@ function clearDraft() {
   el("revise").disabled = false;
   el("private").disabled = false;
   prepared = null;
+  editing = null;
   key = null;
+  configureComposer();
+  el("reviewCredit").textContent = el("reviewCurrent").textContent = "";
+  show("reviewBefore", false);
   el("draft").value = "";
   el("exact").textContent = "";
   el("destination").textContent = "";
@@ -146,7 +225,12 @@ function render(result, summary = result?.structuredContent) {
     if (summary.view !== "directory") { openDirectory(); return; }
   }
   if (summary.view === "directory" && Array.isArray(summary.projects)) directory(summary.projects, summary.nextProjectAfter);
-  if (summary.view === "project" && summary.project?.projectId && Array.isArray(summary.project.entries)) present(summary.project, summary.url);
+  if (summary.view === "project" && summary.project?.projectId && Array.isArray(summary.project.entries)) {
+    const target = editing?.projectId === summary.project.projectId && writeScope && summary.project.role !== "viewer" ? editing : null;
+    const proposal = target ? el("draft").value : "";
+    present(summary.project, summary.url);
+    if (target) void recoverRevision(target,proposal,draftSequence);
+  }
 }
 // Entrypoint routes carry only a project ID. Access is checked again by the server.
 function applyHostRoute(context) {
@@ -303,6 +387,12 @@ function drawEntries() {
       link.rel = "noopener noreferrer";
       article.append(link);
     }
+    if (canCall() && writeScope && project.role !== "viewer") {
+      const edit = create("button", "Revise " + (labels[item.kind] || "entry").toLowerCase(), "flat");
+      edit.type = "button";
+      edit.onclick = event => { if (event.isTrusted) selectRevision(item,searching); };
+      article.append(edit);
+    }
     const discuss = discussButton(item, item.kind);
     if (discuss) article.append(discuss);
     output.append(article);
@@ -370,6 +460,7 @@ function bindComposer() {
   el("add").onclick = () => {
     if (!project || !writeScope || project.role === "viewer") return;
     if (prepared) { publishButton.focus(); return; }
+    if (editing) { message("Finish or discard your revision before adding another entry."); draft.focus(); return; }
     show("compose", true);
     draft.focus();
   };
@@ -397,24 +488,36 @@ function bindComposer() {
     if (!event.isTrusted || reviewButton.disabled || !project || !writeScope || project.role === "viewer") return;
     const text = draft.value.trim();
     if (!text) { draft.focus(); return; }
-    const kind = type.value;
+    const kind = editing ? editing.kind : type.value;
     const projectId = project.projectId;
     const current = ++draftSequence;
     key ??= newKey("workspace-");
     reviewButton.disabled = true;
     message("Preparing the exact wording for review…");
     try {
-      const result = await callTool("review_project_update", { projectId, kind, text, idempotencyKey: key });
+      const target = editing;
+      const result = target
+        ? await callTool("review_project_edit", {projectId,entryId:target.entryId,expectedVersion:target.expectedVersion,text,idempotencyKey:key})
+        : await callTool("review_project_update", {projectId,kind,text,idempotencyKey:key});
       if (current !== draftSequence || ended) return;
       const summary = result?.structuredContent;
-      if (result?.isError || !summary || summary.projectUrl !== projectLink(projectId)) throw new Error();
+      const expectedUrl = target ? editSource(site,projectId,target.entryId) : projectLink(projectId);
+      if (result?.isError || !summary || summary.projectUrl !== expectedUrl) throw new Error();
       if (summary.status === "website") {
-        message("Open this project on SharedMind to add your wording.");
+        el("website").href = expectedUrl;
+        message(target ? "Open the entry on SharedMind to revise it." : "Open this project on SharedMind to add your wording.");
         return;
       }
       const meta = result._meta?.["sharedmind/project-update"];
       if (summary.status !== "ready" || !meta?.proof || meta.text !== text || meta.kind !== kind || !(meta.expiresAt * 1000 > Date.now())) throw new Error();
+      if (target ? !matchesEdit(meta,target) : meta.operation === "edit") throw new Error();
       prepared = { proof: meta.proof, text, expiresAt: meta.expiresAt };
+      if (target) {
+        editing = { ...target, previousText:meta.previousText,authorHandle:meta.authorHandle,editorHandle:meta.editorHandle };
+        el("reviewCredit").textContent = editCredit(editing);
+        el("reviewCurrent").textContent = editing.previousText;
+      }
+      show("reviewBefore",!!target);
       el("exact").textContent = text;
       el("destination").textContent = labels[kind] + " for " + meta.projectTitle + " (owned by @" + meta.ownerHandle + ")";
       show("compose", false);
@@ -423,7 +526,8 @@ function bindComposer() {
       publishButton.focus();
       message("");
     } catch {
-      if (current === draftSequence) message("Review unavailable. Reopen the project to check access, or try reviewing this draft again.");
+      if (current === draftSequence && editing) await recoverRevision(editing,text,current);
+      else if (current === draftSequence) message("Review unavailable. Reopen the project to check access, or try reviewing this draft again.");
     } finally {
       if (current === draftSequence) reviewButton.disabled = false;
     }
@@ -431,8 +535,11 @@ function bindComposer() {
   publishButton.onclick = async event => {
     if (!event.isTrusted || !prepared || publishButton.disabled || !project) return;
     if (prepared.expiresAt * 1000 <= Date.now()) {
-      edit();
-      message("Review expired. Review the wording again.");
+      if (editing) await recoverRevision(editing,prepared.text,++draftSequence);
+      else {
+        edit();
+        message("Review expired. Review the wording again.");
+      }
       return;
     }
     const projectId = project.projectId;
@@ -441,24 +548,28 @@ function bindComposer() {
     publishButton.disabled = true;
     el("private").disabled = true;
     el("revise").disabled = true;
-    message("Adding the reviewed entry…");
+    const target = editing;
+    message(target ? "Saving the reviewed revision…" : "Adding the reviewed entry…");
     try {
       const receipt = await callTool("publish_reviewed_project_update", { proof, text });
       if (current !== draftSequence || ended) return;
       if (receipt?.isError || !receipt?.structuredContent?.entryId) throw new Error();
+      if (target && (receipt.structuredContent.entryId !== target.entryId || receipt.structuredContent.version !== target.expectedVersion + 1)) throw new Error();
       const revision = receipt.structuredContent.revision;
+      const confirmation = (target ? "Entry revised at revision " : "Entry added at revision ") + revision + ".";
       clearDraft();
       const active = generation;
       try {
         const fresh = await read("get_project_context", { projectId });
         if (active !== generation || ended) return;
         present(fresh, fresh.url);
-        message("Entry added at revision " + revision + ".");
+        message(confirmation);
       } catch {
-        if (active === generation) { unavailable(); message("Entry added at revision " + revision + ". Reopen Projects for the latest view."); }
+        if (active === generation) { unavailable(); message(confirmation + " Reopen Projects for the latest view."); }
       }
     } catch {
-      if (current === draftSequence && !ended) {
+      if (current === draftSequence && !ended && target) await recoverRevision(target,text,current);
+      else if (current === draftSequence && !ended) {
         edit();
         message("Publication could not be confirmed. Check the project before retrying this wording.");
       }

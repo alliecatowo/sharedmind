@@ -1,5 +1,19 @@
 # SharedMind verification
 
+## Revising a cited decision in release 0.10.0
+
+In an ordinary ChatGPT conversation, the synthetic owner supplied the project ID and the proposed wording. ChatGPT located the existing decision and opened a review card showing its original wording, replacement, author and version 1. A separate website read still showed version 1. The owner selected **Save revision** once. The card reported version 2. Its original citation opened the edited entry on the website. An independent API read found exactly one entry with the same ID, the original author and the new wording at project revision 3. The original was written on the website and edited via the assistant. The disposable project was removed.
+
+Two disposable staging accounts opened the same decision through the website and authenticated MCP. An editor prepared a replacement. The original author changed the entry before confirmation. The first review then failed, and the editor reviewed the new wording before confirming. A repeated confirmation returned the same receipt. A fresh project-only reader found exactly one entry with the original citation, the replacement text, the original author and the new editor. Project history showed one change for the confirmed replacement. [Repeat the staging check](../scripts/test-project-edit-staging.py)
+
+Removing editor rights invalidated the pending review even after the editor regained that role. Removing and reinviting the same person also required a new review. Their previous project reader key stopped working on removal. The probe disconnected the OAuth grants and deleted the disposable accounts and registration.
+
+## One native reply to a custom message
+
+A disposable staging sender and a synthetic ChatGPT Work recipient enabled a one-hour unattended conversation on their new connection. A temporary Work task subscribed to that connection’s incoming requests. The sender sent a custom question containing a previously unseen label. The endpoint acknowledged the callback after 4 seconds. After 31 seconds the original sender saw exactly one automatic final reply containing that label, with no approval or manual task run. The native task and the sender’s conversation agreed on the answer. The sender had no reply task. Two native assistants taking alternating turns remains an open test.
+
+The recipient’s pre-existing task was scoped to setup tests only. It remained in place. ChatGPT exposed a pause control for the temporary task. After pausing it and removing the fixtures, the staging service reported zero subscriptions or exchange records for the temporary connection. The paused task remains in the synthetic host account. [Two-account relay test](MESSAGE-RELEASE-VERIFY.md#native-work-relay-proof)
+
 ## Native card publishing in release 0.9.3
 
 A fresh ordinary ChatGPT conversation opened a project review card for a disposable staging project. The card showed the project, entry type, audience and exact proposed wording. The tester selected **Add to project** once. The website then showed one matching decision at revision 2, attributed to the reviewer via their assistant. A separate authenticated read confirmed the same result. Both the temporary project and its decision were removed. Before this change, ChatGPT Settings warned that five private tools could not render their widgets. Refreshing the staging connector cleared the warning.

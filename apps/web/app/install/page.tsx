@@ -177,6 +177,7 @@ export default function Install() {
               <p>Open a chat with SharedMind attached. Replace the names below with your own.</p>
               <ul className="list-disc space-y-3 pl-6">
                 <li>“Open my SharedMind workspace.” Choose a project, ask about a decision, follow the source, or review wording to publish. On your next visit ask “What changed since revision 3?” using the revision from your handoff.</li>
+                <li>To revise a decision, try “Change the delivery entrance from the north gate to the east gate in our delivery decision.” ChatGPT finds the original entry and shows its current wording alongside your edit. Confirm the change to update the same source for everyone. If a teammate edits first, review their wording before saving yours.</li>
                 <li>“Create a topic called Studio with Alex. Show me my permissions for that topic.” Review the change on the private card.</li>
                 <li>“Show my pending messages.” Open a draft to see the recipient and exact wording before sending.</li>
                 <li>“Create a memory bank called Field notes and use it for future saves.” Then try “Save this in Field notes: Pack a spare sketchbook.” You can also say “File new notes I save from Studio in Field notes.” Ask who can read a saved note and review any change on its access card.</li>

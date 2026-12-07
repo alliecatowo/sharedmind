@@ -66,12 +66,14 @@ const changed = () => new BrokerError(409, 'project_changed', 'This project chan
 const reusedKey = () => new BrokerError(409, 'idempotency_conflict', 'This action key was used with different details.');
 const handoffLimit = 12;
 
+type EditReviewGuard = { memberId: string | null; writeGeneration: number; expiresAt: number };
+
 // Every scoped query binds the authenticated subject and current credential. A
 // membership is valid only on its original active owner-to-recipient connection.
-export function projectScope(env: BrokerEnv, user: string, access: Access, projectId?: string) {
+export function projectScope(env: BrokerEnv, user: string, access: Access, projectId?: string, review?: EditReviewGuard) {
   const reader = currentReader(access, user);
   if (!reader.sql) throw new BrokerError(401, 'authentication_required', 'Use your current SharedMind authorization.');
-  return scopedActor(env, user, projectId, reader.sql, reader.bindings);
+  return scopedActor(env, user, projectId, reader.sql, reader.bindings, review);
 }
 
 export type ProjectReader = { channel: 'project-reader'; readerId: string };
@@ -80,9 +82,11 @@ export type ProjectReader = { channel: 'project-reader'; readerId: string };
 const liveMembership = `(m.connection_id IS NULL OR (k.state='active' AND
   ((k.user_a_id=p.owner_id AND k.user_b_id=m.user_id) OR (k.user_b_id=p.owner_id AND k.user_a_id=m.user_id))))`;
 
-function scopedActor(env: BrokerEnv, user: string, projectId: string | undefined, auth: string, authParams: Param[]) {
+function scopedActor(env: BrokerEnv, user: string, projectId: string | undefined, auth: string, authParams: Param[], review?: EditReviewGuard) {
   const actor = `SELECT user_id FROM agents WHERE user_id=? AND EXISTS (SELECT 1 ${auth})`;
   const params = [user, ...authParams];
+  const reviewMatch = review ? `AND member_id IS ? AND unixepoch() < ? AND (member_id IS NULL OR EXISTS (
+    SELECT 1 FROM project_members m WHERE m.id=available.member_id AND m.write_generation=?))` : '';
   const available = `SELECT p.*, 'owner' AS role, NULL AS member_id, 'active' AS state
     FROM shared_projects p JOIN actor ON p.owner_id=actor.user_id
     WHERE p.title_ciphertext IS NOT NULL ${projectId ? 'AND p.id=?' : ''}
@@ -92,8 +96,8 @@ function scopedActor(env: BrokerEnv, user: string, projectId: string | undefined
   return {
     actor: (sql: string, ...args: Param[]) => env.DB.prepare(`WITH actor AS (${actor}) ${sql}`).bind(...params, ...args),
     query: (sql: string, ...args: Param[]) => env.DB.prepare(`WITH actor AS (${actor}), available AS (${available}),
-      permitted AS (SELECT * FROM available WHERE state='active') ${sql}`)
-      .bind(...params, ...(projectId ? [projectId, projectId] : []), ...args),
+      permitted AS (SELECT * FROM available WHERE state='active' ${reviewMatch}) ${sql}`)
+      .bind(...params, ...(projectId ? [projectId, projectId] : []), ...(review ? [review.memberId, review.expiresAt, review.writeGeneration] : []), ...args),
   };
 }
 
@@ -173,6 +177,27 @@ async function decodeEntry(env: BrokerEnv, row: EntryRow) {
     updatedBy: entryPerson(row.editor_agent, row.editor_handle, row.editor_name),
     authoringChannel: row.authoring_channel, updatedVia: row.updated_via,
     createdAt: date(row.created_at), updatedAt: date(row.updated_at) };
+}
+
+type EditTarget = { title: string; ownerHandle: string; memberId: string | null; writeGeneration: number; entry: Awaited<ReturnType<typeof decodeEntry>> };
+
+export async function prepareProjectEdit<T>(env: BrokerEnv, user: string, id: string, entryId: string, expectedVersion: number,
+  access: Access, prepare: (target: EditTarget) => Promise<T>) {
+  const scope = projectScope(env, user, access, id);
+  const [project, target] = await env.DB.batch([
+    scope.query(`SELECT ${summaryColumns},coalesce(m.write_generation,0) AS write_generation FROM permitted p
+      JOIN agents a ON a.user_id=p.owner_id LEFT JOIN project_members m ON m.id=p.member_id`),
+    scope.query(`${entriesSelect} WHERE e.id=? AND e.version=? AND ${canWrite}`, entryId, expectedVersion),
+  ]);
+  const row = requireRecord(project!.results[0] as (ProjectRow & { write_generation: number }) | undefined, 'Project');
+  if (row.role === 'viewer') throw new BrokerError(403, 'project_permission', 'Your project role allows reading this project. An owner or editor can revise an entry.');
+  const source = target!.results[0] as EntryRow | undefined;
+  if (!source) throw new BrokerError(409, 'project_changed', 'The entry changed or is unavailable. Reopen its source before editing.');
+  const [title, entry] = await Promise.all([decrypt(env.CONTENT_KEY, id, row.title_ciphertext), decodeEntry(env, source)]);
+  const review = await prepare({ title, ownerHandle: row.owner_handle, memberId: row.member_id, writeGeneration: row.write_generation, entry });
+  // Check authorization and the exact content/identity snapshot after decryption and signing.
+  await checkRevision(scope, row);
+  return review;
 }
 
 export async function readProject(env: BrokerEnv, user: string, id: string, access: Access) {
@@ -318,8 +343,8 @@ export async function copyMemoryToProject(env: BrokerEnv, user: string, id: stri
     verifiedCiphertext: matches ? memory.ciphertext : null });
 }
 
-export async function editProjectEntry(env: BrokerEnv, user: string, id: string, entryId: string, input: z.infer<typeof editProjectEntryInput>, access: Access) {
-  const scope = projectScope(env, user, access, id);
+export async function editProjectEntry(env: BrokerEnv, user: string, id: string, entryId: string, input: z.infer<typeof editProjectEntryInput>, access: Access, review?: EditReviewGuard) {
+  const scope = projectScope(env, user, access, id, review);
   const hash = await fingerprint(env.CONTENT_KEY, ['edit', entryId, input.expectedVersion, input.text]);
   const wording = await encrypt(env.CONTENT_KEY, entryId, input.text);
   return writeOnce(env, scope, {

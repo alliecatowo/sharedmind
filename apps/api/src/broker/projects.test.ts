@@ -8,7 +8,7 @@ import { acceptInvitation, createInvitation, setProfile } from './account';
 import { createBrokerRoutes } from './index';
 import {
   addProjectEntry, createProject, editProjectEntry, getProjectHandoff, inviteProjectMember, listProjects,
-  projectCanvasOutput, projectHandoffOutput, readProject, respondToProjectInvitation, setProjectMemberRole,
+  prepareProjectEdit, projectCanvasOutput, projectHandoffOutput, readProject, respondToProjectInvitation, setProjectMemberRole,
 } from './projects';
 
 vi.mock('../oauth', () => ({ grantIsLive: vi.fn() }));
@@ -161,6 +161,35 @@ it('uses current session and token proofs inside writes and released reads', asy
   db.prepare("DELETE FROM auth_session WHERE user_id='alice'").run();
   expect((await req('alice', 'GET', path())).status).toBe(404);
   expect((await req('alice', 'POST', path() + '/entries', add)).status).toBe(404);
+});
+
+it('rechecks the reviewed source and credential before releasing a comparison or committing an edit', async () => {
+  const first = await addProjectEntry(env, 'alice', id, add, web('alice'));
+  const member = await join('editor');
+  const oauth = { generation: 'current', tokenHash: 'b'.repeat(64) };
+  db.prepare("INSERT INTO oauth_binding(user_id,generation,expires_at) VALUES ('bob','current',unixepoch()+300)").run();
+  db.prepare("INSERT INTO oauth_token_ledger VALUES (?,'bob','current','grant','client','access',unixepoch()+300,NULL)").run(oauth.tokenHash);
+  const access = { channel: 'assistant' as const, oauth };
+  const next = { expectedVersion: 1, text: 'Use the east exit.', idempotencyKey: 'compare-before-change' };
+  await expect(prepareProjectEdit(env, 'bob', id, first.entryId, 1, access, async ({ entry }) => {
+    await editProjectEntry(env, 'alice', id, first.entryId, next, web('alice'));
+    return entry.text;
+  })).rejects.toMatchObject({ status: 409 });
+  const current = { ...next, expectedVersion: 2, text: 'Use the updated exit.', idempotencyKey: 'commit-reviewed-change' };
+  const now = Math.floor(Date.now() / 1000);
+  await expect(editProjectEntry(env, 'bob', id, first.entryId, current, access, {
+    memberId: member, writeGeneration: 1, expiresAt: now - 1,
+  })).rejects.toMatchObject({ status: 404 });
+  const fresh = { memberId: member, writeGeneration: 1, expiresAt: now + 120 };
+  const applied = await editProjectEntry(env, 'bob', id, first.entryId, current, access, fresh);
+  expect(applied.version).toBe(3);
+  await setProjectMemberRole(env, 'alice', id, member, 'viewer', web('alice'));
+  await setProjectMemberRole(env, 'alice', id, member, 'editor', web('alice'));
+  await expect(editProjectEntry(env, 'bob', id, first.entryId, current, access, fresh)).rejects.toMatchObject({ status: 404 });
+  await expect(prepareProjectEdit(env, 'bob', id, first.entryId, 3, access, async ({ entry }) => {
+    db.prepare('UPDATE oauth_token_ledger SET revoked_at=unixepoch() WHERE token_hash=?').run(oauth.tokenHash);
+    return entry.text;
+  })).rejects.toMatchObject({ status: 404 });
 });
 
 it('paginates the handoff at an exact revision and removes content on owner deletion', async () => {

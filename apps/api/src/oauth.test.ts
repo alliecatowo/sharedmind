@@ -984,6 +984,18 @@ describe("OAuth-backed MCP connection permissions", () => {
 });
 
 describe("OAuth-backed MCP project handoff", () => {
+  async function rpc<T>(token: string, method: string, params: object) {
+    const response = await resourceServer(env).fetch(new Request(resource, {
+      method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    }), env, ctx);
+    expect(response.status).toBe(200);
+    const body = await response.json<{ result: T }>();
+    expect(body).toHaveProperty("result");
+    return body.result;
+  }
+  const call = (token: string, name: string, args: object) => rpc<CallToolResult>(token, "tools/call", { name, arguments: args });
+
   it("opens a scoped project across clients and publishes only a current, privately reviewed contribution", async () => {
     loadBrokerMigrations();
     const { setProfile } = await import("./broker/account");
@@ -997,19 +1009,8 @@ describe("OAuth-backed MCP project handoff", () => {
     const connectionId = crypto.randomUUID();
     db.prepare("INSERT INTO connections(id,user_a_id,user_b_id,state,created_at) VALUES (?,'editor','owner','active',unixepoch())").run(connectionId);
 
-    async function rpc<T>(token: string, method: string, params: object) {
-      const response = await resourceServer(env).fetch(new Request(resource, {
-        method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-      }), env, ctx);
-      expect(response.status).toBe(200);
-      const body = await response.json<{ result: T }>();
-      expect(body).toHaveProperty("result");
-      return body.result;
-    }
-    const call = (token: string, name: string, args: object) => rpc<CallToolResult>(token, "tools/call", { name, arguments: args });
     const { tools } = await rpc<{ tools: Tool[] }>(owner, "tools/list", {});
-    for (const name of ["create_project", "list_projects", "get_project_context", "get_project_reader_status", "get_project_follow_status", "review_project_update", "publish_reviewed_project_update", "open_project_workspace"]) {
+    for (const name of ["create_project", "list_projects", "get_project_context", "get_project_reader_status", "get_project_follow_status", "review_project_update", "review_project_edit", "publish_reviewed_project_update", "open_project_workspace"]) {
       const tool = tools.find(t => t.name === name)!;
       expect(tool._meta?.securitySchemes).toEqual([{ type: "oauth2", scopes: [
         ["create_project", "publish_reviewed_project_update"].includes(name) ? "sharedmind:write" : "sharedmind:read",
@@ -1024,14 +1025,21 @@ describe("OAuth-backed MCP project handoff", () => {
       securitySchemes: [{ type: "oauth2", scopes: ["sharedmind:write"] }],
     });
     const workspace = tools.find(t => t.name === "open_project_workspace")!;
-    const uri = "ui://sharedmind/project-workspace-v1.html";
+    const uri = "ui://sharedmind/project-workspace-v2.html";
     expect(workspace.inputSchema.required ?? []).toEqual([]);
     expect(workspace._meta).toMatchObject({
       ui: { resourceUri: uri, visibility: ["model", "app"] },
       "openai/ui": { entrypoints: [{ type: "global" }, { type: "thread" }] },
     });
     const { resources } = await rpc<{ resources: { uri: string }[] }>(ownerReader, "resources/list", {});
-    expect(resources.map(resource => resource.uri)).toContain(uri);
+    const publishedUris = resources.map(resource => resource.uri);
+    expect(publishedUris).toContain(uri);
+    expect(publishedUris).toContain("ui://sharedmind/project-update-v2.html");
+    for (const oldUri of ["ui://sharedmind/project-workspace-v1.html", "ui://sharedmind/project-update-v1.html"]) {
+      expect(publishedUris).not.toContain(oldUri);
+      const cached = await rpc<{ contents: { uri: string; mimeType: string }[] }>(ownerReader, "resources/read", { uri: oldUri });
+      expect(cached.contents[0]).toMatchObject({ uri: oldUri, mimeType: "text/html;profile=mcp-app" });
+    }
     const { contents } = await rpc<{ contents: { text: string; mimeType: string; _meta: object }[] }>(ownerReader, "resources/read", { uri });
     expect(contents[0]).toMatchObject({ mimeType: "text/html;profile=mcp-app",
       _meta: { "openai/ui": { availableDisplayModes: ["inline", "fullscreen"] }, ui: { csp: { connectDomains: [], resourceDomains: [] } } },
@@ -1154,6 +1162,100 @@ describe("OAuth-backed MCP project handoff", () => {
     expect(await call(editor, workspace.name, { projectId })).toMatchObject({ isError: true });
     expect(await call(editor, workspace.name, {})).toMatchObject({ structuredContent: { projects: [] } });
     expect(await call(editor, "list_projects", {})).toMatchObject({ structuredContent: { projects: [] } });
+  });
+
+  it("reviews and revises only the selected entry under the original editor membership", async () => {
+    loadBrokerMigrations();
+    const { setProfile } = await import("./broker/account");
+    const { addProjectEntry, createProject, removeProjectEntry, inviteProjectMember, listProjects,
+      respondToProjectInvitation, removeProjectMember, setProjectMemberRole } = await import("./broker/projects");
+    const app = await client();
+    const owner = (await exchange(await approve("owner", app))).access_token;
+    const readOnly = (await exchange(await approve("owner", await client(), "owner-generation", env, ["sharedmind:read"]))).access_token;
+    const editor = (await exchange(await approve("editor", app))).access_token;
+    const otherEditorClient = (await exchange(await approve("editor", await client()))).access_token;
+    for (const user of ["owner", "editor"]) {
+      await setProfile(env, user, { handle: user, displayName: user });
+      db.prepare("INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES (?,?,?,unixepoch()+600)").run(user,user,user);
+    }
+    const web = (user: string) => ({ channel: "website" as const, sessionId: user });
+    const connectionId = crypto.randomUUID();
+    db.prepare("INSERT INTO connections(id,user_a_id,user_b_id,state,created_at) VALUES (?,'editor','owner','active',unixepoch())").run(connectionId);
+    const projectInput = { title: "Field journal", idempotencyKey: "field-journal-project" };
+    const { project } = await createProject(env, "owner", projectInput, web("owner"));
+    const { project: twin } = await createProject(env, "owner", { ...projectInput, idempotencyKey: "same-title-project" }, web("owner"));
+    const original = { kind: "decision" as const, text: "Bring a red notebook.", idempotencyKey: "notebook-decision" };
+    const first = await addProjectEntry(env, "owner", project.id, original, web("owner"));
+    const other = await addProjectEntry(env, "owner", twin.id, original, web("owner"));
+    async function join(key: string) {
+      await inviteProjectMember(env, "owner", project.id, { connectionId, role: "editor", idempotencyKey: key }, web("owner"));
+      const { invitations } = await listProjects(env, "editor", web("editor"));
+      const id = invitations[0]!.id;
+      await respondToProjectInvitation(env, "editor", project.id, id, "accept", web("editor"));
+      return id;
+    }
+    const membership = await join("first-invitation");
+    const args = { projectId: project.id, entryId: first.entryId, expectedVersion: 1,
+      text: "Bring a blue notebook.\nKeep the receipt.", idempotencyKey: "edit-retry-key" };
+    const open = (token: string, changes: Partial<typeof args> = {}) => call(token, "review_project_edit", { ...args, ...changes });
+    const publish = (token: string, proof: string, text = args.text) => call(token, "publish_reviewed_project_update", { text, proof });
+    const key = "sharedmind/project-update";
+    const source = origin + "/projects/?id=" + project.id + "#entry-" + first.entryId;
+    const fallback = await open(readOnly);
+    expect(fallback.structuredContent).toEqual({ status: "website", projectUrl: source });
+    expect(fallback._meta).toBeUndefined();
+    expect(await open(owner, { entryId: other.entryId })).toMatchObject({ isError: true });
+    expect(await open(editor, { projectId: twin.id })).toMatchObject({ isError: true });
+    expect(await open(editor, { text: original.text })).toMatchObject({ isError: true });
+    expect(await open(editor, { expectedVersion: 2 })).toMatchObject({ isError: true });
+    const ready = await open(editor);
+    expect(ready.structuredContent).toEqual({ status: "ready", projectUrl: source });
+    const card = ready._meta![key] as { proof: string };
+    expect(card).toMatchObject({ operation: "edit", projectTitle: project.title, projectId: project.id, ownerHandle: "owner",
+      expectedVersion: 1, entryId: first.entryId, kind: "decision", authorHandle: "owner", editorHandle: "owner",
+      previousText: original.text, text: args.text, proof: expect.any(String) });
+    const visible = JSON.stringify([ready.structuredContent, ready.content]);
+    for (const privateValue of [original.text, args.text.split("\n")[0]!, card.proof]) expect(visible).not.toContain(privateValue);
+    expect(await publish(owner, card.proof)).toMatchObject({ isError: true });
+    expect(await publish(otherEditorClient, card.proof)).toMatchObject({ isError: true });
+    expect(await publish(readOnly, card.proof)).toMatchObject({ isError: true });
+    expect(await publish(editor, card.proof, "Other words")).toMatchObject({ isError: true });
+    await setProjectMemberRole(env, "owner", project.id, membership, "viewer", web("owner"));
+    expect(await open(editor)).toMatchObject({ isError: true });
+    expect(await publish(editor, card.proof)).toMatchObject({ isError: true });
+    await setProjectMemberRole(env, "owner", project.id, membership, "editor", web("owner"));
+    expect(await publish(editor, card.proof)).toMatchObject({ isError: true });
+    const restored = ((await open(editor))._meta![key] as { proof: string }).proof;
+    await removeProjectMember(env, "owner", project.id, membership, web("owner"));
+    await join("second-invitation");
+    expect(await publish(editor, restored)).toMatchObject({ isError: true });
+    const proof = ((await open(editor))._meta![key] as { proof: string }).proof;
+    const staleProof = ((await open(owner, { text: "Other change.", idempotencyKey: "owner-edit-choice" }))._meta![key] as { proof: string }).proof;
+    const keyConflict = ((await open(editor, { text: "Different decision." }))._meta![key] as { proof: string }).proof;
+    db.prepare("INSERT INTO auth_user(id,username) VALUES ('colleague','colleague')").run();
+    await setProfile(env, "colleague", { handle: "colleague", displayName: "Colleague" });
+    const colleagueId = crypto.randomUUID();
+    db.prepare("INSERT INTO project_members(id,project_id,user_id,role,state) VALUES (?,?,'colleague','editor','active')").run(colleagueId, project.id);
+    await setProjectMemberRole(env, "owner", project.id, colleagueId, "viewer", web("owner"));
+    await addProjectEntry(env, "owner", project.id, { ...original, idempotencyKey: "unrelated-entry" }, web("owner"));
+    const saved = await publish(editor, proof);
+    expect(saved.structuredContent).toMatchObject({ entryId: first.entryId, version: 2, revision: expect.any(Number) });
+    expect((await publish(editor, proof)).structuredContent).toEqual(saved.structuredContent);
+    expect(await publish(owner, staleProof, "Other change.")).toMatchObject({ isError: true });
+    expect(await publish(editor, keyConflict, "Different decision.")).toMatchObject({ isError: true });
+    const context = await call(owner, "get_project_context", { projectId: project.id });
+    expect(context.structuredContent?.entries).toEqual(expect.arrayContaining([expect.objectContaining({
+      id: first.entryId, url: source, text: args.text, version: 2, author: expect.objectContaining({ handle: "owner" }),
+      updatedBy: expect.objectContaining({ handle: "editor" }), authoringChannel: "website", updatedVia: "assistant",
+    })]));
+    expect(db.prepare("SELECT count(*) AS n FROM project_entry_activity WHERE entry_id=? AND action='edited'").get(first.entryId)?.n).toBe(1);
+    const next = await open(owner, { expectedVersion: 2, text: "Closed decision.", idempotencyKey: "owner-next-edit" });
+    expect(next._meta![key]).toMatchObject({ previousText: args.text, editorHandle: "editor", authorHandle: "owner" });
+    await removeProjectEntry(env, "owner", project.id, first.entryId, { expectedVersion: 2, idempotencyKey: "withdraw-this-entry" }, web("owner"));
+    const withdrawn = await publish(owner, (next._meta![key] as { proof: string }).proof, "Closed decision.");
+    expect(withdrawn.isError).toBe(true);
+    expect(withdrawn._meta).toBeUndefined();
+    expect(db.prepare("SELECT id FROM project_entries WHERE id=?").get(first.entryId)).toBeUndefined();
   });
 });
 

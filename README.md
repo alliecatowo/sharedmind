@@ -29,7 +29,7 @@ Open a new session after installing. Run `codex plugin marketplace upgrade share
 
 ## Using SharedMind in chat
 
-- Ask “Open my SharedMind workspace.” Pick a project, look up a decision, and open the cited entry. Projects support Markdown headings, tables and checklists. A reviewed update appears by revision with its author.
+- Ask “Open my SharedMind workspace.” Pick a project, look up a decision, and open the cited entry. Projects support Markdown headings, tables and checklists. To correct a decision, ask for the change in chat or choose **Revise decision** beside the entry. Review the current and proposed wording together. The citation stays the same, and the entry credits its original author and latest editor.
 - Ask a Dot “Check my SharedMind work brief.” To return to earlier work, give it the project and the revision from your previous handoff. It can identify edits and withdrawals and open the current source.
 - To follow one project in a cloud Work chat, open its workspace and choose **Follow changes**. Review the prepared request and confirm the exact project. The website shows whether SharedMind received the subscription. You can also ask for changes since a revision in an ordinary chat. [Project setup guide](https://sharedmind.alliecatowo.workers.dev/install/#project-changes)
 - Ask “Which project readers have fetched the latest revision?” The owner sees all active project keys. Other members see the keys they issued. The receipt records the tool’s fetch time and revision. To confirm whether someone acted on the change, ask them.
