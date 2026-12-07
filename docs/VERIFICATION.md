@@ -16,12 +16,16 @@ To repeat the live model trial, run `python3 -u scripts/test-codex-handoff-stagi
 
 ### Deployed staging rehearsal
 
+In a separate native Dot test, the tester gave Dot the ID of a fictional staging project and asked for its delivery decision. Dot quoted the destination withheld from its prompt, named the original contributor and linked the exact entry. Dot and the website both showed one unread active key at revision 2. Dot used its own account permission, leaving the standalone key unread. The tester revoked the key, confirmed zero active readers and removed the project. The evidence was Dot’s visible reply and the independently checked website.
+
 The December 6 evening rehearsal ran on staging Worker `2558dbf4-0fe8-40c5-9495-d93004a4036a` with disposable accounts. The first run saw the owner’s key fall behind after the edit, then failed a combined answer check. The verifier now reports each missing citation, tool call or stale passage separately. The next run used fresh accounts and the same acceptance criteria.
 
 * Two fresh Codex sessions took 14.8 and 12.7 seconds to cite the decision before and after a second contributor revised it. The owner’s website showed unread, current at revision 3, behind at revision 4, then current at revision 4 and finally revoked. The editor could see only their own sponsored keys. The next authenticated read with the revoked key returned HTTP 401.
 * Using its own project key, Apple’s on-device model cited version 2, its original author and its editor in 2.4 seconds. It returned insufficient evidence for an unpublished detail in 2.1 seconds. Revocation denied the next Vault read. Both accounts and their fixtures were removed. Timings are individual observations.
 * Two OAuth sessions discovered 51 account tools and two event types. A signed request reached the callback in 3.3 seconds. Approval, the signed reply and its retrieval completed in 7.8 seconds. The callback verifier exercised SharedMind’s transport. Native ChatGPT host observations are recorded separately below.
 * A browser submitted a synthetic studio inquiry and received a confirmation. An identical retry returned the same reference. The database contained one encrypted record with the supplied reply address, selected workflow and consent. The verifier deleted it and checked that the reference was gone.
+
+After the callback runtime was rebuilt, staging Worker `c21a9346-aff3-4917-a516-1a2ea7b36ee5` acknowledged a signed request in 3.3 seconds. Approval, signed response and retrieval completed in 10.1 seconds. The release workflow scans the two configured Linux container images before applying database migrations. [Container findings and tested configurations](SECURITY.md#encoder-operating-system)
 
 ## Earlier private alpha
 
