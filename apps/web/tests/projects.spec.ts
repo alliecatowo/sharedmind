@@ -121,7 +121,7 @@ async function fixture(page: Page, mode: "empty" | "invite" | "conflict" | "edit
     }
     return route.fulfill({ status: 404, json: { error: "Fixture route unavailable." } });
   });
-  return { revisions, paths };
+  return { revisions, paths, entries };
 }
 
 test("create a project, add its first entry, and manage a reader invitation", async ({ page }) => {
@@ -195,7 +195,6 @@ test("accept a viewer invitation and download only attributed project content", 
   await expect(page.getByRole("heading", { name: projectTitle })).toBeVisible();
   await expect(page.getByRole("button", { name: /^(Add |Edit |Invite a connection)/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Prepare handoff" }).click();
-  await expect(page.getByRole("dialog").getByRole("link", { name: "connect your ChatGPT account" })).toHaveAttribute("href", "/setup/");
   const markdown = await page.getByLabel("Markdown preview").inputValue();
   expect(markdown).toContain("Revision 4");
   expect(markdown).toContain("Written by Ada Rowan (@ada)");
@@ -208,6 +207,18 @@ test("accept a viewer invitation and download only attributed project content", 
   const file = await download;
   expect(file.suggestedFilename()).toBe("Harbor field study - handoff.md");
   expect(await readFile((await file.path())!, "utf8")).toBe(markdown);
+  const ask = page.getByRole("dialog").getByRole("button", { name: "ask in ChatGPT" });
+  if (installTarget === "development") {
+    await expect(ask).toHaveCount(0);
+  } else {
+    await ask.click();
+    const chat = page.getByRole("dialog", { name: "Ask in ChatGPT" });
+    await expect(chat.getByLabel("Project request")).toHaveValue(/"projectId":"harbor"/);
+    await expect(chat.getByLabel("Project request")).not.toHaveValue(/waterproof paper|Ada Rowan/);
+    await expect(chat.getByRole("link", { name: projectTitle })).toHaveAttribute("href", "/projects/?id=harbor");
+    expect(await chat.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+  }
   expect(paths.some((p) => /memory|memories|conversations/.test(p))).toBe(false);
 });
 
@@ -227,6 +238,19 @@ test("an editor can withdraw their contribution and see who wrote other entries"
   await page.getByRole("button", { name: "Confirm withdrawal" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("Mina will check the tide times.", { exact: true })).toHaveCount(0);
+});
+
+test("returning from ChatGPT clears a joined project's launch dialog after membership is revoked", async ({ page }) => {
+  test.skip(installTarget === "development", "An ordinary ChatGPT connection needs a hosted project.");
+  await fixture(page, "editor");
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Ask in ChatGPT" }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: projectTitle })).toBeVisible();
+  await page.route("**/api/projects/harbor", route => route.fulfill({ status: 404, json: { error: "Project unavailable." } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByText("Project unavailable.")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Ask in ChatGPT" })).toHaveCount(0);
 });
 
 test("the bounded preview can export every page at one revision and refuses mixed revisions", async ({
@@ -644,6 +668,46 @@ test("a project edit refreshes open reader status and a later fetch can be check
   await panel.getByRole("button", { name: "Refresh status" }).click();
   await expect(page.getByText("Project access removed.")).toBeVisible();
   await expect(panel.getByText("Current · fetched revision 5")).toHaveCount(0);
+});
+
+test("an entry citation focuses its named source and lets the reader move on during refresh", async ({ page }) => {
+  const { entries } = await fixture(page, "editor");
+  await page.goto("/projects/?id=harbor#entry-d");
+  const decision = page.getByRole("article", { name: "Cited decision" });
+  await expect(decision).toBeFocused();
+  await expect(decision).toHaveAttribute("aria-current", "location");
+  await expect(decision).toBeInViewport();
+  const elsewhere = page.getByRole("button", { name: "Add note" });
+  await elsewhere.focus();
+  entries.find(item => item.id === "d")!.text = "Use heavier waterproof paper.";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(decision).toContainText("Use heavier waterproof paper.");
+  await expect(elsewhere).toBeFocused();
+
+  await page.evaluate(() => { window.location.hash = "entry-missing"; });
+  const notice = page.getByRole("status").filter({ hasText: "This entry is unavailable in this project." });
+  await expect(notice).toBeFocused();
+  await expect(page.getByRole("article", { name: "Cited decision" })).toHaveCount(0);
+  await page.evaluate(() => { window.location.hash = "entry-t"; });
+  await expect(page.getByRole("article", { name: "Cited task" })).toBeFocused();
+  await expect(notice).toHaveCount(0);
+});
+
+test("a cited entry can become available on refresh and a failed project read never reveals entry status", async ({ page }) => {
+  const { entries } = await fixture(page, "editor");
+  await page.goto("/projects/?id=harbor#entry-new");
+  const notice = page.getByRole("status").filter({ hasText: "This entry is unavailable in this project." });
+  await expect(notice).toBeFocused();
+  entries.push(entry("new", "note", "The latest field survey."));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.getByRole("article", { name: "Cited note" })).toBeFocused();
+  await expect(notice).toHaveCount(0);
+
+  await page.route("**/api/projects/harbor", route => route.fulfill({ status: 404, json: { error: "Project unavailable" } }));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("article", { name: "Cited note" })).toHaveCount(0);
 });
 
 test("search opens the cited entry and the editor previews checklists without fetching embedded images", async ({ page }) => {

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   startAuthentication,
   startRegistration,
@@ -9,8 +9,9 @@ import { Fingerprint, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Header, ErrorBox, errorText } from "@/components/shared";
+import { CopyButton, Header, ErrorBox, errorText } from "@/components/shared";
 import { api, useResource, type Profile } from "@/lib/api";
+import { captureLegacyAuthInvitation } from "@/lib/personal-invitation";
 import { useReturnPath, withReturnPath } from "@/lib/navigation";
 import { signInError, startWebsiteSignIn, useSignInResult, providerNames, type SignInStatus, type SignInProvider } from "@/lib/chatgpt-sign-in";
 type Turnstile = {
@@ -27,7 +28,13 @@ type Turnstile = {
   reset: (id: string) => void;
 };
 export function AuthPage({ register = false }: { register?: boolean }) {
-  const next = useReturnPath();
+  const requestedNext = useReturnPath();
+  const [legacyInvite, setLegacyInvite] = useState<ReturnType<typeof captureLegacyAuthInvitation>>(null);
+  useLayoutEffect(() => {
+    const recovered = captureLegacyAuthInvitation();
+    if (recovered) queueMicrotask(() => setLegacyInvite(recovered));
+  }, []);
+  const next = legacyInvite ? "/invite/" : requestedNext;
   const [username, setUsername] = useState("");
   const [busy, setBusy] = useState<"passkey" | SignInProvider | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -186,6 +193,14 @@ export function AuthPage({ register = false }: { register?: boolean }) {
                 ? "Use the sign-in method you set up for SharedMind."
                 : "Sign in securely with the passkey you created for SharedMind."}
           </p>
+          {legacyInvite?.invalid && <p role="status">This invitation code is invalid. Ask the sender for a new link.</p>}
+          {legacyInvite?.recoveryCode && (
+            <div className="notice space-y-2">
+              <p>Tab storage is unavailable. Keep this code, then paste it on the invitation page after signing in.</p>
+              <CopyButton text={legacyInvite.recoveryCode} label="Copy invitation code" />
+              <details><summary>Show code for manual copying</summary><code className="break-all">{legacyInvite.recoveryCode}</code></details>
+            </div>
+          )}
           <form onSubmit={submit} className="form-stack">
             {register && (
               <div className="field">

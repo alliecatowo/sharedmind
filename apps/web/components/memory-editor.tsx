@@ -291,7 +291,7 @@ export function MemoryDetail({
           </DialogTitle>
           <DialogDescription>
             {view === "delete"
-              ? "Deletion removes this note and its access history from your library and ends access for every connection."
+              ? "Deletion removes this note and its access history from your library and ends access through memory sharing. Any excerpt you published in a project stays there until it is withdrawn."
               : view === "read"
                 ? "Your saved wording and its access settings."
                 : m?.title}

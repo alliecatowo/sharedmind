@@ -174,6 +174,9 @@ it('paginates the handoff at an exact revision and removes content on owner dele
   const next = projectHandoffOutput.parse(await (await req('alice', 'GET', page)).json());
   expect((await req('alice', 'GET', path() + '/handoff?beforeRevision=2')).status).toBe(400);
   expect(next.entries.map(e => e.text)).toEqual(['0']);
+  for (const entry of [...first.entries, ...next.entries]) {
+    expect(entry.url).toBe(env.ORIGIN + '/projects/?id=' + id + '#entry-' + entry.id);
+  }
   expect(next.nextCursor).toBeNull();
   const [a, b] = await Promise.allSettled(['second', 'third'].map(text =>
     editProjectEntry(env, 'alice', id, first.entries[0]!.id, { expectedVersion: 1, text, idempotencyKey: 'concurrent-' + text }, web('alice'))));
@@ -192,7 +195,7 @@ it('paginates the handoff at an exact revision and removes content on owner dele
 it('issues isolated read-only credentials, fences membership and rejects cross-project use', async () => {
   const { projectMcp } = await import('../project-readers');
   await join('viewer');
-  await addProjectEntry(env,'alice',id,add,web('alice'));
+  const entry = await addProjectEntry(env,'alice',id,add,web('alice'));
   const readers = path()+'/readers';
   const issue = (user:string) => req(user,'POST',readers,{client:'codex',days:1});
   expect((await issue('casey')).status).toBe(409);
@@ -217,12 +220,23 @@ it('issues isolated read-only credentials, fences membership and rejects cross-p
   expect(await (await rpc(secret,'tools/call',{...catchUp,arguments:{afterRevision:1,projectId:id}})).text()).toContain('Supply the previous revision');
   const read = {name:'get_project_context',arguments:{}};
   const result = await (await rpc(secret,'tools/call',read)).json() as {result:{structuredContent:{projectId:string;role:string;entries:{text:string}[]}}};
-  expect(result.result.structuredContent).toMatchObject({projectId:id,role:'viewer',entries:[{text:add.text}]});
+  const originalUrl = env.ORIGIN + '/projects/?id=' + id + '#entry-' + entry.entryId;
+  expect(result.result.structuredContent).toMatchObject({ projectId: id, role: 'viewer', entries: [{ text: add.text, url: originalUrl }] });
+  for (let n = 0; n < 12; n++) {
+    await addProjectEntry(env, 'alice', id, { ...add, text: 'Archive record ' + n, idempotencyKey: 'reader-page-' + n }, web('alice'));
+  }
+  const current = await (await rpc(secret, 'tools/call', read)).json() as { result: { structuredContent: unknown } };
+  const page = projectHandoffOutput.parse(current.result.structuredContent);
+  expect(page.entries).toHaveLength(12);
+  expect(page.nextCursor).not.toBeNull();
+  for (const item of page.entries) expect(item.url).toBe(env.ORIGIN + '/projects/?id=' + id + '#entry-' + item.id);
+  const older = await (await rpc(secret, 'tools/call', { ...read, arguments: { cursor: page.nextCursor } })).json();
+  expect(older).toMatchObject({ result: { structuredContent: { entries: [{ id: entry.entryId, url: originalUrl }], nextCursor: null } } });
   expect(await (await req('alice','GET',readers)).json()).toMatchObject({readers:[{id:readerId,lastReadRevision:expect.any(Number),lastReadAt:expect.any(String)}]});
   expect(await (await rpc(secret,'tools/call',{name:'get_my_memories',arguments:{}})).text()).toContain('Unknown project reader tool');
   const search = {name:'search_project_entries',arguments:{query:'south exit'}};
   const found = await (await rpc(secret,'tools/call',search)).json();
-  expect(found).toMatchObject({result:{structuredContent:{results:[{text:add.text,authorHandle:'alice'}],method:'keyword'}}});
+  expect(found).toMatchObject({result:{structuredContent:{results:[{text:add.text,authorHandle:'alice',url:originalUrl}],method:'keyword'}}});
   expect(await (await rpc(secret,'tools/call',{name:'search_my_memories',arguments:{query:'private'}})).text()).toContain('Unknown project reader tool');
   expect(await (await rpc(secret,'tools/call',{...search,arguments:{query:'search',projectId:id}})).text()).toContain('Supply a search query');
   expect(await (await rpc(secret,'tools/call',{...search,arguments:{query:'search',limit:10}})).text()).toContain('Omit limit for the default of 5 results, or choose an integer from 1 to 8.');

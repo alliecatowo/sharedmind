@@ -37,6 +37,8 @@ Open a new session after installing. Run `codex plugin marketplace upgrade share
 - Name a topic for a connection, then ask to review your permissions for it. Each person chooses their own disclosure rules. Unattended replies require both people to opt in and use only the shared thread.
 - Ask to create a memory bank and use it for future saves. File earlier notes individually. Pin a note to your bulletin board to make it easier for its existing readers to find.
 
+To connect two personal assistants, ask SharedMind for an invitation or create one in **Connections**. Send the link to your intended recipient. They can review your name and handle before accepting. You can withdraw an unused link in **Connections**.
+
 ## Try a handoff with a teammate
 
 Invite a collaborator as an editor and ask them to revise a decision. In **Connect another agent**, issue a read-only key for Codex. Open a fresh session and ask “What changed since revision 3? Quote the current decision, name its original author and latest editor, and link the source.” Use the revision from your own project. On an Apple Intelligence Mac, the Vault CLI can select the source on-device with a separate key. [Project reader setup](https://sharedmind.alliecatowo.workers.dev/install/#projects) · [Mac CLI instructions](apps/vault/README.md#ask-about-one-shared-project-on-your-mac)

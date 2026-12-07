@@ -28,26 +28,54 @@ type ReadReceipt = {
 const historyAgeMs = 30 * 86_400_000;
 const nowMs = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 
-export function currentReader(access: MemoryReadAccess, userId: string) {
+export function requireMemorySession(sessionId: string | undefined) {
+  if (!sessionId) throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+  return sessionId;
+}
+
+// Numbered parameters let the same credential guard a write and its resource in one statement.
+export function memoryCredential(access: MemoryReadAccess, owner: '?' | `?${number}`, first?: number) {
+  const parameter = (offset: number): '?' | `?${number}` => first === undefined ? '?' : `?${first + offset}`;
   if (access.channel === 'assistant' && access.oauth) {
     return {
-      sql: `WHERE ${currentAccessTokenCondition('?', '?', '?')}`,
-      bindings: [userId, access.oauth.generation, access.oauth.tokenHash],
+      sql: currentAccessTokenCondition(owner, parameter(0), parameter(1)),
+      bindings: [access.oauth.generation, access.oauth.tokenHash],
     };
   }
   if (access.channel === 'website' && access.sessionId) {
     return {
-      sql: 'WHERE EXISTS (SELECT 1 FROM auth_session WHERE user_id=? AND id=? AND expires_at>unixepoch())',
-      bindings: [userId, access.sessionId],
+      sql: `EXISTS (SELECT 1 FROM auth_session WHERE user_id=${owner} AND id=${parameter(0)} AND expires_at>unixepoch())`,
+      bindings: [access.sessionId],
     };
   }
   // Direct broker calls use the authenticated actor supplied by their caller.
-  return { sql: '', bindings: [] };
+  return { sql: '1', bindings: [] };
+}
+
+export function currentReader(access: MemoryReadAccess, userId: string) {
+  const credential = memoryCredential(access, '?');
+  return credential.bindings.length
+    ? { sql: `WHERE ${credential.sql}`, bindings: [userId, ...credential.bindings] }
+    : { sql: '', bindings: [] };
 }
 
 export function checkMemoryReader(env: AccessEnv, userId: string, access: MemoryReadAccess) {
   const reader = currentReader(access, userId);
   return reader.sql ? env.DB.prepare(`SELECT 1 AS allowed ${reader.sql}`).bind(...reader.bindings) : null;
+}
+
+// Check the initiating credential in the same database snapshot as the rows returned after decryption.
+export async function currentMemoryRows<T>(
+  env: AccessEnv, userId: string, access: MemoryReadAccess, statement: D1PreparedStatement,
+) {
+  const guard = checkMemoryReader(env, userId, access);
+  if (!guard) return (await statement.all<T>()).results;
+  const [current, authorization] = await env.DB.batch<T>([statement, guard]);
+  if (!authorization!.results.length) {
+    if (access.channel === 'website') throw new BrokerError(401, 'session_required', 'Sign in on the SharedMind website.');
+    throw new BrokerError(404, 'not_found', 'The requested resource was not found.');
+  }
+  return current!.results;
 }
 
 /** Commit the receipt and recheck the exact decrypted revision on the write primary. */

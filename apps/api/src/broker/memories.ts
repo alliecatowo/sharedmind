@@ -4,7 +4,7 @@ import { currentAccessTokenCondition } from '../token-ledger';
 import { assertShareable, BrokerError, idempotencyKey, instant, uid } from './contracts';
 import { decrypt, encrypt, fingerprint } from './crypto';
 import { audit, type BrokerEnv, date, requireRecord, seconds } from './db';
-import { type AssistantReadProof, type MemoryReadAccess, checkMemoryReader, recordMemoryReturn } from './memory-access';
+import { type AssistantReadProof, type MemoryReadAccess, checkMemoryReader, currentMemoryRows, memoryCredential, recordMemoryReturn } from './memory-access';
 
 const maximumMemories = 200;
 const maximumSaveKeys = 1_000;
@@ -46,11 +46,13 @@ export const sharedMemoriesOutput = z.strictObject({
 type Content = z.output<typeof content>;
 type MemoryEnv = Pick<BrokerEnv, 'DB' | 'CONTENT_KEY'>;
 type SharedMemoryRow = { id: string; ciphertext: string; revision: string };
-type MemoryRow = SharedMemoryRow & {
+type OwnerContentRow = { id: string; ciphertext: string; content_revision: string };
+type MemoryRow = {
+  id: string; revision: string; content_revision: string;
   board_pinned: number; bank_id: string | null; created_at: number; updated_at: number; retention_at: number; shared_ids: string; assistant_access: number;
 };
 
-const ownerColumns = `m.id, m.ciphertext, m.revision, m.created_at, m.updated_at, m.retention_at, m.assistant_access,
+const ownerColumns = `m.id, m.revision, m.content_revision, m.created_at, m.updated_at, m.retention_at, m.assistant_access,
   (SELECT bank_id FROM memory_bank_entries WHERE memory_id=m.id) AS bank_id,
   EXISTS(SELECT 1 FROM memory_board_pins p WHERE p.memory_id=m.id AND p.content_revision=m.content_revision) AS board_pinned, (
   SELECT json_group_array(s.connection_id) FROM memory_shares s
@@ -72,47 +74,65 @@ function ownerSummary(row: MemoryRow, { title, source }: Content) {
 
 async function ownerRow(env: MemoryEnv, userId: string, id: string) {
   return requireRecord(await env.DB.prepare(`
-    SELECT ${ownerColumns} FROM memories m WHERE m.owner_user_id = ? AND m.id = ? AND m.retention_at > unixepoch()
-  `).bind(userId, id).first<MemoryRow>(), 'Memory');
+    SELECT id, ciphertext, revision, content_revision FROM memories
+    WHERE owner_user_id = ? AND id = ? AND retention_at > unixepoch()
+  `).bind(userId, id).first<SharedMemoryRow & OwnerContentRow>(), 'Memory');
 }
 
-export async function listMemories(env: MemoryEnv, userId: string) {
+async function readOwnerLibrary(env: MemoryEnv, userId: string) {
   const { results } = await env.DB.prepare(`
-    SELECT ${ownerColumns} FROM memories m WHERE m.owner_user_id = ? AND m.retention_at > unixepoch()
-    ORDER BY m.created_at DESC, m.id
-  `).bind(userId).all<MemoryRow>();
-  return Promise.all(results.map(async row => ownerSummary(row, await readMemoryContent(env, row))));
+    SELECT id, ciphertext, content_revision FROM memories WHERE owner_user_id=? AND retention_at>unixepoch()
+  `).bind(userId).all<OwnerContentRow>();
+  const decoded = await Promise.all(results.map(async row =>
+    [row.id, { revision: row.content_revision, content: await readMemoryContent(env, row) }] as const));
+  return new Map(decoded);
 }
 
-export async function exportMemoryLibrary(env: MemoryEnv, userId: string) {
-  const { results } = await env.DB.prepare(`
-    SELECT id,ciphertext,updated_at,content_revision FROM memories WHERE owner_user_id=? AND retention_at>unixepoch()
-    ORDER BY created_at,id
-  `).bind(userId).all<{ id: string; ciphertext: string; updated_at: number; content_revision: string }>();
-  const decoded = await Promise.all(results.map(async row => ({
-    ...(await readMemoryContent(env, row)), recordId: row.id, updatedAt: date(row.updated_at),
-  })));
-  const current = await env.DB.prepare(`
-    SELECT id,content_revision FROM memories WHERE owner_user_id=? AND retention_at>unixepoch()
-  `).bind(userId).all<{ id: string; content_revision: string }>();
-  const initial = new Map(results.map(({ id, content_revision }) => [id, content_revision]));
-  if (current.results.some(row => initial.get(row.id) !== row.content_revision)) {
-    throw new BrokerError(409, 'memory_library_changed', 'Your library changed during the download. Download it again to get the current wording.');
+function currentLibraryContent(decoded: Awaited<ReturnType<typeof readOwnerLibrary>>, row: { id: string; content_revision: string }) {
+  const item = decoded.get(row.id);
+  if (!item || item.revision !== row.content_revision) {
+    throw new BrokerError(409, 'memory_library_changed', 'Your library changed. Reload it to get the current wording.');
   }
-  const retained = new Set(current.results.map(row => row.id));
-  const memories = decoded.filter(memory => retained.has(memory.recordId));
+  return item.content;
+}
+
+export async function listMemories(env: MemoryEnv, userId: string, sessionId?: string) {
+  const decoded = await readOwnerLibrary(env, userId);
+  const rows = await currentMemoryRows<MemoryRow>(env, userId, { channel: 'website', sessionId }, env.DB.prepare(`
+    SELECT ${ownerColumns} FROM memories m WHERE m.owner_user_id=? AND m.retention_at>unixepoch()
+    ORDER BY m.created_at DESC, m.id
+  `).bind(userId));
+  return rows.map(row => ownerSummary(row, currentLibraryContent(decoded, row)));
+}
+
+export async function exportMemoryLibrary(env: MemoryEnv, userId: string, sessionId?: string) {
+  const decoded = await readOwnerLibrary(env, userId);
+  const rows = await currentMemoryRows<Pick<MemoryRow, 'id' | 'content_revision' | 'updated_at'>>(env, userId,
+    { channel: 'website', sessionId }, env.DB.prepare(`
+      SELECT id, content_revision, updated_at FROM memories WHERE owner_user_id=? AND retention_at>unixepoch()
+      ORDER BY created_at, id
+    `).bind(userId));
+  const memories = rows.map(row => ({
+    ...currentLibraryContent(decoded, row), recordId: row.id, updatedAt: date(row.updated_at),
+  }));
   return { format: 'sharedmind.memory-library.v1', memories };
 }
 
-export async function getMemory(env: MemoryEnv, userId: string, id: string) {
+export async function getMemory(env: MemoryEnv, userId: string, id: string, sessionId?: string) {
   const row = await ownerRow(env, userId, id);
   const data = await readMemoryContent(env, row);
-  return { ...ownerSummary(row, data), text: data.text };
+  const rows = await currentMemoryRows<MemoryRow>(env, userId, { channel: 'website', sessionId }, env.DB.prepare(`
+    SELECT ${ownerColumns} FROM memories m WHERE m.owner_user_id=? AND m.id=? AND m.retention_at>unixepoch()
+  `).bind(userId, id));
+  const current = requireRecord(rows[0], 'Memory');
+  assertRevision({ revision: current.content_revision }, row.content_revision);
+  return { ...ownerSummary(current, data), text: data.text };
 }
 
 async function persistMemory(
-  env: BrokerEnv, userId: string, input: z.output<typeof createMemoryInput>, fromAssistant: boolean, oauth?: AssistantReadProof,
+  env: BrokerEnv, userId: string, input: z.output<typeof createMemoryInput>, access: MemoryReadAccess,
 ) {
+  const fromAssistant = access.channel === 'assistant';
   const key = input.idempotencyKey ?? null;
   const data = content.parse({ title: input.title, text: input.text, source: input.source });
   const id = crypto.randomUUID();
@@ -133,8 +153,9 @@ async function persistMemory(
     : await fingerprint(env.CONTENT_KEY, ['memory-save-destination', userId, data, input.bankId ?? null, input.bankId === undefined, fromAssistant, ...(contextId ? [input.conversationId ? 'exchange' : 'topic',contextId] : [])]);
   const destinationAllowed = `(?9 IS NULL OR EXISTS (SELECT 1 FROM memory_banks
     WHERE owner_user_id=?1 AND id=?9 AND (?10=0 OR assistant_visible=1)))`;
-  const tokenAllowed = oauth ? currentAccessTokenCondition('?1', '?11', '?12') : '1';
-  const tokenArgs = oauth ? [oauth.generation, oauth.tokenHash] : [];
+  const credential = (first: number) => memoryCredential(access, '?1', first);
+  const { bindings: credentialArgs } = credential(11);
+  const guard = checkMemoryReader(env, userId, access);
   const defaultBank = '(SELECT bank_id FROM memory_bank_defaults WHERE owner_user_id=?1)';
   const routedBank = contextId ? `COALESCE((SELECT r.bank_id FROM topic_memory_banks r
     JOIN memory_banks target ON target.id=r.bank_id AND target.owner_user_id=r.owner_user_id
@@ -142,17 +163,17 @@ async function persistMemory(
     ${fromAssistant?'AND target.assistant_visible=1':''}), ${defaultBank})` : defaultBank;
   const [, , , , , lookup, quota, bankCheck, ...checks] = await env.DB.batch<{ id: string; request_fingerprint?: string }>([
     env.DB.prepare(`DELETE FROM memories WHERE owner_user_id=?1 AND retention_at<=unixepoch()
-      ${oauth ? 'AND ' + currentAccessTokenCondition('?1', '?2', '?3') : ''}`).bind(userId, ...tokenArgs),
+      AND ${credential(2).sql}`).bind(userId, ...credentialArgs),
     env.DB.prepare(`
       INSERT INTO memories (id, owner_user_id, ciphertext, revision, content_revision, import_fingerprint, created_at, updated_at, retention_at)
       SELECT ?2, a.user_id, ?3, ?4, ?4, ?5, unixepoch(), unixepoch(), unixepoch() + a.retention_days * 86400
-      FROM agents a WHERE a.user_id = ?1 AND ${destinationAllowed} AND ${tokenAllowed} ${contextFence(oauth ? 13 : 11)}
+      FROM agents a WHERE a.user_id = ?1 AND ${destinationAllowed} AND ${credential(11).sql} ${contextFence(11 + credentialArgs.length)}
         AND (SELECT COUNT(*) FROM memories WHERE owner_user_id = ?1) < ?7
         AND (?6 IS NULL OR ((SELECT COUNT(*) FROM memory_save_requests WHERE owner_user_id = ?1) < ?8
           AND NOT EXISTS (SELECT 1 FROM memory_save_requests WHERE owner_user_id = ?1 AND request_key = ?6)))
       ON CONFLICT (owner_user_id, import_fingerprint) DO NOTHING
     `).bind(userId, id, ciphertext, initialRevision, importFingerprint, key, maximumMemories, maximumSaveKeys,
-      input.bankId ?? null, Number(fromAssistant), ...tokenArgs, ...contextArgs),
+      input.bankId ?? null, Number(fromAssistant), ...credentialArgs, ...contextArgs),
     audit(env, userId, 'memory.created', id, now),
     env.DB.prepare(`
       INSERT INTO memory_bank_entries(owner_user_id,memory_id,bank_id)
@@ -165,11 +186,11 @@ async function persistMemory(
       SELECT ?1, ?2, ?3, m.id FROM memories m
       WHERE ?2 IS NOT NULL AND m.owner_user_id = ?1 AND (m.id = ?4 OR m.import_fingerprint = ?5)
         AND (?7 IS NULL OR EXISTS(SELECT 1 FROM memory_banks WHERE id=?7 AND owner_user_id=?1 AND (?8=0 OR assistant_visible=1)))
-        ${oauth ? 'AND ' + currentAccessTokenCondition('?1', '?9', '?10') : ''}
-        ${contextFence(oauth ? 11 : 9)}
+        AND ${credential(9).sql}
+        ${contextFence(9 + credentialArgs.length)}
         AND (SELECT COUNT(*) FROM memory_save_requests WHERE owner_user_id = ?1) < ?6
       ON CONFLICT (owner_user_id, request_key) DO NOTHING
-    `).bind(userId, key, requestFingerprint, id, importFingerprint, maximumSaveKeys, input.bankId ?? null, Number(fromAssistant), ...tokenArgs,...contextArgs),
+    `).bind(userId, key, requestFingerprint, id, importFingerprint, maximumSaveKeys, input.bankId ?? null, Number(fromAssistant), ...credentialArgs,...contextArgs),
     key ? env.DB.prepare(`
       SELECT memory_id AS id, request_fingerprint FROM memory_save_requests WHERE owner_user_id = ? AND request_key = ?
     `).bind(userId, key) : env.DB.prepare(`
@@ -181,11 +202,10 @@ async function persistMemory(
     `).bind(userId, key, maximumSaveKeys),
     env.DB.prepare('SELECT id FROM memory_banks WHERE owner_user_id=? AND id=? AND (?=0 OR assistant_visible=1)')
       .bind(userId, input.bankId ?? null, Number(fromAssistant)),
-    ...(oauth ? [env.DB.prepare(`SELECT 1 WHERE ${currentAccessTokenCondition('?', '?', '?')}`)
-      .bind(userId, oauth.generation, oauth.tokenHash)] : []),
+    ...(guard ? [guard] : []),
     ...(contextId ? [env.DB.prepare(filingTopicQuery(input,'?2')).bind(userId,contextId)] : []),
   ]);
-  if (oauth && !checks[0]?.results.length) throw new BrokerError(401, 'authentication_required', 'Reconnect SharedMind to save a memory.');
+  if (guard && !checks[0]?.results.length) throw new BrokerError(401, 'authentication_required', 'Sign in again to save a memory.');
   if (contextId && !checks.at(-1)?.results.length) throw new BrokerError(404,'not_found','The filing context is unavailable.');
   if (input.bankId && !bankCheck?.results.length) throw new BrokerError(404, 'not_found', 'Bank was not found.');
   const saved = lookup!.results[0];
@@ -203,13 +223,13 @@ async function persistMemory(
   return { id: saved.id, deduplicated: saved.id !== id };
 }
 
-export async function createMemory(env: BrokerEnv, userId: string, input: z.output<typeof createMemoryInput>) {
-  const result = await persistMemory(env, userId, input, false);
-  return { memory: await getMemory(env, userId, result.id), deduplicated: result.deduplicated };
+export async function createMemory(env: BrokerEnv, userId: string, input: z.output<typeof createMemoryInput>, sessionId?: string) {
+  const result = await persistMemory(env, userId, input, { channel: 'website', sessionId });
+  return { memory: await getMemory(env, userId, result.id, sessionId), deduplicated: result.deduplicated };
 }
 
 export async function captureMemory(env: BrokerEnv, user: string, input: z.output<typeof captureMemoryInput>, oauth?: AssistantReadProof) {
-  return persistMemory(env, user, { ...input, source: { kind: 'manual' } }, true, oauth);
+  return persistMemory(env, user, { ...input, source: { kind: 'manual' } }, { channel: 'assistant', oauth });
 }
 
 function assertRevision(row: { revision: string }, revision: string) {
@@ -218,29 +238,30 @@ function assertRevision(row: { revision: string }, revision: string) {
   }
 }
 
-export async function updateMemory(env: BrokerEnv, userId: string, id: string, input: z.output<typeof updateMemoryInput>) {
+export async function updateMemory(env: BrokerEnv, userId: string, id: string, input: z.output<typeof updateMemoryInput>, sessionId?: string) {
   const row = await ownerRow(env, userId, id);
   assertRevision(row, input.revision);
   const previous = await readMemoryContent(env, row);
   if (previous.title === input.title && previous.text === input.text) {
-    const current = await getMemory(env, userId, id);
+    const current = await getMemory(env, userId, id, sessionId);
     assertRevision(current, input.revision);
     return current;
   }
   const ciphertext = await encrypt(env.CONTENT_KEY, 'memory:' + id, JSON.stringify({ ...previous, title: input.title, text: input.text }));
   const revision = crypto.randomUUID();
+  const guard = memoryCredential({ channel: 'website', sessionId }, '?4', 6);
   const [write] = await env.DB.batch([
     env.DB.prepare(`
       UPDATE memories SET ciphertext = ?1, revision = ?2, content_revision = ?2, updated_at = unixepoch(), assistant_access = 0
-      WHERE id = ?3 AND owner_user_id = ?4 AND revision = ?5 AND retention_at > unixepoch()
-    `).bind(ciphertext, revision, id, userId, input.revision),
+      WHERE id = ?3 AND owner_user_id = ?4 AND revision = ?5 AND retention_at > unixepoch() AND ${guard.sql}
+    `).bind(ciphertext, revision, id, userId, input.revision, ...guard.bindings),
     audit(env, userId, 'memory.updated', id, seconds()),
     env.DB.prepare(`
       DELETE FROM memory_shares WHERE memory_id IN (SELECT id FROM memories WHERE id = ? AND owner_user_id = ? AND revision = ?)
     `).bind(id, userId, revision),
   ]);
   if (!write?.meta.changes) assertRevision(await ownerRow(env, userId, id), input.revision);
-  return getMemory(env, userId, id);
+  return getMemory(env, userId, id, sessionId);
 }
 
 export async function replaceMemoryShares(env: BrokerEnv, userId: string, id: string, input: z.output<typeof memorySharesInput>, sessionId?: string) {
@@ -276,12 +297,14 @@ export async function replaceMemoryShares(env: BrokerEnv, userId: string, id: st
     assertRevision(await ownerRow(env, userId, id), input.revision);
     throw new BrokerError(409, 'connection_unavailable', 'Choose only active connections belonging to your account.');
   }
-  return getMemory(env, userId, id);
+  return getMemory(env, userId, id, sessionId);
 }
 
-export async function deleteMemory(env: BrokerEnv, userId: string, id: string) {
+export async function deleteMemory(env: BrokerEnv, userId: string, id: string, sessionId?: string) {
+  const guard = memoryCredential({ channel: 'website', sessionId }, '?1', 3);
   const [write] = await env.DB.batch([
-    env.DB.prepare('DELETE FROM memories WHERE owner_user_id = ? AND id = ? AND retention_at > unixepoch()').bind(userId, id),
+    env.DB.prepare(`DELETE FROM memories WHERE owner_user_id=?1 AND id=?2 AND retention_at>unixepoch() AND ${guard.sql}`)
+      .bind(userId, id, ...guard.bindings),
     audit(env, userId, 'memory.deleted', id, seconds()),
   ]);
   requireRecord(write?.meta.changes ? write : null, 'Memory');

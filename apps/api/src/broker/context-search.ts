@@ -5,7 +5,7 @@ import { requireRecord, type BrokerEnv } from './db';
 import { currentReader, type MemoryReadAccess } from './memory-access';
 import { readMemoryContent } from './memories';
 import { projectReadScope, type ProjectReader } from './projects';
-import { projectUrl } from './project-url';
+import { projectEntryUrl } from './project-url';
 import { rankDocuments, semanticFallbackReasons, type SearchDocument } from './search-ranking';
 
 export const contextSearchInput = z.strictObject({
@@ -197,7 +197,7 @@ export async function searchProjectEntries(
       title: projectTitle + ' · ' + row.kind,
       text: await decrypt(env.CONTENT_KEY, row.id, row.ciphertext),
       kind: row.kind,
-      url: projectUrl(env.ORIGIN, id) + '#entry-' + row.id,
+      url: projectEntryUrl(env.ORIGIN, id, row.id),
       authorHandle: row.author_handle,
       editorHandle: row.editor_handle,
       version: row.version,

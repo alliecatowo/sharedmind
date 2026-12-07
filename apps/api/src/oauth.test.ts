@@ -605,7 +605,7 @@ describe("directory reviewer authentication boundary", () => {
   let server: Hono<{ Bindings: Env; Variables: { userId: string } }>;
 
   beforeEach(async () => {
-    for (const migration of ["0002_broker.sql", "0003_events.sql", "0010_local_reply.sql",
+    for (const migration of ["0002_broker.sql", "0031_personal_invitation_review.sql", "0003_events.sql", "0010_local_reply.sql",
       "0013_chatgpt_sign_in.sql", "0014_outgoing_messages.sql", "0016_unattended_channels.sql", "0018_message_topics.sql", "0017_directory_review.sql", "0028_passkey_enrollment.sql"]) {
       db.exec(readFileSync(new URL(`../migrations/${migration}`, import.meta.url), "utf8"));
     }
@@ -1105,22 +1105,34 @@ describe("OAuth-backed MCP project handoff", () => {
     const published = await confirm();
     expect(published.structuredContent).toMatchObject({ entryId: expect.any(String), version: 1 });
     expect((await confirm()).structuredContent).toEqual(published.structuredContent);
+    const sourceUrl = origin + "/projects/?id=" + projectId + "#entry-" + published.structuredContent!.entryId;
     const opened = await call(ownerReader, workspace.name, { projectId });
     expect(opened).toMatchObject({ structuredContent: { view: "project", writeScope: false, project: {
-      title: create.title, entries: [{ text: args.text, kind: "decision", author: { handle: "editor" } }],
+      title: create.title, entries: [{ text: args.text, kind: "decision", author: { handle: "editor" }, url: sourceUrl }],
     } } });
     expect(opened.content[0]).toMatchObject({ type: "text", text: expect.stringContaining(args.text) });
+    expect(opened.content[0]).toMatchObject({ type: "text", text: expect.stringContaining(sourceUrl) });
     const reopened = await call(ownerReader, "get_project_context", { projectId });
     const { url, ...data } = reopened.structuredContent!;
     expect(url).toEqual(created.structuredContent?.url);
     const handoff = projectHandoffOutput.parse(data);
     expect(handoff).toMatchObject({ role: "owner", omittedCount: 0, entries: [{
-      id: published.structuredContent?.entryId, text: args.text, author: { handle: "editor" },
+      id: published.structuredContent?.entryId, text: args.text, author: { handle: "editor" }, url: sourceUrl,
       updatedBy: { handle: "editor" }, authoringChannel: "assistant", updatedVia: "assistant",
     }] });
     const { addProjectEntry } = await import("./broker/projects");
     db.prepare("INSERT INTO auth_session(id,user_id,token_hash,expires_at) VALUES ('project-session','owner','session-hash',unixepoch()+600)").run();
     const website = { channel: "website" as const, sessionId: "project-session" };
+    const twin = await call(owner, "create_project", { ...create, idempotencyKey: "other-library-hours" });
+    const twinId = createProjectOutput.parse({ project: twin.structuredContent?.project }).project.id;
+    const twinEntry = await addProjectEntry(env, "owner", twinId, { kind: "decision", text: args.text, idempotencyKey: "twin-decision" }, website);
+    const twinUrl = origin + "/projects/?id=" + twinId + "#entry-" + twinEntry.entryId;
+    const twinPage = { projectId: twinId, title: create.title, entries: [{ text: args.text, url: twinUrl }] };
+    expect(await call(ownerReader, workspace.name, { projectId: twinId })).toMatchObject({ structuredContent: { project: twinPage } });
+    expect(await call(ownerReader, "get_project_context", { projectId: twinId })).toMatchObject({ structuredContent: twinPage });
+    const mentioned = await rpc<{ contents: { text: string }[] }>(ownerReader, "resources/read", { uri: mentionUri });
+    expect(JSON.parse(mentioned.contents[0]!.text)).toMatchObject({ projectId, title: create.title, entries: [{ text: args.text, url: sourceUrl }] });
+    expect(await call(editor, workspace.name, { projectId: twinId })).toMatchObject({ isError: true });
     for (let index = 0; index < 12; index++) {
       await addProjectEntry(env, "owner", projectId, { kind: "note", text: "Page " + index, idempotencyKey: "page-note-" + index }, website);
     }
@@ -1128,8 +1140,11 @@ describe("OAuth-backed MCP project handoff", () => {
     expect(latest).toMatchObject({ omittedCount: 1, nextCursor: { atRevision: latest.revision } });
     const older = { projectId, cursor: latest.nextCursor };
     expect(await call(ownerReader, "get_project_context", older)).toMatchObject({ structuredContent: {
-      entries: [{ text: args.text }], nextCursor: null, omittedCount: 0,
+      entries: [{ text: args.text, url: sourceUrl }], nextCursor: null, omittedCount: 0,
     } });
+    const olderWorkspace = await call(ownerReader, workspace.name, older);
+    expect(olderWorkspace.structuredContent?.project).toMatchObject({ entries: [{ text: args.text, url: sourceUrl }], nextCursor: null });
+    expect(olderWorkspace.content[0]).toMatchObject({ type: "text", text: expect.stringContaining(sourceUrl) });
     await addProjectEntry(env, "owner", projectId, { kind: "task", text: "Check hours", idempotencyKey: "revise-for-cursor" }, website);
     expect(await call(ownerReader, "get_project_context", older)).toMatchObject({ isError: true });
     expect(await call(ownerReader, workspace.name, older)).toMatchObject({ isError: true });

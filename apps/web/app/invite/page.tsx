@@ -1,3 +1,3 @@
-export const metadata = { title: "Accept invitation" };
-import { InvitationPage } from "@/components/connections";
+export const metadata = { title: "Review your invitation", referrer: "no-referrer" as const };
+import { InvitationPage } from "@/components/personal-invitation";
 export default InvitationPage;

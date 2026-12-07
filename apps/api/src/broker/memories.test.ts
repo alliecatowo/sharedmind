@@ -28,7 +28,7 @@ async function connect(issuer: string, receiver: string) {
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0004_support.sql',
+  for (const name of ['0001_auth.sql', '0002_broker.sql', '0031_personal_invitation_review.sql', '0003_events.sql', '0004_support.sql',
     '0005_delivery_history.sql', '0006_oauth_token_ledger.sql', '0007_oauth_grant_state.sql', '0008_memory_vault.sql',
     '0009_exchange_memories.sql', '0010_local_reply.sql', '0011_memory_access_history.sql', '0014_outgoing_messages.sql', '0016_unattended_channels.sql', '0018_message_topics.sql', '0019_memory_banks.sql','0022_topic_memory_banks.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
@@ -40,6 +40,8 @@ beforeEach(async () => {
   for (const user of ['alice', 'bob', 'casey']) {
     db.prepare('INSERT INTO auth_user (id, username) VALUES (?, ?)').run(user, user);
     await setProfile(env, user, { handle: user, displayName: user });
+    db.prepare('INSERT INTO auth_session (id,user_id,token_hash,expires_at) VALUES (?,?,?,unixepoch()+3600)')
+      .run(user + '-browser', user, user + '-cookie');
   }
   connectionId = await connect('alice', 'bob');
 });
@@ -59,7 +61,7 @@ function testApp() {
 function http(app: ReturnType<typeof testApp>, user: string, path: string, method = 'GET', input?: unknown) {
   return app.request('/api' + path, {
     method,
-    headers: { 'X-Test-User': user, 'Content-Type': 'application/json' },
+    headers: { 'X-Test-User': user, 'X-Test-Session': user + '-browser', 'Content-Type': 'application/json' },
     ...(input === undefined ? {} : { body: JSON.stringify(input) }),
   }, env);
 }
@@ -648,6 +650,129 @@ function atNextPrimaryBatch(action: () => void) {
     return batch(statements);
   });
 }
+
+async function duringDecryption(read: () => Response | Promise<Response>, change: () => unknown) {
+  const original = crypto.subtle.decrypt.bind(crypto.subtle);
+  const decrypt = vi.spyOn(crypto.subtle, 'decrypt').mockImplementationOnce(async (...args) => {
+    await change();
+    return original(...args);
+  });
+  try {
+    const response = await read();
+    expect(decrypt).toHaveBeenCalled();
+    return response;
+  } finally {
+    decrypt.mockRestore();
+  }
+}
+
+it.each(['list', 'note', 'export', 'banks'])('checks the initiating website session after decrypting the private %s', async view => {
+  const app = testApp();
+  const { memory } = await createMemory(env, 'alice', imported);
+  const bank = 'Field notebook';
+  await http(app, 'alice', '/memory-banks', 'POST', { name: bank });
+  const path = view === 'banks' ? '/memory-banks' : view === 'note' ? '/memories/' + memory.id
+    : view === 'export' ? '/memories/export' : '/memories';
+  const session = activeSession('alice');
+  const read = (id: string) => app.request('/api' + path, { headers: { 'X-Test-User': 'alice', 'X-Test-Session': id } }, env);
+  const response = await duringDecryption(() => read(session), () => {
+    if (view === 'note' || view === 'banks') db.prepare('UPDATE auth_session SET expires_at=unixepoch() WHERE id=?').run(session);
+    else db.prepare('DELETE FROM auth_session WHERE id=?').run(session);
+  });
+  expect(response.status).toBe(401);
+  expect(response.headers.get('Content-Disposition')).toBeNull();
+  expect(await response.json()).toMatchObject({ error: { code: 'session_required' } });
+  expect((await read('bob-browser')).status).toBe(401);
+  expect((await app.request('/api' + path, { headers: { 'X-Test-User': 'alice' } }, env)).status).toBe(401);
+  expect((await read('alice-browser')).status).toBe(200);
+});
+
+it.each(['list', 'note'])('returns current permissions and retention, or withholds changed private wording, in the %s', async view => {
+  const app = testApp();
+  const { memory } = await createMemory(env, 'alice', imported);
+  const path = view === 'note' ? '/memories/' + memory.id : '/memories';
+  const read = () => http(app, 'alice', path);
+  const current = await duringDecryption(read, () => replaceMemoryShares(env, 'alice', memory.id, {
+    revision: memory.revision, assistantAccess: true, connectionIds: [connectionId],
+  }));
+  const shape = { id: memory.id, assistantAccess: true, sharedConnectionIds: [connectionId] };
+  expect(await current.json()).toMatchObject(view === 'note' ? { memory: shape } : { memories: [shape] });
+  const { revision } = await getMemory(env, 'alice', memory.id);
+  const modified = await duringDecryption(read, () => updateMemory(env, 'alice', memory.id, {
+    title: 'Current title', text: 'Current wording', revision,
+  }));
+  expect(modified.status).toBe(409);
+  expect(await modified.text()).not.toContain(imported.title);
+  const gone = await duringDecryption(read, () => {
+    if (view === 'note') return deleteMemory(env, 'alice', memory.id);
+    db.prepare('UPDATE memories SET retention_at=unixepoch() WHERE id=?').run(memory.id);
+  });
+  if (view === 'note') expect(gone.status).toBe(404);
+  else expect(await gone.json()).toEqual({ memories: [] });
+});
+
+it('preserves picker and export ordering and detects records added during export', async () => {
+  const app = testApp();
+  const { memory: early } = await createMemory(env, 'alice', imported);
+  db.prepare('UPDATE memories SET created_at=created_at-10 WHERE id=?').run(early.id);
+  const result = await duringDecryption(() => http(app, 'alice', '/memories/export'), () =>
+    createMemory(env, 'alice', { ...imported, title: 'Later recording' }));
+  expect(result.status).toBe(409);
+  expect(result.headers.get('Content-Disposition')).toBeNull();
+  const picker = await (await http(app, 'alice', '/memories')).json<{ memories: { id: string }[] }>();
+  const library = await (await http(app, 'alice', '/memories/export')).json<{ memories: { recordId: string }[] }>();
+  expect(picker.memories).toHaveLength(2);
+  expect(picker.memories[1]!.id).toBe(early.id);
+  expect(library.memories.map(row => row.recordId)).toEqual(picker.memories.map(row => row.id).reverse());
+});
+
+it('keeps a filed note and future save destination intact when the owner session expires', async () => {
+  const app = testApp();
+  const first = await (await http(app, 'alice', '/memory-banks', 'POST', { name: 'Original' })).json<{ id: string }>();
+  const next = await (await http(app, 'alice', '/memory-banks', 'POST', { name: 'Next' })).json<{ id: string }>();
+  const { memory } = await createMemory(env, 'alice', { ...imported, bankId: first.id });
+  expect((await http(app, 'alice', '/memory-banks/default', 'PUT', { bankId: first.id })).status).toBe(200);
+  const fence = atNextPrimaryBatch(() => db.prepare('DELETE FROM auth_session WHERE id=?').run('alice-browser'));
+  try {
+    expect((await http(app, 'alice', '/memories/' + memory.id + '/bank', 'PUT', { bankId: next.id, revision: memory.revision })).status).toBe(409);
+  } finally {
+    fence.mockRestore();
+  }
+  for (const bankId of [next.id, null]) {
+    expect((await http(app, 'alice', '/memory-banks/default', 'PUT', { bankId })).status).toBe(404);
+  }
+  expect(db.prepare('SELECT bank_id FROM memory_bank_defaults WHERE owner_user_id=?').get('alice')).toEqual({ bank_id: first.id });
+  expect(await getMemory(env, 'alice', memory.id)).toMatchObject({ bankId: first.id, revision: memory.revision });
+});
+
+it.each(['create', 'edit', 'delete'])('checks the owner session in the website note %s transaction', async operation => {
+  const app = testApp();
+  const { memory } = await createMemory(env, 'alice', imported);
+  const auditBefore = db.prepare('SELECT count(*) AS n FROM broker_audit').get();
+  const fence = atNextPrimaryBatch(() => db.prepare('DELETE FROM auth_session WHERE id=?').run('alice-browser'));
+  try {
+    const response = operation === 'create' ? await http(app, 'alice', '/memories', 'POST',
+      { ...imported, title: 'Different', idempotencyKey: 'session-write-retry-key' })
+      : await http(app, 'alice', '/memories/' + memory.id, operation === 'edit' ? 'PATCH' : 'DELETE',
+        operation === 'edit' ? { title: 'Revised', text: imported.text, revision: memory.revision } : undefined);
+    expect(response.status).toBe(operation === 'delete' ? 404 : 401);
+  } finally {
+    fence.mockRestore();
+  }
+  expect(await getMemory(env, 'alice', memory.id)).toEqual(memory);
+  expect(await listMemories(env, 'alice')).toHaveLength(1);
+  expect(db.prepare('SELECT request_key FROM memory_save_requests').all()).toEqual([]);
+  expect(db.prepare('SELECT count(*) AS n FROM broker_audit').get()).toEqual(auditBefore);
+});
+
+it('rechecks the session before returning owner wording from a successful website save', async () => {
+  const app = testApp();
+  const response = await duringDecryption(() => http(app, 'alice', '/memories', 'POST', imported),
+    () => db.prepare('DELETE FROM auth_session WHERE id=?').run('alice-browser'));
+  expect(response.status).toBe(401);
+  expect(await response.text()).not.toContain(imported.text);
+  expect(await listMemories(env, 'alice')).toHaveLength(1);
+});
 
 it.each(['my assistant', 'peer assistant', 'exchange assistant', 'peer website', 'exchange website'] as const)(
   'does not return a title after authorizing a stale %s credential', async (scope) => {

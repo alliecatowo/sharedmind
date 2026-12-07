@@ -516,7 +516,10 @@ def check_protocol(a, b, existing_exchange, check_memory_access):
     )
     if not conn:
         code = a.request("/api/invitations", {})[1]["invitation"]["code"]
-        conn = b.request("/api/invitations/accept", {"code": code})[1]["connection"]
+        preview = b.request("/api/invitations/preview", {"code": code})[1]
+        conn = b.request("/api/invitations/accept", {
+            "code": code, "expectedInviter": preview["inviter"], "expectedUserId": b.request("/api/auth/session")[1]["user"]["id"],
+        })[1]["connection"]
     verify_vault(a, b, conn["id"])
     old_policy = b.request("/api/connections/" + conn["id"])[1]["connection"]["policy"]
     subscriptions = []

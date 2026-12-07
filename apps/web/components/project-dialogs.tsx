@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import Link from "next/link";
 import { Copy, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ProjectWritingField } from "@/components/project-writing";
-import { ErrorBox, errorText } from "@/components/shared";
+import { CopyButton, ErrorBox, errorText } from "@/components/shared";
 import { api, ApiError, useResource, type Connection, type Profile } from "@/lib/api";
 import {
   formatProjectHandoff,
@@ -26,12 +25,14 @@ import {
 } from "@/lib/project-handoff";
 import {
   projectPath,
+  projectUrl,
   readFullHandoff,
   type Member,
   type MemberRole,
   type Project,
   type ProjectDetail,
 } from "@/lib/projects";
+import { webEnvironment } from "@/lib/site-environment";
 
 export function ProjectDialog({
   title,
@@ -387,7 +388,37 @@ export function RoleSelect({
   );
 }
 
-export function Handoff({ project, onClose }: { project: Project; onClose: () => void }) {
+export function ProjectChat({ project, onClose }: { project: Project; onClose: () => void }) {
+  const plugin = webEnvironment === "staging" ? "SharedMind Staging" : "SharedMind";
+  const prompt = `Use ${plugin} to call open_project_workspace with ${JSON.stringify({ projectId: project.id })}. If that tool is unavailable, call get_project_context for the same project. What was the latest decision, and what is the next task? Credit the contributors and link the entries you used. If either is missing, say so. If you cannot access this project, stop.`;
+  return (
+    <ProjectDialog
+      title="Ask in ChatGPT"
+      description="Ask about the current project in a regular chat. SharedMind checks your access when ChatGPT opens it."
+      onClose={onClose}
+    >
+      <div className="space-y-3 text-sm">
+        <p>Source project · <a className="text-link break-words" href={projectUrl(project.id)}>{project.title}</a></p>
+        <p>Open a new ChatGPT chat, type <strong>@</strong> and select your {plugin} plugin. Paste the request below and send it when you’re ready.</p>
+        <Label htmlFor="project-chat-request">Project request</Label>
+        <Textarea id="project-chat-request" rows={5} className="mt-2" readOnly value={prompt} />
+        <div className="flex flex-wrap items-center gap-2">
+          <CopyButton text={prompt} label="Copy project request" />
+          <Button asChild size="sm">
+            <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT <span className="sr-only">(new tab)</span></a>
+          </Button>
+        </div>
+        <p className="border-t pt-3 text-muted-foreground">
+          Need the plugin? <a className="text-link" href="/install/#chatgpt" target="_blank" rel="noopener noreferrer">Open the install guide in a new tab</a>, connect the SharedMind account you use for this project, then return here.
+        </p>
+      </div>
+    </ProjectDialog>
+  );
+}
+
+export function Handoff({ project, onClose, onAskInChat }: {
+  project: Project; onClose: () => void; onAskInChat: () => void;
+}) {
   const resource = useResource<ProjectHandoff>(projectPath(project.id) + "/handoff");
   const snapshot = resource.data;
   const preview = snapshot && formatProjectHandoff(snapshot, window.location.origin);
@@ -453,9 +484,9 @@ export function Handoff({ project, onClose }: { project: Project; onClose: () =>
       onClose={onClose}
       busy={busy}
     >
-      <p className="text-sm">
-        To use this project directly in a chat, <Link className="text-link" href="/setup/">connect your ChatGPT account</Link>.
-      </p>
+      {webEnvironment !== "development" && <p className="text-sm">
+        To read the live project, <button type="button" className="text-link" onClick={onAskInChat}>ask in ChatGPT</button>.
+      </p>}
       {resource.loading && <p role="status">Preparing handoff…</p>}
       {resource.error && <ErrorBox message={resource.error} />}
       {error && <ErrorBox message={error} />}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,6 +15,7 @@ import {
   History,
   ListTodo,
   Mail,
+  MessageCircle,
   NotebookPen,
   Pencil,
   Plus,
@@ -35,10 +36,12 @@ import {
   Handoff,
   InviteMember,
   NewProject,
+  ProjectChat,
   ProjectDialog,
   RoleSelect,
 } from "@/components/project-dialogs";
 import { api, useResource } from "@/lib/api";
+import { webEnvironment } from "@/lib/site-environment";
 import type { ProjectEntry, ProjectKind, ProjectPerson, ProjectRole } from "@/lib/project-handoff";
 import {
   projectPath,
@@ -288,9 +291,20 @@ function ManageMember({
 type Panel =
   | { kind: "entry"; type: ProjectKind; entry?: ProjectEntry }
   | { kind: "member"; member: Member }
-  | { kind: "activity" | "invite" | "handoff" | "leave" | "memory" | "invite-link" }
+  | { kind: "activity" | "chat" | "invite" | "handoff" | "leave" | "memory" | "invite-link" }
   | { kind: "delete"; revision: number }
   | null;
+
+function subscribeToFragment(notify: () => void) {
+  window.addEventListener("hashchange", notify);
+  return () => window.removeEventListener("hashchange", notify);
+}
+
+function focusProjectSource(element: HTMLElement | null) {
+  if (!element) return;
+  element.focus({ preventScroll: true });
+  element.scrollIntoView({ block: "center" });
+}
 
 function ProjectCanvas({ id }: { id: string }) {
   const router = useRouter();
@@ -298,24 +312,25 @@ function ProjectCanvas({ id }: { id: string }) {
   const [panel, setPanel] = useState<Panel>(null);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState("");
-  const ready = Boolean(resource.data);
+  const fragment = useSyncExternalStore(subscribeToFragment, () => window.location.hash, () => "");
+  const citedId = fragment.startsWith("#entry-") ? fragment.slice(7) : "";
+  const citedEntryAvailable = resource.data?.entries.some(entry => entry.id === citedId);
+  const lastCitation = useRef("");
+  const unavailableNotice = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
-    if (!ready) return;
-    const showEntry = () => {
-      const hash = window.location.hash.slice(1);
-      if (hash.startsWith("entry-")) document.getElementById(hash)?.scrollIntoView({ block: "center" });
-    };
-    showEntry();
-    window.addEventListener("hashchange", showEntry);
-    return () => window.removeEventListener("hashchange", showEntry);
-  }, [id, ready]);
+    if (citedEntryAvailable === undefined) return;
+    const navigated = lastCitation.current !== citedId;
+    lastCitation.current = citedId;
+    // On a refresh, leave focus wherever the reader has moved it.
+    if (!citedId || (!navigated && document.activeElement !== document.body)) return;
+    focusProjectSource(citedEntryAvailable ? document.getElementById("entry-" + citedId) : unavailableNotice.current);
+  }, [citedId, citedEntryAvailable]);
   const close = () => setPanel(null);
   function openEntry(entryId: string) {
     close();
-    const element = document.getElementById("entry-" + entryId);
-    if (!element) return;
-    window.history.replaceState(window.history.state, "", "#entry-" + encodeURIComponent(entryId));
-    requestAnimationFrame(() => { element.focus({ preventScroll: true }); element.scrollIntoView({ block: "center" }); });
+    const next = "#entry-" + encodeURIComponent(entryId);
+    if (window.location.hash !== next) window.location.replace(next);
+    else requestAnimationFrame(() => focusProjectSource(document.getElementById("entry-" + entryId) ?? unavailableNotice.current));
   }
   async function exitProject(expectedRevision?: number) {
     setLeaving(true);
@@ -376,6 +391,9 @@ function ProjectCanvas({ id }: { id: string }) {
           </p>
         </div>
         <div className="project-head-actions">
+          {webEnvironment !== "development" && (
+            <Button onClick={() => setPanel({ kind: "chat" })}><MessageCircle />Ask in ChatGPT</Button>
+          )}
           <ContextSearch key={project.id + "-" + project.revision} endpoint={projectPath(id) + "/search"} scope="project"
             onSelect={openEntry} />
           <Button variant="outline" onClick={() => setPanel({ kind: "activity" })}><History />Activity</Button>
@@ -391,6 +409,11 @@ function ProjectCanvas({ id }: { id: string }) {
           </Button>
         </div>
       </header>
+      {citedId && !citedEntryAvailable && (
+        <p role="status" tabIndex={-1} ref={unavailableNotice} className="project-citation-notice">
+          This entry is unavailable in this project.
+        </p>
+      )}
       {resource.error && <ErrorBox message={resource.error} />}
       <div className="project-layout">
         <div className="project-canvas">
@@ -418,7 +441,9 @@ function ProjectCanvas({ id }: { id: string }) {
                   )}
                 </header>
                 {items.map((entry) => (
-                  <article key={entry.id} id={"entry-" + entry.id} tabIndex={-1} className="project-entry">
+                  <article key={entry.id} id={"entry-" + entry.id} tabIndex={-1} className="project-entry"
+                    aria-current={citedId === entry.id ? "location" : undefined}
+                    aria-label={citedId === entry.id ? "Cited " + entry.kind : undefined}>
                     <ProjectEntryBody entry={entry} projectId={id} writable={writable} reload={resource.reload} />
                     <footer>
                       <span>
@@ -541,7 +566,8 @@ function ProjectCanvas({ id }: { id: string }) {
       {panel?.kind === "memory" && writable && (
         <ProjectMemory detail={resource.data} onClose={close} reloadProject={resource.reload} />
       )}
-      {panel?.kind === "handoff" && <Handoff project={project} onClose={close} />}
+      {panel?.kind === "chat" && <ProjectChat project={project} onClose={close} />}
+      {panel?.kind === "handoff" && <Handoff project={project} onClose={close} onAskInChat={() => setPanel({ kind: "chat" })} />}
       {panel?.kind === "delete" && owner && (
         <ProjectDialog
           title="Delete this project?"

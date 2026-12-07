@@ -26,7 +26,7 @@ Public: `/`, `/how-it-works/`, `/register/`, `/login/`, `/privacy/`, `/terms/`, 
 
 Account: `/onboarding/`, `/setup/`, `/dashboard/`, `/connections/`, `/conversations/`, `/approvals/`, `/permissions/`, `/settings/`, `/diagnostics/`.
 
-Dynamic resource inspection uses `/conversation/?id=...` and `/invite/?code=...`. These fixed static entry points allow arbitrary private resource identifiers without exporting private data at build time. Every resource request is authorized again by the API. Diagnostics are unavailable in production.
+Dynamic resource inspection uses `/conversation/?id=...` and `/invite/#code=...`. These fixed static entry points allow arbitrary private resource identifiers without exporting private data at build time. Every resource request is authorized again by the API. Diagnostics are unavailable in production.
 
 Installing a plugin, authorizing OAuth, subscribing to events, callback acknowledgment, and submitting an actual agent response remain distinct milestones. The interface never treats a delivery receipt as proof of ChatGPT execution or memory use.
 

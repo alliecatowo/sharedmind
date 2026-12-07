@@ -118,6 +118,8 @@ test("public navigation and passkey form fit a 320px screen without outside asse
       animations: "disabled",
     });
   await page.goto("/register/?next=%2Finvite%2F%3Fcode%3Dsynthetic-invitation");
+  await expect(page).toHaveURL(/\/register\/\?next=%2Finvite%2F$/);
+  await expect(page.getByText(/This invitation code is invalid/)).toBeVisible();
   await expect(page.getByLabel("Account username")).toBeVisible();
   await expect(
     page.getByRole("button", {
@@ -129,7 +131,7 @@ test("public navigation and passkey form fit a 320px screen without outside asse
     page.getByRole("link", { name: "Sign in", exact: true }).last(),
   ).toHaveAttribute(
     "href",
-    "/login/?next=%2Finvite%2F%3Fcode%3Dsynthetic-invitation",
+    "/login/?next=%2Finvite%2F",
   );
   expect(
     await page.evaluate(

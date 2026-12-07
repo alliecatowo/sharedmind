@@ -52,7 +52,10 @@ def verify(owner, peer):
     with ExitStack() as cleanup:
         if not conn:
             code = call(owner, "/api/invitations", {"idempotencyKey": run_id + "-connection"})["invitation"]["code"]
-            conn = call(peer, "/api/invitations/accept", {"code": code})["connection"]
+            preview = call(peer, "/api/invitations/preview", {"code": code})
+            conn = call(peer, "/api/invitations/accept", {
+                "code": code, "expectedInviter": preview["inviter"], "expectedUserId": peer_profile["userId"],
+            })["connection"]
             cleanup.callback(call, owner, "/api/connections/" + conn["id"] + "/revoke", {})
 
         private_marker = "Synthetic vault-only staging note " + run_id

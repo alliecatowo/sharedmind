@@ -4,10 +4,10 @@ import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
 import { sqliteBinding } from '../sqlite-test-binding';
-import { acceptInvitation, createInvitation, getAgentStatus, getProfile, revokeConnection, setProfile, updatePolicy } from './account';
+import { acceptInvitation, createInvitation, getAgentStatus, getProfile, previewInvitation, revokeInvitation, revokeConnection, setProfile, updatePolicy } from './account';
 import { getChannelSettings, setChannelSettings } from './unattended';
 import { postChannelTurn } from './messaging';
-import { decrypt, encrypt } from './crypto';
+import { decrypt, encrypt, fingerprint, invitationHash } from './crypto';
 import { userText } from './contracts';
 import { createBrokerRoutes, executeBrokerTool, listBrokerTools } from './index';
 import { decideApproval, getConversation, getMessage, listApprovals, listInbox, maintainBroker, sendRequest, sendSetupTest, submitResponse } from './messaging';
@@ -34,7 +34,7 @@ let connectionId: string;
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql', '0002_broker.sql', '0003_events.sql', '0010_local_reply.sql', '0006_oauth_token_ledger.sql', '0014_outgoing_messages.sql', '0016_unattended_channels.sql', '0018_message_topics.sql']) {
+  for (const name of ['0001_auth.sql', '0002_broker.sql', '0031_personal_invitation_review.sql', '0003_events.sql', '0010_local_reply.sql', '0006_oauth_token_ledger.sql', '0014_outgoing_messages.sql', '0016_unattended_channels.sql', '0018_message_topics.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = { ORIGIN: 'https://sharedmind.example', DB: sqliteBinding(db), QUEUE: { send: queue }, CONTENT_KEY: btoa('T'.repeat(32)) } as unknown as Env;
@@ -51,6 +51,115 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 describe('connections and accounts', () => {
+  function session(user: string) {
+    const id = crypto.randomUUID();
+    db.prepare('INSERT INTO auth_session(id,token_hash,user_id,expires_at) VALUES(?,?,?,unixepoch()+3600)').run(id,id,user);
+    return id;
+  }
+
+  it('previews a personal invitation without connecting either account and confirms the exact people reviewed', async () => {
+    const alice = session('alice'), casey = session('casey');
+    const link = await createInvitation(env, 'alice');
+    const first = await previewInvitation(env, 'casey', link.code, casey);
+    expect(first).toEqual({ inviter: {
+      agentId: (await getProfile(env, 'alice'))!.agentId, handle: 'alice', displayName: 'alice',
+    }, expiresAt: link.expiresAt });
+    expect(db.prepare('SELECT accepted_by_user_id FROM invitations WHERE id=?').get(link.id)).toEqual({ accepted_by_user_id: null });
+    for (const [userId, credential] of [['alice', alice], ['casey', alice]]) {
+      await expect(previewInvitation(env, userId, link.code, credential)).rejects.toMatchObject({ status: 404 });
+    }
+    await expect(acceptInvitation(env, 'casey', link.code, {
+      sessionId: casey, expectedUserId: 'bob', expectedInviter: first.inviter,
+    })).rejects.toMatchObject({ status: 409 });
+    await setProfile(env, 'alice', { handle: 'heron', displayName: 'Ada' });
+    await expect(acceptInvitation(env, 'casey', link.code, {
+      sessionId: casey, expectedUserId: 'casey', expectedInviter: first.inviter,
+    })).rejects.toMatchObject({ status: 404 });
+    const { inviter } = await previewInvitation(env, 'casey', link.code, casey);
+    const review = { sessionId: casey, expectedUserId: 'casey', expectedInviter: inviter };
+    const result = await acceptInvitation(env, 'casey', link.code, review);
+    expect(result).toMatchObject({ state: 'active', handle: 'heron' });
+    expect(await acceptInvitation(env, 'casey', link.code, review)).toEqual(result);
+    await expect(previewInvitation(env, 'bob', link.code, session('bob'))).rejects.toMatchObject({ status: 404 });
+    db.prepare('DELETE FROM auth_session WHERE id=?').run(casey);
+    await expect(acceptInvitation(env, 'casey', link.code, review)).rejects.toMatchObject({ status: 404 });
+    await expect(revokeInvitation(env, 'alice', link.id, alice)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('requires the reviewed account and every inviter field on the website before creating a connection', async () => {
+    const app = new Hono<{ Bindings: Env; Variables: { userId: string; sessionId?: string } }>();
+    const credential = session('casey');
+    app.use('*', async (c, next) => {
+      c.set('userId', 'casey');
+      c.set('sessionId', credential);
+      await next();
+    });
+    app.route('/api', createBrokerRoutes());
+    const post = (path: string, body: unknown) => app.request('/api/invitations/' + path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }, env);
+    const link = await createInvitation(env, 'alice');
+    const { code } = link;
+    const { inviter } = await (await post('preview', { code })).json<{
+      inviter: { agentId: string; handle: string; displayName: string };
+    }>();
+    for (const review of [
+      {}, { expectedUserId: 'casey' }, { expectedInviter: inviter },
+      ...Object.keys(inviter).map(field => ({
+        expectedUserId: 'casey', expectedInviter: Object.fromEntries(Object.entries(inviter).filter(([key]) => key !== field)),
+      })),
+    ]) {
+      const response = await post('accept', { code, ...review });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: 'invitation_review_required' } });
+    }
+    expect((await post('accept', { code, expectedUserId: 'bob', expectedInviter: inviter })).status).toBe(409);
+    for (const wrongIdentity of [{ agentId: bobAgentId }, { handle: 'bob' }, { displayName: 'Someone else' }]) {
+      expect((await post('accept', { code, expectedUserId: 'casey', expectedInviter: { ...inviter, ...wrongIdentity } })).status).toBe(404);
+    }
+    expect(db.prepare('SELECT accepted_by_user_id,connection_id FROM invitations WHERE id=?').get(link.id))
+      .toEqual({ accepted_by_user_id: null, connection_id: null });
+    expect(db.prepare("SELECT count(*) AS n FROM connections WHERE 'casey' IN (user_a_id,user_b_id)").get()).toEqual({ n: 0 });
+    const reviewed = { code, expectedUserId: 'casey', expectedInviter: inviter };
+    const connected = await post('accept', reviewed);
+    expect(connected.status).toBe(200);
+    expect(await (await post('accept', reviewed)).json()).toEqual(await connected.json());
+  });
+
+  it('withdraws only an unused owner invitation and prevents revival after receipt cleanup and retry', async () => {
+    const alice = session('alice'), casey = session('casey');
+    const key = 'withdrawn-invitation';
+    const link = await createInvitation(env, 'alice', key);
+    await expect(revokeInvitation(env, 'casey', link.id, casey)).rejects.toMatchObject({status:404});
+    await expect(revokeInvitation(env, 'alice', link.id, casey)).rejects.toMatchObject({status:404});
+    await revokeInvitation(env, 'alice', link.id, alice);
+    await revokeInvitation(env, 'alice', link.id, alice);
+    await expect(previewInvitation(env, 'casey', link.code, casey)).rejects.toMatchObject({status:404});
+    await expect(acceptInvitation(env, 'casey', link.code)).rejects.toMatchObject({status:404});
+    expect(await createInvitation(env, 'alice', key)).toMatchObject({ id:link.id, state:'revoked' });
+    db.prepare('DELETE FROM invitations WHERE id=?').run(link.id);
+    const fresh = await createInvitation(env, 'alice', key);
+    expect(fresh.code).not.toBe(link.code);
+    await expect(previewInvitation(env, 'casey', link.code, casey)).rejects.toMatchObject({status:404});
+    expect(await previewInvitation(env, 'casey', fresh.code, casey)).toMatchObject({inviter:{handle:'alice'}});
+  });
+
+  it('recognizes an outstanding invitation issued before this release, including an idempotent creation retry', async () => {
+    const id = crypto.randomUUID(), key = 'preexisting-invitation';
+    const legacy = await fingerprint(env.CONTENT_KEY, ['invitation','alice',key]);
+    db.prepare(`INSERT INTO invitations(id,issuer_user_id,code_hash,created_at,expires_at)
+      VALUES (?,'alice',?,unixepoch(),unixepoch()+900)`).run(id, await invitationHash(legacy));
+    expect(await createInvitation(env, 'alice', key)).toMatchObject({ id,code:legacy,state:'pending' });
+    const casey = session('casey');
+    const { inviter } = await previewInvitation(env, 'casey', legacy, casey);
+    expect(await acceptInvitation(env, 'casey', legacy, {sessionId:casey,expectedUserId:'casey',expectedInviter:inviter})).toMatchObject({state:'active'});
+    db.prepare('DELETE FROM invitations WHERE id=?').run(id);
+    const replacement = await createInvitation(env, 'alice', key);
+    expect(replacement.code).not.toBe(legacy);
+    await expect(previewInvitation(env, 'casey', legacy, casey)).rejects.toMatchObject({ status: 404 });
+    expect(await previewInvitation(env, 'casey', replacement.code, casey)).toMatchObject({ inviter });
+  });
+
   it('uses stable agent IDs and accepts a single-use invite idempotently for the same account', async () => {
     const [invitation, duplicate] = await Promise.all([
       createInvitation(env, 'alice', 'same-invite-key'),
