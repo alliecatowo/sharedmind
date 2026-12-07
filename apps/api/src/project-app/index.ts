@@ -36,7 +36,7 @@ export const projectReviewTools: Tool[] = [
     description: 'Publish the exact entry shown in the project card after the person chooses Add to project. Requires its private, short-lived review proof.',
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     inputSchema: schema(publishInput), outputSchema: schema(projectWriteOutput),
-    _meta: { ui: { resourceUri: uri, visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
+    _meta: { ui: { visibility: ['app'] }, 'openai/visibility': 'private', 'openai/widgetAccessible': true },
   },
 ];
 

@@ -72,7 +72,7 @@ export const approvalAppTools: Tool[] = [
     inputSchema: descriptor(proofInput),
     outputSchema: descriptor(approvalOutput),
     _meta: {
-      ui: { resourceUri: RESOURCE_URI, visibility: ['app'] },
+      ui: { visibility: ['app'] },
       'openai/visibility': 'private',
       'openai/widgetAccessible': true,
     },

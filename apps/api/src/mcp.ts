@@ -96,7 +96,7 @@ export function resourceServer(env: Env) {
         };
         const server = new Server(
           {
-            name: "sharedmind", title: "SharedMind", version: "0.9.2",
+            name: "sharedmind", title: "SharedMind", version: "0.9.3",
             icons: [{ src: bindings.ORIGIN + "/sharedmind.png", mimeType: "image/png", sizes: ["512x512"] }],
           },
           {
