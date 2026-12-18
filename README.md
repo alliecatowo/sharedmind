@@ -1,5 +1,9 @@
 # SharedMind
 
+[![CI](https://github.com/alliecatowo/sharedmind/actions/workflows/check.yml/badge.svg)](https://github.com/alliecatowo/sharedmind/actions/workflows/check.yml)
+[![Release](https://img.shields.io/github/v/release/alliecatowo/sharedmind)](https://github.com/alliecatowo/sharedmind/releases)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+
 **Keep a project decision current across people and assistants.** Publish the sentence a teammate needs from a private note. When someone revises it, a fresh assistant can quote the new wording, identify who wrote and edited it, and link to the source.
 
 A teammate can change a shared decision and your ChatGPT Work task can tell you what changed while your chat is idle. In a staging rehearsal, it reported the exact new wording and editor and linked to the revised source. [Native project event test](docs/VERIFICATION.md#following-a-project-in-release-09)
@@ -97,3 +101,9 @@ node scripts/check-endpoint.mjs staging
 For the browser's real passkey and live staging suites, see the test configuration and [verification record](docs/VERIFICATION.md). OAuth, callback receipt, setup acknowledgment, and an actual reply are separately observable. The native bridge runs inside the connected ChatGPT accounts. Full transcript imports stay in the separate local vault.
 
 [Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) · [Threat model](docs/SECURITY.md) · [Broker](docs/BROKER.md) · [Delivery protocol](docs/EVENTS.md) · [Directory review](docs/PUBLISHING.md)
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this project by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
