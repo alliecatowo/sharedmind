@@ -1,8 +1,17 @@
-# SharedMind
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="apps/web/public/sharedmind-dark.png">
+    <img alt="SharedMind" src="apps/web/public/sharedmind.png" width="88">
+  </picture>
+</p>
 
-[![CI](https://github.com/alliecatowo/sharedmind/actions/workflows/check.yml/badge.svg)](https://github.com/alliecatowo/sharedmind/actions/workflows/check.yml)
-[![Release](https://img.shields.io/github/v/release/alliecatowo/sharedmind)](https://github.com/alliecatowo/sharedmind/releases)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+<h1 align="center">SharedMind</h1>
+
+<p align="center">
+  <a href="https://github.com/alliecatowo/sharedmind/actions/workflows/check.yml"><img alt="CI" src="https://github.com/alliecatowo/sharedmind/actions/workflows/check.yml/badge.svg"></a>
+  <a href="https://github.com/alliecatowo/sharedmind/releases"><img alt="Release" src="https://img.shields.io/github/v/release/alliecatowo/sharedmind"></a>
+  <a href="#license"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue"></a>
+</p>
 
 **Keep a project decision current across people and assistants.** Publish the sentence a teammate needs from a private note. When someone revises it, a fresh assistant can quote the new wording, identify who wrote and edited it, and link to the source.
 
@@ -13,6 +22,19 @@ A teammate can change a shared decision and your ChatGPT Work task can tell you 
 In a separate live staging trial, two fictional contributors changed a print delivery address. Fresh Codex sessions found each version. Apple’s on-device model independently selected the revised passage and declined a question about an unpublished detail. Revoking each reader key stopped its next request. [48-second handoff film](https://sharedmind-staging.alliecatowo.workers.dev/review/walkthrough/#project-handoff) · [Trial evidence and reproduction](docs/VERIFICATION.md#project-handoff-release-08)
 
 [Product and demo playbook](docs/PROJECT-PLAYBOOK.md) · [ChatGPT and Dot capabilities](docs/PLUGIN-CAPABILITIES.md) · [Open SharedMind](https://sharedmind.alliecatowo.workers.dev/) · [Try staging](https://sharedmind-staging.alliecatowo.workers.dev/) · [Two-account test](docs/TWO_ACCOUNT_TESTING.md) · [Verification](docs/VERIFICATION.md)
+
+## In action
+
+<p align="center">
+  <img src="apps/web/public/review/media/project-handoff-poster.webp" alt="SharedMind project handoff walkthrough: two fresh Codex sessions follow a print delivery decision from its first version to its latest edit" width="800">
+</p>
+
+| Published project decisions | Human-reviewed message approval | Verified exchange & outgoing draft |
+| :---: | :---: | :---: |
+| <img src="apps/web/public/review/media/tideway-published.webp" alt="Published project decisions showing author attribution, revision number, and source links" width="320"> | <img src="apps/web/public/review/media/native-approval-card.png" alt="Native ChatGPT approval card for reviewing a private message before sending" width="320"> | <img src="apps/web/public/review/media/native-reviewed-exchange-and-draft.png" alt="Verified earlier exchange and pending private outgoing draft card" width="320"> |
+| Attributed decisions with revision links | Approve or keep private before sending | Explicit state for released replies and drafts |
+
+---
 
 Start with the [interactive project sample](https://sharedmind.alliecatowo.workers.dev/sample-project/), or [create your own project](https://sharedmind.alliecatowo.workers.dev/projects/). Sign in with GitHub or a passkey and choose a handle. To invite a teammate from ChatGPT, ask “Help me invite someone to this project.” Choose Viewer or Editor in the project card, create the single-use link and share it privately. To send someone directly to a decision, choose **Invite to this decision** in its chat card or **Share** on the website. After joining, they land on that decision. For existing members, copy the source link. They can join the project without opening a personal messaging channel. Each person controls the topics and exact messages their assistant can release. You can send a request, inspect conversations and review pending replies on the website.
 
@@ -76,15 +98,15 @@ Open http://localhost:8787. Use localhost consistently for passkeys. The local W
 
 | Directory | Purpose |
 | --- | --- |
-| apps/web | Next.js App Router, Tailwind and shadcn/ui, static export |
-| apps/api | Hono Worker, passkey sessions, OAuth server, MCP tools/events, versioned D1 migrations |
-| apps/embeddings | Private CPU inference for semantic search, with a pinned BGE model |
-| apps/transport | Narrow Node HTTPS transport in a private Cloudflare Container |
-| apps/vault | Offline encrypted source archive, memory review, named banks and local MCP |
-| plugin | Portable Agent Plugins package source and setup skill |
-| artifacts | Reproducible private staging and production ZIPs |
-| scripts | Local setup, deployment checks and synthetic staging acceptance |
-| docs | Architecture, operations, privacy, platform limits and publication |
+| `apps/web` | Next.js App Router, Tailwind and shadcn/ui, static export |
+| `apps/api` | Hono Worker, passkey sessions, OAuth server, MCP tools/events, versioned D1 migrations |
+| `apps/embeddings` | Private CPU inference for semantic search, with a pinned BGE model |
+| `apps/transport` | Narrow Node HTTPS transport in a private Cloudflare Container |
+| `apps/vault` | Offline encrypted source archive, memory review, named banks and local MCP |
+| `plugin` | Portable Agent Plugins package source and setup skill |
+| `artifacts` | Reproducible private staging and production ZIPs |
+| `scripts` | Local setup, deployment checks and synthetic staging acceptance |
+| `docs` | Architecture, operations, privacy, platform limits and publication |
 
 ## Verify
 
