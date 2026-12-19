@@ -190,7 +190,7 @@ function projectReaderServer(env: Env, reader: ReaderIdentity) {
   const access = { channel: 'project-reader' as const, readerId: reader.id };
   const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
   const server = new Server(
-    { name: 'sharedmind-project', version: '0.12.0' },
+    { name: 'sharedmind-project', version: '0.13.0' },
     {
       capabilities: { tools: {} },
       instructions:

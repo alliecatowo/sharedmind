@@ -20,14 +20,14 @@ type Row = {
   revision: number; entry_id: string; entry_version: number; action: z.infer<typeof action>; kind: z.infer<typeof kind>;
   handle: string | null; changed_at: number; available: number;
 };
-export async function readProjectChanges(env: BrokerEnv, user: string, id: string, after: number, access: MemoryReadAccess | ProjectReader) {
+export async function readProjectChanges(env: BrokerEnv, user: string, id: string, after: number, access: MemoryReadAccess | ProjectReader, through?: number) {
   const scope = projectReadScope(env, user, id, access);
   const [identity, result] = await env.DB.batch([
     scope.query('SELECT revision,activity_start_revision FROM permitted'),
     scope.query(`SELECT a.revision,a.entry_id,a.entry_version,a.action,a.kind,g.handle,a.changed_at,e.id IS NOT NULL AS available
       FROM permitted p JOIN project_entry_activity a ON a.project_id=p.id
       LEFT JOIN agents g ON g.user_id=a.actor_id LEFT JOIN project_entries e ON e.id=a.entry_id AND e.project_id=p.id
-      WHERE a.revision>? ORDER BY a.revision LIMIT 26`, after),
+      WHERE a.revision>? ${through === undefined ? '' : 'AND a.revision<=?'} ORDER BY a.revision LIMIT 26`, after, ...(through === undefined ? [] : [through])),
   ]);
   const current = requireRecord(identity!.results[0] as { revision: number; activity_start_revision: number } | undefined, 'Project');
   if (after > current.revision) throw new BrokerError(409, 'project_changed', 'That revision is ahead of this project. Read its current handoff.');

@@ -34,7 +34,7 @@ let connectionId: string;
 
 beforeEach(async () => {
   db = new DatabaseSync(':memory:');
-  for (const name of ['0001_auth.sql', '0002_broker.sql', '0031_personal_invitation_review.sql', '0003_events.sql', '0010_local_reply.sql', '0006_oauth_token_ledger.sql', '0014_outgoing_messages.sql', '0016_unattended_channels.sql', '0018_message_topics.sql']) {
+  for (const name of ['0001_auth.sql', '0002_broker.sql', '0031_personal_invitation_review.sql', '0003_events.sql', '0010_local_reply.sql', '0006_oauth_token_ledger.sql', '0007_oauth_grant_state.sql', '0014_outgoing_messages.sql', '0016_unattended_channels.sql', '0018_message_topics.sql']) {
     db.exec(readFileSync(new URL(`../../migrations/${name}`, import.meta.url), 'utf8'));
   }
   env = { ORIGIN: 'https://sharedmind.example', DB: sqliteBinding(db), QUEUE: { send: queue }, CONTENT_KEY: btoa('T'.repeat(32)) } as unknown as Env;

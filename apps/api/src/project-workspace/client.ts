@@ -1,3 +1,4 @@
+import { catchupClient } from "./catchup-client";
 import { invitationsClient } from "./invitations-client";
 import { projectEditClient } from "../project-app/edit-review";
 import { searchFallbackMessages } from "../../../../shared/search-feedback";
@@ -7,6 +8,7 @@ export const workspaceClient = String.raw`
 const fallbackMessages = ${JSON.stringify(searchFallbackMessages)};
 ${projectEditClient}
 ${invitationsClient}
+${catchupClient}
 const el = id => document.getElementById(id);
 const labels = { brief: "Brief", decision: "Decision", task: "Task", note: "Note" };
 const plural = { all: "Entries", brief: "Brief", decision: "Decisions", task: "Tasks", note: "Notes" };
@@ -125,6 +127,8 @@ function clearDraft() {
   show("compose", false);
 }
 function reset() {
+  clearCatchup();
+  el("catchupFallback").removeAttribute("href");
   rootInviteEntry = null;
   clearInvitation();
   show("inviteActions", false);
@@ -214,6 +218,9 @@ function present(data, url) {
   show("refresh", canCall());
   show("follow", canDraftMessage());
   show("delivery", canCall());
+  show("catchup", canCall());
+  show("catchupFallback", !canCall());
+  el("catchupFallback").href = projectLink(project.projectId) + "#activity";
   el("delivery").disabled = false;
   drawEntries();
   message("");
@@ -640,6 +647,7 @@ function bindComposer() {
 function onTeardown() { ended = true; reset(); message(""); }
 function start() {
   bindInvitations();
+  bindCatchup();
   el("follow").onclick = followProject;
   el("delivery").onclick = checkFollowStatus;
   if (!el("website").href) el("website").href = site + "/projects/";

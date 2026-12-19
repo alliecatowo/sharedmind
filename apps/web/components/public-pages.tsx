@@ -185,7 +185,7 @@ const legal = {
       ],
       [
         "Finding and revisiting project work",
-        "When you search a project or your assistant-enabled notes, SharedMind processes the query and eligible wording in a private Cloudflare Container. It caches encrypted numerical representations of the wording to find passages with a similar meaning. Search checks current access before returning results. Project activity records the entry type, revision, action, contributor and time. Withdrawing an entry removes its wording from the live project. The activity record can still show that it was withdrawn.",
+        "When you search a project or your assistant-enabled notes, SharedMind processes the query and eligible wording in a private Cloudflare Container. It caches encrypted numerical representations of the wording to find passages with a similar meaning. Search checks current access before returning results. Project activity records the entry type, revision, action, contributor and time. Withdrawing an entry removes its wording from the live project. The activity record can still show that it was withdrawn. If you save your place in Activity or ask your connected assistant to save it, SharedMind stores that project revision for your account. Your teammates and standalone project readers cannot see your place. Losing the membership clears it.",
       ],
       [
         "Project invitations",

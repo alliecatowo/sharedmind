@@ -222,6 +222,51 @@ test("accept a viewer invitation and download only attributed project content", 
   expect(paths.some((p) => /memory|memories|conversations/.test(p))).toBe(false);
 });
 
+test("a pending handoff copy releases no data if project access closes during pagination", async ({ page }) => {
+  await fixture(page, "editor");
+  // Exercise the ClipboardItem contract without touching the system clipboard.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async write(items: ClipboardItem[]) {
+        document.documentElement.dataset.copyResult = "waiting-for-pages";
+        try {
+          await items[0].getType("text/plain");
+          document.documentElement.dataset.copyResult = "received-project-data";
+        } catch (error) {
+          document.documentElement.dataset.copyResult = "cancelled";
+          throw error;
+        }
+      },
+    } });
+  });
+  let allowLastPage!: () => void;
+  const held = new Promise<void>(resolve => { allowLastPage = resolve; });
+  const entries = [entry("page-one", "note", "Cedar route."), entry("page-two", "note", "Willow route.")];
+  await page.route("**/api/projects/harbor/handoff*", async route => {
+    const last = new URL(route.request().url()).searchParams.has("beforeRevision");
+    if (last) await held;
+    return route.fulfill({ json: {
+      projectId: "harbor", title: projectTitle, role: "editor", revision: 4, entries: [entries[last ? 1 : 0]],
+      omittedCount: last ? 0 : 1, nextCursor: last ? null : { atRevision: 4, beforeRevision: 3 },
+    } });
+  });
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Prepare handoff" }).click();
+  const paging = page.waitForRequest("**/api/projects/harbor/handoff?*");
+  await page.getByRole("button", { name: "Copy full handoff" }).click();
+  await paging;
+  try {
+    await expect(page.locator("html")).toHaveAttribute("data-copy-result", "waiting-for-pages");
+    await page.route("**/api/projects/harbor", route => route.fulfill({ status: 404, json: { error: "Project unavailable." } }));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    allowLastPage();
+  }
+  await expect(page.locator("html")).toHaveAttribute("data-copy-result", "cancelled");
+  await expect(page.getByText("Full handoff copied.")).toHaveCount(0);
+});
+
 test("an editor can withdraw their contribution and see who wrote other entries", async ({ page }) => {
   await fixture(page, "editor");
   await page.goto("/projects/?id=harbor");
@@ -256,9 +301,11 @@ test("returning from ChatGPT clears a joined project's launch dialog after membe
 test("the bounded preview can export every page at one revision and refuses mixed revisions", async ({
   page,
   context,
+  browserName,
 }) => {
   await fixture(page, "conflict");
-  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const canInspectClipboard = browserName === "chromium";
+  if (canInspectClipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const entries = Array.from({ length: 27 }, (_, i) =>
     entry("record-" + i, "note", "Log for walking route " + i + "."),
   );
@@ -297,16 +344,19 @@ test("the bounded preview can export every page at one revision and refuses mixe
   await expect(preview).toContainText("Revision 31");
   expect(await preview.inputValue()).not.toContain("Log for walking route 26.");
   await expect(page.getByText(/full handoff includes all 27 entries/)).toBeVisible();
-  await page.evaluate(() => navigator.clipboard.writeText("previous value"));
+  if (canInspectClipboard) await page.evaluate(() => navigator.clipboard.writeText("previous value"));
   await page.getByRole("button", { name: "Copy full handoff" }).click();
   await expect(page.getByText(/project changed while preparing/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Download full handoff" })).toBeDisabled();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("previous value");
+  if (canInspectClipboard) expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("previous value");
   await page.getByRole("button", { name: "Refresh preview" }).click();
   await expect(preview).toContainText("Revision 32");
   await page.getByRole("button", { name: "Copy full handoff" }).click();
   await expect(page.getByText("Full handoff copied.")).toBeVisible();
-  const full = await page.evaluate(() => navigator.clipboard.readText());
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download full handoff" }).click();
+  const full = await readFile((await (await download).path())!, "utf8");
+  if (canInspectClipboard) expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(full);
   expect(full).toContain("Revision 32");
   expect(full).toContain("Project ID: harbor");
   expect(full).toContain(new URL("/projects/?id=harbor", page.url()).href);
@@ -315,9 +365,6 @@ test("the bounded preview can export every page at one revision and refuses mixe
     expect(full).toContain(e.text);
   }
   expect(full).not.toContain("older entries omitted");
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download full handoff" }).click();
-  expect(await readFile((await (await download).path())!, "utf8")).toBe(full);
   expect(pages).toEqual([12, 12, 24, 12, 24]);
 });
 
@@ -729,8 +776,15 @@ test("search opens the cited entry and the editor previews checklists without fe
   await expect(page).toHaveURL(/#entry-d$/);
   await expect(page.locator("#entry-d")).toBeInViewport();
   await page.getByRole("button", { name: "Add task" }).click();
-  await page.getByRole("button", { name: "Checklist", exact: true }).click();
   const draft = page.getByLabel("Entry text");
+  // Capture the selection when the toolbar gesture ends, before the user can select all and replace it.
+  await draft.evaluate((field: HTMLTextAreaElement) => {
+    document.addEventListener("click", () => {
+      field.dataset.selectedOnFormat = field.value.slice(field.selectionStart, field.selectionEnd);
+    }, { once: true });
+  });
+  await page.getByRole("button", { name: "Checklist", exact: true }).click();
+  await expect(draft).toHaveAttribute("data-selected-on-format", "Task");
   await expect(draft).toHaveValue("- [ ] Task");
   await draft.fill("## Route\n\n- [ ] Inspect ramp\n\n![Map](https://redacted.example/map.png)");
   await page.getByRole("button", { name: "Preview", exact: true }).click();
@@ -754,6 +808,8 @@ test("a member can trace an edit to its live entry and see a withdrawal without 
   });
   await page.goto("/projects/?id=harbor");
   await page.getByRole("button", { name: "Activity", exact: true }).click();
+  await page.getByRole("button", { name: "Look up a revision" }).click();
+  await expect(page.getByRole("button", { name: /Save my place/ })).toHaveCount(0);
   await expect(page.getByText("@mina edited a decision")).toBeVisible();
   await expect(page.getByText("@ada withdrew a note")).toBeVisible();
   await expect(page.getByText("Entry history begins at revision 2 for this project.")).toBeVisible();
@@ -761,4 +817,228 @@ test("a member can trace an edit to its live entry and see a withdrawal without 
   await page.getByRole("button", { name: "Show changes" }).click();
   await expect(page.getByText("@mina edited a decision")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Read current entry" })).toHaveCount(0);
+});
+
+const editedDecision = {
+  revision: 3, entryId: "d", entryVersion: 2, kind: "decision", action: "edited", actorHandle: "mina",
+  changedAt: date, currentEntryUrl: "#entry-d",
+  currentEntryPreview: { text: "Use waterproof paper for the walking maps.", version: 3, truncated: false, editorHandle: "ada" },
+};
+const withdrawnNote = {
+  revision: 4, entryId: "n", entryVersion: 3, kind: "note", action: "withdrawn", actorHandle: "ada",
+  changedAt: date, currentEntryUrl: null,
+  currentEntryPreview: null,
+};
+
+async function closeActivityAndSettle(page: Page, action: "Close" | "Read current entry") {
+  const dialog = page.getByRole("dialog");
+  await dialog.evaluate(element => {
+    const root = element.ownerDocument.documentElement;
+    delete root.dataset.activityDismissed;
+    // Radix restores focus after unmount. A pre-dismissal frame may already show the destination.
+    element.addEventListener("focusScope.autoFocusOnUnmount", () => {
+      requestAnimationFrame(() => requestAnimationFrame(() => { root.dataset.activityDismissed = "true"; }));
+    }, { once: true });
+  });
+  await dialog.getByRole("button", { name: action, exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-activity-dismissed", "true");
+}
+
+test("a viewer pages a private review, explicitly saves its shown revision, and can catch the next edit", async ({ page }, info) => {
+  const { entries } = await fixture(page, "editor");
+  const writes: unknown[] = [];
+  let reviewed = 2;
+  await page.route("**/api/projects/harbor", route => route.fulfill({ json: {
+    project: { id: "harbor", title: projectTitle, owner, role: "viewer", revision: 5, updatedAt: date },
+    members: [], entries,
+  } }));
+  await page.route("**/api/projects/harbor/catchup*", route => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    const nextEdit = { ...editedDecision, revision: 5, actorHandle: "third-editor",
+      currentEntryPreview: { text: "Show <b>dry storage</b> on every map.", version: 3, truncated: true } };
+    const shown = reviewed === 4 ? 5 : cursor ? 4 : 3;
+    return route.fulfill({ json: {
+      projectId: "harbor", reviewedThrough: reviewed, projectRevision: reviewed === 4 ? 5 : 4,
+      throughRevision: shown, changes: [shown === 3 ? editedDecision : shown === 4 ? withdrawnNote : nextEdit],
+      historyStartsAt: 1, completeFromRequestedRevision: true,
+      nextCursor: shown === 3 ? "next/page" : null, reviewToken: "through-" + shown,
+    } });
+  });
+  await page.route("**/api/projects/harbor/reviewed", route => {
+    expect(route.request().method()).toBe("POST");
+    writes.push(route.request().postDataJSON());
+    reviewed = 4;
+    return route.fulfill({ json: { projectId: "harbor", reviewedThrough: reviewed } });
+  });
+
+  await page.goto("/projects/?id=harbor");
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Since your last review" });
+  await expect(dialog.getByText("Your place · Revision 2")).toBeVisible();
+  await expect(dialog.getByText("@mina edited a decision")).toBeVisible();
+  await expect(dialog.getByText("Use waterproof paper for the walking maps.")).toBeVisible();
+  await expect(dialog.getByText("Current wording · v3 (this change was v2) · edited by @ada")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save my place through revision 3" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Save my place through revision 4" })).toHaveCount(0);
+  await dialog.screenshot({ path: info.outputPath("personal-project-review.png") });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect((await new AxeBuilder({ page }).include('[role="dialog"]').analyze()).violations).toEqual([]);
+
+  await dialog.getByRole("button", { name: "Next changes" }).click();
+  await expect(dialog.getByText("@ada withdrew a note")).toBeVisible();
+  await expect(dialog.getByText(/Current wording/)).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Read current entry" })).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await dialog.getByRole("button", { name: "Save my place through revision 4" }).click();
+  await expect(dialog.getByText("Your place is saved through revision 4.")).toBeVisible();
+  await expect(dialog.getByText("@third-editor edited a decision")).toBeVisible();
+  await expect(dialog.getByText("Show <b>dry storage</b> on every map.…")).toBeVisible();
+  await expect(dialog.locator("b")).toHaveCount(0);
+  expect(writes).toEqual([{ reviewToken: "through-4", throughRevision: 4 }]);
+  await closeActivityAndSettle(page, "Read current entry");
+  await expect(page).toHaveURL(/#entry-d$/);
+  await expect(page.getByRole("article", { name: "Cited decision" })).toBeFocused();
+  expect(writes).toHaveLength(1);
+});
+
+test("first review recovers from an expired page and clears personal activity when access is lost", async ({ page }) => {
+  await fixture(page, "conflict");
+  const writes: unknown[] = [];
+  let reads = 0;
+  let saved = false;
+  let inaccessible = false;
+  await page.route("**/api/projects/harbor/catchup*", route => {
+    reads++;
+    if (inaccessible) return route.fulfill({ status: 404, json: { error: "Project unavailable." } });
+    return route.fulfill({ json: {
+      projectId: "harbor", reviewedThrough: saved ? 4 : null, projectRevision: 4,
+      throughRevision: 4, historyStartsAt: 2, completeFromRequestedRevision: saved,
+      changes: saved ? [] : [editedDecision], nextCursor: null, reviewToken: "page-" + reads,
+    } });
+  });
+  await page.route("**/api/projects/harbor/reviewed", route => {
+    writes.push(route.request().postDataJSON());
+    if (writes.length === 1) return route.fulfill({ status: 409, json: { error: "Your review page has expired." } });
+    saved = true;
+    return route.fulfill({ json: { projectId: "harbor", reviewedThrough: 4 } });
+  });
+  await page.goto("/projects/?id=harbor#activity");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("No saved review yet")).toBeVisible();
+  await expect(dialog.getByText("Entry history begins at revision 2 for this project.")).toBeVisible();
+  await expect(dialog.getByText("@mina edited a decision")).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await dialog.getByRole("button", { name: "Save my place through revision 4" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Your review page has expired.");
+  await expect(dialog.getByText("@mina edited a decision")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /Save my place/ })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Refresh review" }).click();
+  await expect(dialog.getByText("No saved review yet")).toBeVisible();
+  expect(writes).toHaveLength(1);
+
+  await dialog.getByRole("button", { name: "Save my place through revision 4" }).click();
+  await expect(dialog.getByText("You’re caught up through revision 4.")).toBeVisible();
+  expect(writes).toEqual([{ reviewToken: "page-1", throughRevision: 4 }, { reviewToken: "page-2", throughRevision: 4 }]);
+  await expect(dialog.getByRole("button", { name: /Save my place/ })).toHaveCount(0);
+  inaccessible = true;
+  await dialog.getByRole("button", { name: "Refresh review" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Project unavailable.");
+  await expect(dialog.getByText("Your place · Revision 4")).toHaveCount(0);
+  await expect(dialog.getByText("Your place is saved through revision 4.")).toHaveCount(0);
+});
+
+test("the activity link survives sign-in, dismisses once, and preserves entry navigation", async ({ page }) => {
+  const project = "44444444-4444-4444-8444-444444444444";
+  const target = "/projects/?id=" + project + "#activity";
+  const { entries } = await fixture(page, "conflict");
+  let signedIn = false;
+  const writes: string[] = [];
+  await page.route("**/api/auth/session", route =>
+    route.fulfill({ json: { user: signedIn ? { id: "user", username: "ada" } : null } }));
+  await page.route("**/api/projects/" + project, route => route.fulfill({ json: {
+    project: { id: project, title: projectTitle, owner, role: "editor", revision: 4, updatedAt: date }, entries, members: [],
+  } }));
+  await page.route("**/api/projects/" + project + "/catchup", route => route.fulfill({ json: {
+    projectId: project, reviewedThrough: 2, projectRevision: 4, throughRevision: 4,
+    historyStartsAt: 1, completeFromRequestedRevision: true, changes: [editedDecision], nextCursor: null, reviewToken: "unused",
+  } }));
+  page.on("request", request => { if (request.method() === "POST") writes.push(request.url()); });
+  await page.goto(target);
+  const login = page.getByRole("link", { name: "Sign in", exact: true });
+  await expect(login).toHaveAttribute("href", "/login/?next=" + encodeURIComponent(target));
+  await login.click();
+  await expect(page).toHaveURL(/\/login\/\?next=/);
+  signedIn = true;
+  await page.goto(target);
+  const dialog = page.getByRole("dialog", { name: "Since your last review" });
+  await expect(dialog.getByText("@mina edited a decision")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(new RegExp("id=" + project + "$"));
+  await page.reload();
+  await expect(page.getByRole("heading", { name: projectTitle })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => { location.hash = "activity"; });
+  await closeActivityAndSettle(page, "Read current entry");
+  await expect(page).toHaveURL(/#entry-d$/);
+  await expect(page.getByRole("article", { name: "Cited decision" })).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual([]);
+});
+
+test("closing Activity restores its opener and selecting a source focuses the same entry or its unavailable notice", async ({ page }) => {
+  await fixture(page, "editor");
+  let source = "d";
+  await page.route("**/api/projects/harbor/catchup", route => route.fulfill({ json: {
+    projectId: "harbor", reviewedThrough: 2, projectRevision: 4, throughRevision: 4, historyStartsAt: 1,
+    completeFromRequestedRevision: true, changes: [{ ...editedDecision, entryId: source, currentEntryUrl: "#entry-" + source }],
+    nextCursor: null, reviewToken: "unused",
+  } }));
+  await page.goto("/projects/?id=harbor#entry-d");
+  const entry = page.getByRole("article", { name: "Cited decision" });
+  await expect(entry).toBeFocused();
+  const activity = page.getByRole("button", { name: "Activity", exact: true });
+  await activity.focus();
+  await activity.press("Enter");
+  await closeActivityAndSettle(page, "Close");
+  await expect(activity).toBeFocused();
+  await activity.press("Enter");
+  await closeActivityAndSettle(page, "Read current entry");
+  await expect(entry).toBeFocused();
+  source = "removed-before-opening";
+  await activity.click();
+  await closeActivityAndSettle(page, "Read current entry");
+  await expect(page).toHaveURL(/#entry-removed-before-opening$/);
+  await expect(page.getByRole("status").filter({ hasText: "This entry is unavailable in this project." })).toBeFocused();
+});
+
+test("a late review page from a different project never replaces the open review", async ({ page }) => {
+  const { entries } = await fixture(page, "conflict");
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const first = page.waitForRequest("**/api/projects/harbor/catchup");
+  await page.route("**/api/projects/harbor/catchup", async route => {
+    await hold;
+    return route.fulfill({ json: {
+      projectId: "harbor", reviewedThrough: 1, projectRevision: 4, throughRevision: 4,
+      historyStartsAt: 1, completeFromRequestedRevision: true, changes: [editedDecision], nextCursor: null, reviewToken: "previous",
+    } });
+  });
+  await page.route("**/api/projects/river", route => route.fulfill({ json: {
+    project: { id: "river", title: "River pilot", role: "viewer", owner, revision: 8, updatedAt: date }, entries, members: [],
+  } }));
+  await page.route("**/api/projects/river/catchup", route => route.fulfill({ json: {
+    projectId: "river", reviewedThrough: 8, projectRevision: 8, throughRevision: 8,
+    historyStartsAt: 1, completeFromRequestedRevision: true, changes: [], nextCursor: null, reviewToken: "current",
+  } }));
+  await page.goto("/projects/?id=harbor#activity");
+  await first;
+  await page.evaluate(() => { history.pushState(null, "", "/projects/?id=river#activity"); });
+  const dialog = page.getByRole("dialog", { name: "Since your last review" });
+  await expect(dialog.getByText("You’re caught up through revision 8.")).toBeVisible();
+  const late = page.waitForResponse("**/api/projects/harbor/catchup");
+  release();
+  await late;
+  await expect(dialog.getByText("@mina edited a decision")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /Save my place/ })).toHaveCount(0);
+  await expect(dialog.getByText("Your place · Revision 8")).toBeVisible();
 });
