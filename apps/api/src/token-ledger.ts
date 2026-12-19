@@ -23,6 +23,10 @@ export function currentAccessTokenCondition(userId: SqlParameter, generation: Sq
       ON l.user_id=b.user_id AND l.generation=b.generation
     WHERE b.user_id=${userId} AND b.generation=${generation} AND b.expires_at>unixepoch()
       AND l.token_hash=${hash} AND l.kind='access' AND l.revoked_at IS NULL AND l.expires_at>unixepoch()
+      AND NOT EXISTS (
+        SELECT 1 FROM oauth_grant_state g WHERE g.id='grant:'||l.user_id||':'||l.provider_grant_id
+          AND (g.ciphertext IS NULL OR g.expires_at<=unixepoch())
+      )
   )`;
 }
 

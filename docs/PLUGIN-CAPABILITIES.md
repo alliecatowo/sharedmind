@@ -28,6 +28,8 @@ On December 6, 2026, a signed-in Dot in Safari called SharedMind Production on 0
 
 In ChatGPT’s plugin directory, **Open plugin** launched the native global project workspace. Selecting the rehearsal project showed its current revision and both attributed entries. The Decisions filter showed only the decision. **Discuss in chat** inserted the selected project ID, entry ID and revision into an editable composer draft. A fresh ChatGPT Work web conversation also opened the project. The host exposed its workspace viewer, resize control and full-view control. The Notes filter selected the correct entry even though the assistant's accompanying message said the workspace had failed to render. The staging project was removed after verification. [Plugin extension verification](PLUGIN-EXTENSIONS.md)
 
+**Staging 0.13.0.** In a fresh ordinary chat, a viewer asked what changed in a project, then saved their place in their own words. A teammate made a new edit between those two turns. The website confirmed that edit remained pending. Connected account clients can resume from the same place. [Test and verification details](VERIFICATION.md#saving-a-private-place-in-project-changes-in-release-0130)
+
 | Host surface | What the user can do | Design consequence |
 | --- | --- | --- |
 | ChatGPT conversation | Discover tools, read a project handoff, review an exact change in a card | Return the same essential result in structured text. Link to the project for a durable source. [MCP tools and UI](https://developers.openai.com/plugins/build/chatgpt-ui) |
